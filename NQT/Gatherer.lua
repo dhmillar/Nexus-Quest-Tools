@@ -1801,6 +1801,10 @@ function world.forget(u)
     local e=world.units[u]
     if not e then return end
     world.units[u]=nil
+    -- A repeated ADD or a second REMOVE invalidates the candidate address,
+    -- even if it was never drawable. It cannot block the next assignment.
+    local old=world.removed
+    if old and old.successor==e then old.successor,old.host,old.awaitingGUID=nil,nil,nil end
     if e.guid then
         local rows=world.lookup[e.guid]
         rows[u]=nil;if not next(rows) then world.lookup[e.guid]=nil end
@@ -1844,7 +1848,8 @@ function world.add(u)
     if not ok or (bit~=false and bit~=true) then return end
     local guid=pendingObject(u)
     if not guid and bit~=true then return end
-    if guid=="" then
+    local awaitingGUID=guid==""
+    if awaitingGUID then
         if world.waiting>=16 and bit==true and not world.promote() then return end
         guid=nil
     end
@@ -1861,6 +1866,7 @@ function world.add(u)
         world.unknown[u]=e;world.waiting=world.waiting+1
     end
     world.units[u]=e
+    return awaitingGUID
 end
 function world.focus()
     local bit,ok=identityValue(UnitIsGameObject,SOFT)
@@ -1938,7 +1944,10 @@ function world.lookupHost(r)
         if p~=removed.plate then
             -- A new plate must still own the fresh ADD address. The join
             -- above rechecks the current object, both GUIDs and both ranges.
+            -- A late identity needs that same direct mapping as well as
+            -- the full live GUID, range, token and comparison proof above.
             if entry~=removed.successor or p~=removed.host or token~=unit or r.cold
+                or removed.awaitingGUID and r.direct~=p
                 or world.units[removed.token] or read(canaccessvalue,unit)~=true then return end
         elseif not entry.admitted or (token~=unit and (not r.direct or token or removed.hadToken)) then return end
         if not r.direct and removed.direct and removed.token==unit
@@ -2168,8 +2177,9 @@ function world.change(u,add)
     local r=world.last
     local active=r and (r.token==u or r.unit==u or not r.token and inquiry(r.api,r.get,u)==r.plate)
     if not add and not active and not world.units[u] then return false end
+    local awaitingGUID
     if add then
-        world.add(u)
+        awaitingGUID=world.add(u)
         if not world.units[u] and not active then return false end
     else world.forget(u) end
     world.epoch=world.epoch+1
@@ -2187,11 +2197,19 @@ function world.change(u,add)
     local e=world.units[u]
     local incoming=add and old and old.trusted and e and inquiry(old.api,old.get,u)
     if incoming and incoming~=old.plate and old.alias==SOFT and old.token~=u
-        and e.positive and e.guid==old.guid and read(canaccessvalue,u)==true then
-        -- Plate bases are assigned per ADD. Bind one replacement only to
-        -- this removal, never to a GUID cache or to a different native API.
-        e.epoch=world.epoch
-        old.successor,old.host=e,incoming
+        and e.positive and read(canaccessvalue,u)==true then
+        -- ADD carries only a token. With an ordinary nil GUID, retain one
+        -- address only if the exact current soft object already maps to this
+        -- new base. No cursor or identity is inherited from the removed plate.
+        local waiting=awaitingGUID and not old.successor and old.hadToken==old.token
+            and pendingReadable(u) and pendingObject(SOFT)==old.guid
+            and read(UnitIsGameObject,SOFT)==true and inquiry(old.api,old.get,SOFT)==incoming
+            and host(incoming) and nativeTokenOf(incoming)==u
+            and read(UnitIsInInteractRange,u)==true and read(UnitIsInInteractRange,SOFT)==true
+        if (e.guid==old.guid or waiting) and world.removed==old and world.units[u]==e then
+            e.epoch=world.epoch
+            old.successor,old.host,old.awaitingGUID=e,incoming,waiting
+        end
     elseif incoming and incoming==old.plate then
         e.epoch=world.epoch
         local focus=pendingObject(SOFT)

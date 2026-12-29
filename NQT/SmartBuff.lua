@@ -2627,39 +2627,66 @@ function priority.place(x,y)
     f:ClearAllPoints()
     f:SetPoint("CENTER",UIParent,"CENTER",x,y)
 end
-function priority.stop()
-    local d=priority.drag
-    if not d then return end
-    priority.drag=nil
+function priority.restore()
+    local owner=priority.owner
+    if not owner then return end
+    local x,y=owner.smartShiftX,owner.smartShiftY
+    priority.place(priority.number(x) and x or -172,priority.number(y) and y or -136)
+end
+function priority.stop(save)
+    local owner=priority.drag
+    if not owner and not priority.cleanup then return end
     local f=priority.button
+    priority.drag=nil
     f:SetScript("OnUpdate",nil)
-    if d.owner~=AT.char then return end
-    local x,y=call(f.GetCenter,f)
-    local a,b=call(UIParent.GetCenter,UIParent)
-    if priority.number(x) and priority.number(y) and priority.number(a) and priority.number(b) then
-        AT.char.smartShiftX,AT.char.smartShiftY=x-a,y-b
+    -- A combat interruption cancels the gesture. Finish native cleanup
+    -- only after lockdown, without committing an interrupted position.
+    if call(InCombatLockdown)~=false then
+        priority.cleanup=true
+        f:SetMovable(false)
+        return
     end
-end
-function priority.move()
-    local d=priority.drag
-    if not d then return end
-    if d.owner~=AT.char or call(InCombatLockdown)~=false then priority.stop();return end
-    local x,y=call(GetCursorPosition)
-    if priority.number(x) and priority.number(y) then
-        priority.place(d.x+(x-d.mx)/d.scale,d.y+(y-d.my)/d.scale)
+    local ok,result=pcall(f.StopMovingOrSizing,f)
+    if not ok or not ordinary(result) or result==false then
+        priority.cleanup=true
+        f:SetMovable(false)
+        return
     end
+    priority.cleanup=nil
+    f:SetUserPlaced(false)
+    if save and owner and owner==AT.char and priority.enabled() then
+        local x,y=call(f.GetCenter,f)
+        local a,b=call(UIParent.GetCenter,UIParent)
+        local w,h=call(UIParent.GetWidth,UIParent),call(UIParent.GetHeight,UIParent)
+        if priority.number(x) and priority.number(y) and priority.number(a) and priority.number(b)
+            and priority.number(w) and priority.number(h) and w>=40 and h>=40 then
+            owner.smartShiftX=math.max(20-w/2,math.min(w/2-20,x-a))
+            owner.smartShiftY=math.max(20-h/2,math.min(h/2-20,y-b))
+        end
+    end
+    priority.restore()
 end
-function priority.begin(f)
-    priority.block=true
-    if not priority.enabled() or call(IsControlKeyDown)~=true or call(InCombatLockdown)~=false then return end
-    local x,y=call(f.GetCenter,f)
-    local a,b=call(UIParent.GetCenter,UIParent)
-    local mx,my=call(GetCursorPosition)
-    local scale=call(UIParent.GetEffectiveScale,UIParent)
-    if not (priority.number(x) and priority.number(y) and priority.number(a) and priority.number(b)
-        and priority.number(mx) and priority.number(my) and priority.number(scale) and scale>0) then return end
-    priority.drag={owner=AT.char,x=x-a,y=y-b,mx=mx,my=my,scale=scale}
-    f:SetScript("OnUpdate",priority.move)
+function priority.cancel()
+    priority.click=nil
+    priority.stop(false)
+end
+function priority.watch()
+    if priority.drag~=AT.char or call(InCombatLockdown)~=false then priority.cancel();return end
+    local held=call(IsMouseButtonDown,"LeftButton")
+    if held~=true then priority.stop(held==false) end
+end
+function priority.begin(f,mouse)
+    priority.click=nil
+    if not ordinary(mouse) or mouse~="LeftButton" or priority.drag or priority.cleanup
+        or not priority.enabled() or priority.owner~=AT.char then return end
+    local ctrl=call(IsControlKeyDown)
+    if ctrl==false and call(IsModifierKeyDown)==false then priority.click=AT.char;return end
+    if ctrl~=true or call(InCombatLockdown)~=false then return end
+    f:SetMovable(true)
+    local ok,result=pcall(f.StartMoving,f)
+    if not ok or not ordinary(result) or result==false then return end
+    priority.drag=AT.char
+    f:SetScript("OnUpdate",priority.watch)
 end
 function priority.make()
     local f=CreateFrame("Button",nil,UIParent)
@@ -2672,21 +2699,27 @@ function priority.make()
     priority.icon=icon
     local label=f:CreateFontString(nil,"OVERLAY","GameFontNormalSmall")
     label:SetPoint("TOP",f,"BOTTOM",0,-2);priority.label=label
-    f:RegisterForClicks("LeftButtonUp");f:RegisterForDrag("LeftButton")
-    f:SetScript("OnDragStart",priority.begin)
-    f:SetScript("OnDragStop",priority.stop)
-    f:SetScript("OnHide",priority.stop)
-    f:SetScript("OnMouseDown",function() priority.block=call(IsControlKeyDown)~=false end)
+    f:EnableMouse(true)
+    f:RegisterForClicks("LeftButtonUp")
+    f:SetScript("OnMouseDown",priority.begin)
+    f:SetScript("OnMouseUp",function(_,mouse)
+        if not ordinary(mouse) then priority.cancel()
+        elseif mouse=="LeftButton" then priority.stop(true) end
+    end)
+    f:SetScript("OnHide",priority.cancel)
     f:SetScript("OnClick",function(_,mouse)
-        if not ordinary(mouse) or mouse~="LeftButton" or priority.block or priority.drag
-            or call(IsControlKeyDown)~=false or not priority.enabled() or priority.owner~=AT.char then return end
+        local owner=priority.click
+        priority.click=nil
+        if not owner or owner~=AT.char or not ordinary(mouse) or mouse~="LeftButton"
+            or call(IsModifierKeyDown)~=false or not priority.enabled() or priority.owner~=owner then return end
         AT.SetSmartShiftPreference(AT.GetSmartShiftPreference()=="bear" and "cat" or "bear")
     end)
     if AT.AttachSettingsTooltip then
-        AT.AttachSettingsTooltip(f,"Smart Shift priority","Left-click to switch Bear and Cat priority. Ctrl-left-drag to move. Use your Smart Shift macro to change form.")
+        AT.AttachSettingsTooltip(f,"Smart Shift priority","Left-click to switch Bear and Cat priority. Hold Ctrl and the left mouse button to move. Release the button to save. Use your Smart Shift macro to change form.")
     end
 end
 function priority.paint()
+    if priority.cleanup and call(InCombatLockdown)==false then priority.stop(false) end
     if not priority.enabled() then
         if priority.button then priority.button:Hide();priority.owner=nil end
         return
@@ -2696,10 +2729,9 @@ function priority.paint()
         priority.make()
     end
     if priority.owner~=AT.char then
-        priority.stop()
+        priority.cancel()
         priority.owner=AT.char
-        local x,y=AT.char.smartShiftX,AT.char.smartShiftY
-        priority.place(priority.number(x) and x or -172,priority.number(y) and y or -136)
+        priority.restore()
     end
     local key=AT.GetSmartShiftPreference()
     local id=priority[key] or (key=="cat" and 768 or 5487)
@@ -2775,10 +2807,10 @@ function AT.InitSmartShift()
     if shiftFrame or shortClass()~="DRUID" or not CreateFrame then return end
     shiftFrame=CreateFrame("Frame")
     shiftFrame:SetScript("OnEvent",function(_,event)
-        if event=="PLAYER_REGEN_DISABLED" then priority.stop();return end
+        if event=="PLAYER_REGEN_DISABLED" or event=="PLAYER_LEAVING_WORLD" then priority.cancel();return end
         AT.RefreshSmartShift()
     end)
-    for _,event in ipairs({"PLAYER_ENTERING_WORLD","SPELLS_CHANGED","UPDATE_SHAPESHIFT_FORMS","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED"}) do
+    for _,event in ipairs({"PLAYER_ENTERING_WORLD","SPELLS_CHANGED","UPDATE_SHAPESHIFT_FORMS","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","PLAYER_LEAVING_WORLD"}) do
         pcall(shiftFrame.RegisterEvent,shiftFrame,event)
     end
     AT.RefreshSmartShift()
