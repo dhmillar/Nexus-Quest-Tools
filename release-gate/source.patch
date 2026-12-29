@@ -1,35 +1,120 @@
-diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
---- a/NQT/Gatherer.lua
-+++ b/NQT/Gatherer.lua
-@@ -1075,7 +1075,7 @@
-         if related==true then return "quest",blocked end
-         if not hasCursor and not ok then return nil end
+diff --git a/NQT/FlightCountdown.lua b/NQT/FlightCountdown.lua
+--- a/NQT/FlightCountdown.lua
++++ b/NQT/FlightCountdown.lua
+@@ -243,8 +243,13 @@
+     local x,y=0,-32
+     if type(pos)=="table" and metric(pos.x) and metric(pos.y) then x,y=pos.x,pos.y end
+     local w,h=safe(UIParent.GetWidth,UIParent),safe(UIParent.GetHeight,UIParent)
+-    if metric(w) and w>=width then x=math.max((width-w)/2,math.min((w-width)/2,x)) end
+-    if metric(h) and h>=height then y=math.max(height-h,math.min(0,y)) end
++    -- Clamp even at equality: scale roundoff must not bypass the bounds
++    -- and restore a saved offset outside the newly resized viewport.
++    if metric(w) and w>0 then
++        local margin=math.max(0,(w-width)/2)
++        x=math.max(-margin,math.min(margin,x))
++    end
++    if metric(h) and h>0 then y=math.max(math.min(0,height-h),math.min(0,y)) end
+     if status.slotX==x and status.slotY==y and status.placed then return true end
+     if not writeUI(status.ClearAllPoints,status)
+         or not writeUI(status.SetPoint,status,"TOP",UIParent,"TOP",x,y) then return false end
+@@ -281,14 +286,20 @@
+     local pass=safe(InCombatLockdown)==false and type(status.SetPassThroughButtons)=="function"
+         and writeUI(status.SetPassThroughButtons,status,"MiddleButton","Button4","Button5")
+     status.passReady=pass and true or nil
+-    if not rect("readout",status,"BORDER",{.035,.018,.007,1}) then return false end
+-    local feather=ownRegion("feather",status.CreateTexture,status,nil,"ARTWORK")
+-    local bar=ownRegion("bar",CreateFrame,"StatusBar",nil,status)
++    -- Scale the entire artwork together. The movable hitbox stays in
++    -- UIParent units so saved top-center offsets need no migration.
++    local art=ownRegion("flightArt",CreateFrame,"Frame",nil,status)
++    if not art or not writeUI(art.EnableMouse,art,false)
++        or not writeUI(art.ClearAllPoints,art)
++        or not writeUI(art.SetPoint,art,"TOPLEFT",status,"TOPLEFT",0,0) then return false end
++    if not rect("readout",art,"BORDER",{.035,.018,.007,1}) then return false end
++    local feather=ownRegion("feather",art.CreateTexture,art,nil,"ARTWORK")
++    local bar=ownRegion("bar",CreateFrame,"StatusBar",nil,art)
+     if not (feather and writeUI(feather.SetTexture,feather,"Interface\\Icons\\INV_Feather_02") and bar
+-        and label("header",status,"GameFontNormal",15,color.gold)
+-        and label("to",status,"GameFontHighlight",14,color.ink)
++        and label("header",art,"GameFontNormal",15,color.gold)
++        and label("to",art,"GameFontHighlight",14,color.ink)
+         and label("time",bar,"GameFontHighlightSmall",11,{1,1,1,1})
+-        and rect("track",status,"ARTWORK",color.track)) then return false end
++        and rect("track",art,"ARTWORK",color.track)) then return false end
+     for _,t in ipairs({widgets.header,widgets.to,widgets.time}) do
+         if not writeUI(t.SetJustifyH,t,"CENTER") or not writeUI(t.SetJustifyV,t,"MIDDLE") then return false end
+         if t~=widgets.time and (not writeUI(t.SetWordWrap,t,true)
+@@ -367,10 +378,25 @@
      end
--    if kind=="loot" and AT.db.gathererLootables==true then return kind,blocked end
-+    if kind=="loot" and AT.db.gathererLootables==true then return kind,blocked,true end
-     return nil,nil,nil,not hasCursor
+     return math.max(17,math.ceil(h)+1)
  end
- local function plateAccess(p,explicit)
-@@ -2149,12 +2149,15 @@
-         and current(r,true,true) then
-         k=classify(SOFT)
-         if k and not current(r,true,true) then k=nil end
--    elseif noCursor and r.direct and r.alias==SOFT and r.nativeToken
--        and (learnedGathering.herb or learnedGathering.ore) then
--        local token,epoch=r.nativeToken,world.unitEpoch
-+    elseif noCursor and r.direct and r.alias==SOFT and (r.nativeToken or r.eventToken)
-+        and (learnedGathering.herb or learnedGathering.ore or AT.db.gathererLootables==true) then
-+        -- A detached receipt may already have a unique, verified ADD while
-+        -- the stock mixin has no token yet. Reprove both mappings as usual.
-+        local token,epoch=r.nativeToken or r.eventToken,world.unitEpoch
-         if world.cursorBinding(r,token,epoch) then
-             local category,_,cursor=classify(token)
--            if cursor==true and (category=="herb" or category=="ore")
-+            if cursor==true and (category=="herb" or category=="ore"
-+                or category=="loot" and AT.db.gathererLootables==true)
-                 and world.cursorBinding(r,token,epoch) then k=category end
-         end
++local function fitDisplay(width,height,viewport)
++    local available=safe(UIParent.GetHeight,UIParent)
++    local scale=2
++    if metric(viewport) and viewport>0 then scale=math.min(scale,math.max(1,viewport-24)/width) end
++    if metric(available) and available>0 then scale=math.min(scale,math.max(1,available-1)/height) end
++    local w,h=width*scale,height*scale
++    if w~=status.layoutWidth or h~=status.layoutHeight then
++        local art=widgets.flightArt
++        if not sizeUI(art,width,height) or not writeUI(art.SetScale,art,scale)
++            or not sizeUI(status,w,h) then return false end
++        status.layoutWidth,status.layoutHeight=w,h
++    end
++    return anchor(w,h)
++end
+ local function layout(t,unit,note,countdown)
+     local reanchor=false
+     local viewport=safe(UIParent and UIParent.GetWidth,UIParent)
+-    local width=type(viewport)=="number" and viewport>0 and math.max(132,math.min(340,math.floor(viewport)-24)) or 340
++    local width=340
++    local art=widgets.flightArt
+     local rawFrom,rawTo,early=trip.fromName,trip.toName,trip.early==true
+     if trip.titleChecked~=true or not status.titleAt or t<status.titleAt or t-status.titleAt>=1 then
+         trip.titleChecked,status.titleAt=true,t
+@@ -378,9 +404,9 @@
+         status.questTitle=safe(NQT.GetTransitDisplayTitle) or "Flight Path"
      end
+     local heading=status.questTitle
+-    if status.layoutWidth==width and status.rawFrom==rawFrom and status.rawTo==rawTo and status.earlyRequest==early
++    if status.layoutWidth and status.artHeight and status.rawFrom==rawFrom and status.rawTo==rawTo and status.earlyRequest==early
+         and status.title==heading and status.unit==unit and status.note==note and status.countdown==countdown then
+-        return not reanchor or anchor(width,status.layoutHeight)
++        return not reanchor or fitDisplay(width,status.artHeight,viewport)
+     end
+     local from=rawFrom and rawFrom:gsub("|","||") or "Departure unavailable"
+     local to=rawTo and rawTo:gsub("|","||") or "Destination unavailable"
+@@ -390,22 +416,22 @@
+     local dh=fitRoute(widgets.to,caption,inner)
+     if not th or not dh then return false end
+     local y=27
+-    if not at(widgets.feather,status,(width-24)/2,1,24,24)
+-        or not at(widgets.header,status,10,y,inner,th) then return false end
++    if not at(widgets.feather,art,(width-24)/2,1,24,24)
++        or not at(widgets.header,art,10,y,inner,th) then return false end
+     y=y+th+3
+     local w=math.min(126,inner)
+     local x=(width-w)/2
+-    if not at(widgets.readout,status,x-1,y-1,w+2,12)
+-        or not at(widgets.track,status,x,y,w,10)
+-        or not at(widgets.bar,status,x,y,w,10)
++    if not at(widgets.readout,art,x-1,y-1,w+2,12)
++        or not at(widgets.track,art,x,y,w,10)
++        or not at(widgets.bar,art,x,y,w,10)
+         or not at(widgets.time,widgets.bar,0,-3,w,16)
+         or not writeUI(widgets.bar.SetStatusBarColor,widgets.bar,unpack(countdown and color.bar or color.track)) then return false end
+     y=y+13
+-    if not at(widgets.to,status,10,y,inner,dh) then return false end
++    if not at(widgets.to,art,10,y,inner,dh) then return false end
+     local height=y+dh+1
+-    if not sizeUI(status,width,height) or not anchor(width,height) then return false end
+-    status.layoutHeight=height
+-    status.layoutWidth,status.rawFrom,status.rawTo,status.earlyRequest=width,rawFrom,rawTo,early
++    if not fitDisplay(width,height,viewport) then return false end
++    status.artHeight=height
++    status.rawFrom,status.rawTo,status.earlyRequest=rawFrom,rawTo,early
+     status.title,status.unit,status.note,status.countdown=heading,unit,note,countdown
+     status.departure,status.destination=from,to
+     return true
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -37,123 +122,198 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2484
-+## Version: 1.5.2485
+-## Version: 1.5.2485
++## Version: 1.5.2486
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
---- a/NQT/PartyProgress.lua
-+++ b/NQT/PartyProgress.lua
-@@ -1508,7 +1508,7 @@
-     -- observed, ordinary baseline and already queued permitted messages
-     -- can survive a temporary restriction with the exact same party.
-     -- Do not read quest progress or originate messages while paused.
--    local function pause(logEvent)
-+    local function pause(logEvent,bagEvent)
-         diagnostic.flow="paused"
-         local live=rosterIdentity()
-         if not partySession() or not active or not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char) then reset();return end
-@@ -1568,6 +1568,31 @@
-                         and not accepting[qid] and not departed[qid] and next(state.rows or {}) then
-                         paused.ids[qid]=state
-                         paused.count=paused.count+1
-+                    end
-+                end
-+            end
+diff --git a/NQT/PlayerXPBar.lua b/NQT/PlayerXPBar.lua
+--- a/NQT/PlayerXPBar.lua
++++ b/NQT/PlayerXPBar.lua
+@@ -511,11 +511,10 @@
+         v:SetColorTexture(r,g,b,a)
+         return v
+     end
+-    f.edge=band(0,.53,.42,.23,1)
+-    f.track=band(1,.05,.04,.03,.9)
++    f.edge=band(0,.05,.04,.03,.85)
+     f.current=band(2,.31,.44,.88,1)
+-    f.ready=band(3,.89,.70,.29,.95)
+-    f.rest=band(4,.60,.50,.88,1)
++    f.ready=band(3,.89,.70,.29,.9)
++    f.rest=band(4,.60,.50,.88,.95)
+     local function makeLabel(alignment)
+         local label=f:CreateFontString(nil,"OVERLAY","GameFontHighlight")
+         label:SetWordWrap(false)
+@@ -553,9 +552,24 @@
+     if elapsed<1 or state.gain<=0 then return "" end
+     local rate=state.gain*3600/elapsed
+     local mins=math.ceil((cap-xp)*60/rate)
+-    return ("%d XP/h  -  %dh %02dm"):format(math_floor(rate),math_floor(mins/60),mins%60)
+-end
+-local function paintMeter()
++    return ("%d XP/h · level in %dh %02dm"):format(math_floor(rate),math_floor(mins/60),mins%60)
++end
++-- 71619 EditModeManager returns its uninitialized field (nil) before
++-- the first Edit Mode session. Only a successful ordinary read can
++-- establish that nil. Missing, refused and opaque readers stay unknown.
++local function editState()
++    local manager=EditModeManagerFrame
++    if not ordinary(manager) then return end
++    if manager==nil then return false end
++    if not accessible(manager) then return end
++    local known,reader=member(manager,"IsEditModeActive")
++    if not known then return end
++    local value,ok=read(reader,manager)
++    if not ok then return end
++    if value==true then return true end
++    if value==nil or value==false then return false end
++end
++local function paintMeter(allowMask)
+     local level=number(read(UnitLevel,"player"))
+     local cap=number(read(UnitXPMax,"player"))
+     local xp=number(read(UnitXP,"player"))
+@@ -581,7 +595,8 @@
+     end
+     -- A missing, hidden or already transparent stock bar needs no mask.
+     -- Only adopt an ordinary visible Experience slot after our own paint succeeds.
+-    local bar,parent,index=playerBar()
++    local bar,parent,index
++    if allowMask or meter.mask then bar,parent,index=playerBar() end
+     local lease=meter.mask
+     if lease and (lease.bar~=bar or lease.container~=parent) then
+         releaseMeter()
+@@ -595,7 +610,7 @@
+             if opacity then meter.mask=nil end
+             return nil,"The stock XP bar changed. Waiting for its next update."
+         end
+-        if not lease and opacity~=0 then
++        if allowMask and not lease and opacity~=0 then
+             if read(InCombatLockdown)~=false then return nil,"XP replacement will retry after combat." end
+             if opacity~=1 or not writable(bar) then return nil,"The visible stock XP bar cannot be safely replaced." end
+             mask=true
+@@ -608,15 +623,16 @@
+     local f=meter.frame
+     local labels=meter.labels
+     if f.width~=w or f.settings~=AT.db then
+-        f:SetSize(w,64)
++        local textSize=math_max(12,math_floor(24*w/840))
++        f:SetSize(w,44+2*textSize)
+         position(f)
+         f.width,f.settings=w,AT.db
+         for _,label in ipairs({labels.progress,labels.rate}) do
+             local font=label:GetFont()
+-            label:SetFont(font,math_max(12,math_floor(24*w/840)),"OUTLINE")
+-        end
+-        labels.progress:SetPoint("BOTTOMLEFT",f,"BOTTOMLEFT",2,33)
+-        labels.rate:SetPoint("BOTTOMRIGHT",f,"BOTTOMRIGHT",-2,33)
++            label:SetFont(font,textSize,"OUTLINE")
 +        end
-+        -- A bag notification is a narrower wake than a player log change.
-+        -- Keep only previously held, incomplete item owners. Never consult
-+        -- the quest API during a restriction, even on a bag-event storm.
-+        if (bagEvent or scanPending and scanPending.logWake) and (paused==true or not paused.items and not paused.playerLog)
-+            and sameProof(sessionProof) then
-+            local now=call(GetTime)
-+            if number(now) and paused then
-+                if paused==true then paused={at=now,proof=sessionProof,ids={},count=0} end
-+                local items,count={},0
-+                paused.items=items
-+                for qid,state in pairs(prior) do
-+                    if count>=32 then break end
-+                    if not state.completed and not state.inertProof and not accepting[qid] and not departed[qid] then
-+                        for _,old in pairs(state.rows or {}) do
-+                            if old.kind=="item" and old.heldSample and old.completed==false and old.label
-+                                and number(old.observedCount) and old.observedCount>=0 and old.observedCount<old.total then
-+                                items[qid]=state
-+                                count=count+1
-+                                break
-+                            end
-+                        end
-                     end
-                 end
-             end
-@@ -2629,6 +2654,42 @@
-             queue,sendPending=resume,pending
++        labels.progress:SetPoint("BOTTOMLEFT",f,"BOTTOMLEFT",4,34)
++        labels.rate:SetPoint("BOTTOMRIGHT",f,"BOTTOMRIGHT",-4,42+textSize)
+     end
+     if meter.dirty or meter.owner~=AT.char or meter.level~=level then
+         meter.dirty=false
+@@ -630,17 +646,16 @@
+         v:ClearAllPoints();v:SetPoint("BOTTOMLEFT",f,"BOTTOMLEFT",start,y)
+         v:SetSize(length,h);v:Show()
+     end
+-    local length=w-2
++    local length=w
+     local boundary=length*xp/cap
+     strip(f.edge,0,w,28,0)
+-    strip(f.track,1,length,26,1)
+-    strip(f.current,1,boundary,26,1)
+-    strip(f.ready,1+boundary,length*math_min(cap-xp,meter.reward or 0)/cap,26,1)
+-    strip(f.rest,1+boundary,length*math_min(cap-xp,rested)/cap,8,19)
++    strip(f.current,0,boundary,28,0)
++    strip(f.ready,boundary,length*math_min(cap-xp,meter.reward or 0)/cap,28,0)
++    strip(f.rest,boundary,length*math_min(cap-xp,rested)/cap,8,20)
+     f.pace=pace(level,xp,cap)
+     f.title=("Level %d  -  %d / %d XP"):format(level,xp,cap)
+     f.detail=reserve and ("Rested %d XP"):format(rested) or "Rested XP unavailable"
+-    local summary=("Level %d  -  %d%%"):format(level,percent(xp,cap))
++    local summary=("Level %d · %d%%"):format(level,percent(xp,cap))
+     if meter.count and meter.count>0 then
+         local note=("%d ready  +%d XP"):format(meter.count,meter.reward)
+         if meter.unknown>0 then note=note..(" (%d unknown)"):format(meter.unknown) end
+@@ -649,9 +664,8 @@
+     end
+     labels.progress:SetText(summary)
+     labels.rate:SetText(f.pace)
+-    local right=f.pace~="" and w*.43 or 1
+-    labels.rate:SetWidth(right)
+-    labels.progress:SetWidth(w-right-14)
++    labels.rate:SetWidth(w-8)
++    labels.progress:SetWidth(w-8)
+     f:Show()
+     if read(f.IsVisible,f)~=true or (number(read(f.GetEffectiveAlpha,f)) or 0)<=0 then return end
+     if mask and bar then
+@@ -679,11 +693,15 @@
+     if replace then
+         cancelDraftRecovery()
+         restore()
+-        local edit=EditModeManagerFrame
+-        local editing=edit and read(edit.IsEditModeActive,edit)
+-        if not edit or editing==false then
+-            local ok,painted,reason=pcall(paintMeter)
+-            if ok and painted then return true end
++        local editing=editState()
++        if editing~=true then
++            local ok,painted,reason=pcall(paintMeter,editing==false)
++            if ok and painted then
++                if editing==nil and not meter.mask then
++                    meter.reason="NQT XP bar shown. Edit Mode status unavailable, so the stock bar was left unchanged."
++                end
++                return true
++            end
+             releaseMeter()
+             watchRecovery()
+             meter.reason=ok and reason or "XP bar could not be displayed. Check the interface layout."
+diff --git a/NQT/QuestHUD.lua b/NQT/QuestHUD.lua
+--- a/NQT/QuestHUD.lua
++++ b/NQT/QuestHUD.lua
+@@ -1534,11 +1534,14 @@
+ local function pushRefresh()
+     if not lifecycle.wants() then return end
+     if refreshPending then
+-        if not lifecycle.timerExpired(refreshPending) then return end
++        if not lifecycle.timerExpired(refreshPending) then
++            refreshPending.revision=refreshPending.revision+1
++            return
++        end
+         refreshPending=nil
+         lifecycle.timerCancel(lifecycle.timer);lifecycle.timer=nil
+     end
+-    local token={at=lifecycle.timerClock()};refreshPending=token
++    local token={at=lifecycle.timerClock(),revision=0,owner=AT.char,profile=AT.db,clock=GetTime};refreshPending=token
+     local function run()
+         if refreshPending~=token then return end
+         refreshPending,initialPaintPending,lifecycle.timer=nil,nil,nil
+@@ -10728,6 +10731,8 @@
+     -- A manual repaint/collapse may park the recovery ticker before a
+     -- pending native timer actually runs. Settle only the matching receipt.
+     local verify=refreshPending
++    local revision=verify and verify.revision
++    local started=verify and lifecycle.timerClock()
+     if verify and verify.verifyShare then
+         verify.verifyShare=nil
+         if lifecycle.wants() and verify.verifyOwner==AT.char and verify.verifyDB==AT.db then call(Share.refresh) end
+@@ -10825,6 +10830,17 @@
          end
      end
-+    -- A same-party roster wake can be the only event after chat reopens.
-+    -- It normally skips the full quest scan. Reconcile exact item rows
-+    -- only, without consuming unrelated kill or exploration transitions.
-+    local function resumeItems(ticket,live)
-+        for qid,state in pairs(ticket.items) do
-+            local function current()
-+                return active and not paused and ticket.proof==sessionProof and sameProof(ticket.proof)
-+                    and live==rosterKey and partyChat() and rosterIdentity()==live and partyChat()
-+                    and prior[qid]==state and not state.completed and not state.inertProof
-+                    and not accepting[qid] and not departed[qid]
-+                    and rawequal(AT.db,sessionSettings) and rawequal(AT.char,sessionChar)
-+            end
-+            if not ticket.ids[qid] and current() and eq(call(Q.IsOnQuest,qid),true) and current() then
-+                local rows=call(Q.GetQuestObjectives,qid)
-+                if is(rows,"table") and current() then
-+                    for i=1,math.min(#rows,32) do
-+                        local old,row=state.rows[i],field(rows,i)
-+                        if old and old.kind=="item" and old.heldSample and number(old.observedCount)
-+                            and old.observedCount>=0 and old.observedCount<old.total and finalCredit(old,row)
-+                            and field(row,"numFulfilled")==old.total then
-+                            local ready=observedReady(qid,current)
-+                            if not current() or not eq(call(Q.IsOnQuest,qid),true) or not current()
-+                                or state.rows[i]~=old or not finalCredit(old,row) then break end
-+                            if state.readyKnown==false and (eq(ready,true) or eq(ready,1)) then
-+                                state.completed,state.readyKnown=true,true
-+                                announceFinal(qid,state,true,rows)
-+                                break
-+                            end
-+                            old.completed,old.observedCount=true,old.total
-+                            objectiveCompleteMessage(qid,state,old.kind,old.total,old.label,i)
-+                        end
-+                    end
-+                end
-+            end
-+        end
+     if perf then AT.PerfEnd("Nexus Quest redraw",perf) end
++    -- A synchronous refresh (notably a party progress publication) can
++    -- finish the very paint already due on this frame. Leave early, locked,
++    -- reentrant, or newly dirtied work on the original recovery timer.
++    if verify and refreshPending==verify and verify.revision==revision and not verify.verifyShare
++        and started and verify.at and started>=verify.at+.12 and started<verify.at+.5
++        and ordinary(GetTime) and rawequal(verify.clock,GetTime)
++        and ordinary(AT.char) and ordinary(AT.db) and rawequal(verify.owner,AT.char) and rawequal(verify.profile,AT.db) then
++        local timer=lifecycle.timer
++        refreshPending,lifecycle.timer=nil,nil
++        lifecycle.timerCancel(timer)
 +    end
-     local function onEvent(_,event,a,b)
-         if event=="PARTY_MEMBER_ENABLE" or event=="UNIT_CONNECTION" or event=="UNIT_NAME_UPDATE" then
-             if coldAudience and (event~="UNIT_CONNECTION" or eq(b,true))
-@@ -2669,7 +2730,7 @@
-         if active and (not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char)) then reset() end
-         if type(partyChat())~="function" then
-             if event=="PLAYER_ENTERING_WORLD" then reset();return end
--            pause(event=="QUEST_LOG_UPDATE" or event=="UNIT_QUEST_LOG_CHANGED")
-+            pause(event=="QUEST_LOG_UPDATE" or event=="UNIT_QUEST_LOG_CHANGED",event=="BAG_UPDATE_DELAYED")
-             if unknownPause then
-                 if event=="GROUP_ROSTER_UPDATE" then reset();return end
-                 local qid=event=="QUEST_ACCEPTED" and (id(b) and b or a) or a
-@@ -2789,6 +2850,9 @@
-             if type(live)=="string" and live==rosterKey and resumed.proof==sessionProof then
-                 local now=call(GetTime)
-                 if number(now) and now>=resumed.at and now-resumed.at<=120 then
-+                    if event=="GROUP_ROSTER_UPDATE" and resumed.items and not resumed.playerLog then
-+                        resumeItems(resumed,live)
-+                    end
-                     for qid,state in pairs(resumed.ids) do
-                         if not active or paused or live~=rosterKey or not sameProof(resumed.proof)
-                             or rosterIdentity()~=live or not partyChat() then return end
-@@ -2994,7 +3058,7 @@
-             if type(partyChat())=="function" then
-                 if rosterIdentity()~=rosterKey then reset();return end
-                 scan()
--            else pause(ticket.playerLog) end
-+            else pause(ticket.playerLog,ticket.logWake) end
-         end) and scanPending==ticket then
-             scanPending=nil
-             -- Rejected/inline registration cannot strand the current
+ end
+ 
+ function AT.SearchRankQuestItem(qid,itemLabel)
