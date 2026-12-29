@@ -561,11 +561,24 @@ local function scanLocal(specificQuest,requiredScope,requiredChannel)
             and eq(field(info,"isHeader"),false) and eq(field(info,"isHidden"),false) and eq(field(info,"isTask"),false)
             and is(title,"string") and title~="" and title or nil
     end
+    -- Repeated visible rows add no authority. Keep only identical previously
+    -- published IDs through this census and validate their common scope once
+    -- at each boundary. A changed publication or hidden row still uses all
+    -- of its original independent gates before it can be sent.
+    local retainedScope
     local function rememberVisible(qid,info,index,published)
         if not currentBuild or not published and not (localPublishedHeld and localPublishedHeld.ids[qid]) then return end
         local title=visibleIdentity(info,qid,index)
         if not title then forgetPublishedHeld(qid);return end
         local state=localPublishedHeld
+        if not published and state then
+            retainedScope=state
+            if state.ids[qid]~=title or not sourceCurrent() or not outgoingOpen()
+                or not rawequal(heldRead,field(q,"IsOnQuest")) or not eq(call(heldRead,qid),true) then
+                forgetPublishedHeld(qid)
+            end
+            return
+        end
         if not state then
             state={scope=scope,channel=channel,q=q,held=heldRead,watch=watchType,ready=readyRead,objectives=objectiveRead,
                 count=logCount,info=logInfo,index=logIndex,title=titleRead,guidRead=UnitGUID,guid=call(UnitGUID,"player"),ids={},order={}}
@@ -680,6 +693,9 @@ local function scanLocal(specificQuest,requiredScope,requiredChannel)
     else
         for _,row in ipairs(visibleReceipts or {}) do
             if not (duplicate and duplicate[row.id]) then rememberVisible(row.id,row.info,row.index,row.published) end
+        end
+        if retainedScope and retainedScope==localPublishedHeld and not publishedOwnerCurrent(retainedScope) then
+            localPublishedHeld=nil
         end
         -- Only previously published exact visible held identities can take
         -- this bounded branch. No second log census, expansion, or timer.

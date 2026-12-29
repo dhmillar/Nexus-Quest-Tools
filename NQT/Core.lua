@@ -32,8 +32,6 @@ local defaults = {
     playerILVLFloating = false,
     flightTimerEnabled = true,
     writCompletion = false,
-    playerXPPercent = false,
-    playerXPPercentSize = 12,
     killToLevelEnabled = false,
     killToLevelShape = "square",
     killToLevelWidth = 238,
@@ -686,6 +684,8 @@ local function setupSettings()
     safeInit("Shared Smart Buff settings", AT.MigrateSharedSmartBuffSettings)
     AT.db.routeStraightFallback = nil -- Retire the old saved fallback preference.
     AT.db.questHUDCompact = nil
+    -- The replacement meter is the only XP display NQT can enable.
+    AT.db.playerXPPercent,AT.db.playerXPPercentSize=nil,nil
     AT.db.companionEnabled = nil -- Retire the old optional desktop integration setting.
     local oldBarScale = AT.db.friendlyBarScale
     if type(oldBarScale)=="number" and oldBarScale>=60 and oldBarScale<=160 then

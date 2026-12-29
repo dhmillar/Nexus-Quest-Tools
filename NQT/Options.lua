@@ -536,6 +536,15 @@ local function openLevelGuide()
     if panel and panel:IsShown() then panel:Hide() end
 end
 
+-- Align the rule to the rendered caption rather than a fixed word width.
+local function settingsSection(page,label,x,y,width)
+    local title=shellText(page,label,x,y,14,{.96,.77,.44})
+    local line=page:CreateTexture(nil,"ARTWORK")
+    line:SetPoint("LEFT",title,"RIGHT",10,0)
+    line:SetPoint("RIGHT",page,"TOPLEFT",x+width,y-7)
+    line:SetHeight(1)
+    line:SetColorTexture(.58,.43,.22,.72)
+end
 local function buildPanel()
     panel=AT.CreateSettingsShell("AutoTrackOptionsFrame","Nexus Quest Tools","Settings")
     enableSettingsResize(panel)
@@ -551,7 +560,7 @@ local function buildPanel()
         "Quest tracking, drops, and party progress.","Instance maps, the live minimap, and boss markers.",
         "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor and friendly player nameplates.","Item locks and gear item levels.","Find solo players in WoW Forever\'s Group Finder.","Choose nearby gathering-object markers."}
     local pages,tabs,containers,pageLayouts,pageHeights={},{},{},{},{}
-    local contentHeights={615,623,390,405,340,515,545,220,235,720}
+    local contentHeights={624,623,355,443,416,515,511,224,308,720}
     local function showPage(which)
         for i,container in ipairs(containers) do
             container:SetShown(i==which)
@@ -577,6 +586,27 @@ local function buildPanel()
         for _,layout in ipairs(pageLayouts) do layout() end
     end)
     local general, character, macro, rank, dungeon, classes, nameplates, bags, finder, gather = unpack(pages)
+    settingsSection(general,"Navigation & services",19,-74,271)
+    settingsSection(general,"Group & guide tools",314,-74,239)
+    settingsSection(general,"Leveling counter",19,-323,271)
+    settingsSection(general,"Experience bar",19,-492,270)
+    settingsSection(macro,"Target behavior",19,-76,266)
+    settingsSection(macro,"Raid marking",312,-76,242)
+    settingsSection(macro,"Action bar",19,-235,535)
+    settingsSection(rank,"Tracking & routes",19,-76,266)
+    settingsSection(rank,"Quest information",312,-76,242)
+    settingsSection(rank,"Tracking shortcuts",19,-321,535)
+    settingsSection(dungeon,"Map & party positions",19,-76,535)
+    settingsSection(dungeon,"Boss markers",19,-286,535)
+    settingsSection(nameplates,"Vendors & NPC names",19,-76,535)
+    settingsSection(nameplates,"Friendly names & health",19,-229,535)
+    settingsSection(bags,"Item protection",19,-76,535)
+    settingsSection(bags,"Equipment",19,-143,535)
+    settingsSection(finder,"Group Finder filters",19,-76,535)
+    settingsSection(finder,"Browse results",19,-201,535)
+    settingsSection(gather,"Marker style",19,-117,535)
+    settingsSection(gather,"Live preview",19,-349,253)
+    settingsSection(gather,"Object filters",294,-349,260)
     local function option(page, key, label, y, hint, x, width)
         local check = CreateFrame("CheckButton", nil, page, "UICheckButtonTemplate")
         check:SetPoint("TOPLEFT", x or 14, controlY(y))
@@ -695,7 +725,7 @@ local function buildPanel()
         card:SetPoint("TOPLEFT",14,top);card:SetPoint("TOPRIGHT",-14,top)
         card:SetHeight(top-bottom)
         surface(card,.091,.078,.057)
-        shellText(card,label,13,-12,14,{.95,.75,.42})
+        settingsSection(card,label,13,-10,495)
         return card
     end
     preferredRole.build(characterCard(-475,-607,"PREFERRED ROLE"))
@@ -714,7 +744,9 @@ local function buildPanel()
         "Extend the Character window downward for more stats. In Edit, drag section headings to reorder them or move them between the side and lower panels.",26,500)
     shellText(character,"Text size and spacing apply to the NQT stats panel only.",26,-417,13,{.78,.72,.61})
     shellText(character,"These options affect your Character window, not the group item-level list.",20,-449,13,{.78,.72,.61})
-    option(general, "enabled", "Enable Nexus Quest Tools", -2, "Turn NQT features on or pause them without resetting your settings.")
+    option(bags,"bagItemLocks","Enable item locks",-24,"Ctrl-right-click an item in your bags to lock or unlock it.")
+    option(bags,"bagItemLevels","Show equipment item levels",-81,"Display item levels on supported equipment in your bags.")
+    option(general, "enabled", "Enable Nexus Quest Tools", -26, "Turn NQT features on or pause them without resetting your settings.")
     local classNames={"Smart Buff","Hunter","Paladin","Warlock","Druid"}
     local classHelp={
         "Configure buff reminders, the Smart Buff macro, pet health bars and Smart Debuff.",
@@ -757,7 +789,7 @@ local function buildPanel()
         local rule=owner:CreateTexture(nil,"ARTWORK")
         rule:SetPoint("TOPLEFT",12,y);rule:SetPoint("TOPRIGHT",-12,y)
         rule:SetHeight(1);rule:SetColorTexture(.42,.32,.17,1)
-        shellText(owner,name,20,y-9,15)
+        settingsSection(owner,name,20,y-9,523)
     end
     card(smartBuff,-43,207,"Buff reminders")
     local function tune(delta)
@@ -959,10 +991,10 @@ local function buildPanel()
     makeText(druid,"GameFontHighlightSmall",-333,"Water: Aquatic ↔ preferred. Combat: Bear ↔ Cat.")
     makeText(druid,"GameFontHighlightSmall",-354,"Travel Priority: outdoors out of combat. Press again to return.")
 
-    option(nameplates, "vendorIcons", "Vendor Icons", -12, "Show service icons for vendors and trainers with usable nameplates. Includes fixed-size NPC names and subtitles where WoW provides editable nameplates. The quest marker is untouched.")
-    option(nameplates, "friendlyNames", "Friendly Names", -109,
+    option(nameplates, "vendorIcons", "Vendor Icons", -36, "Show service icons for vendors and trainers with usable nameplates. Includes fixed-size NPC names and subtitles where WoW provides editable nameplates. The quest marker is untouched.")
+    option(nameplates, "friendlyNames", "Friendly Names", -163,
         "Use class-colored friendly player names. In dungeons and raids, use WoW’s native options when supported; the custom name size only applies outdoors.")
-    option(nameplates, "friendlyBars", "Friendly Bars", -155,
+    option(nameplates, "friendlyBars", "Friendly Bars", -209,
         "Use a slim, class-colored health bar above friendly player characters. Enable Friendly Names as well to show both.")
     local function sizeSlider(key,caption,y,minimum,maximum,step,fallback,suffix,help,refresh,x,width,page,card,normalize)
         page=page or nameplates
@@ -1054,58 +1086,58 @@ local function buildPanel()
     ammoThreshold("hunterAmmoVendorThreshold",-288,400,"Ask about nearby ammo vendors at this count or lower. Use 0 for empty only.",refreshAmmoVendors)
 
 
-    sizeSlider("vendorIconSize","Vendor icon",-10,16,64,1,34," px","Change the size of the service icons above vendors and trainers.",AT.RefreshVendorIconSizes,300,220)
-    sizeSlider("friendlyNPCNameSize","NPC Name Scale",-59,7,24,1,10," pt",
+    sizeSlider("vendorIconSize","Vendor icon",-34,16,64,1,34," px","Change the size of the service icons above vendors and trainers.",AT.RefreshVendorIconSizes,300,220)
+    sizeSlider("friendlyNPCNameSize","NPC Name Scale",-83,7,24,1,10," pt",
         "Set the fixed size of friendly NPC names and subtitles.",AT.RefreshCompactNPCNames,300,220)
-    sizeSlider("friendlyNPCNameHeight","NPC Name Height",-59,-60,60,1,0," px",
+    sizeSlider("friendlyNPCNameHeight","NPC Name Height",-83,-60,60,1,0," px",
         "Move friendly NPC captions on visible outdoor nameplates with Vendor Icons or Friendly Names. Positive raises, negative lowers, 0 resets. World names without a nameplate cannot move. Quest and service icons stay in place.",
         AT.RefreshFriendlyNPCNameHeight,19,220,nameplates,nil,AT.NormalizeFriendlyNPCNameHeight)
-    sizeSlider("friendlyNameSize","Name size",-107,0,26,1,16," pt","Set the size of friendly player names. Set it to 0 to hide the names without turning off Friendly Names or Friendly Bars.")
-    sizeSlider("friendlyBarWidth","Bar width",-153,32,160,1,64," px","Change how wide friendly player health bars are.")
-    sizeSlider("friendlyBarHeight","Bar height",-194,4,26,1,9," px","Change the thickness of friendly player health bars.")
-    makeText(nameplates,"GameFontDisableSmall",-234,"Custom friendly styling applies outdoors. Dungeons and raids use native settings when supported.")
-    option(nameplates,"vendorIconsExpandNPCs","Expand vendor icon coverage",-276,
+    sizeSlider("friendlyNameSize","Name size",-161,0,26,1,16," pt","Set the size of friendly player names. Set it to 0 to hide the names without turning off Friendly Names or Friendly Bars.")
+    sizeSlider("friendlyBarWidth","Bar width",-207,32,160,1,64," px","Change how wide friendly player health bars are.")
+    sizeSlider("friendlyBarHeight","Bar height",-248,4,26,1,9," px","Change the thickness of friendly player health bars.")
+    makeText(nameplates,"GameFontDisableSmall",-288,"Custom friendly styling applies outdoors. Dungeons and raids use native settings when supported.")
+    option(nameplates,"vendorIconsExpandNPCs","Expand vendor icon coverage",-330,
         "Let NQT enable WoW's friendly NPC nameplates to show additional vendor icons. NQT replaces the game’s friendly special NPC captions while this is enabled. Leave it off to preserve WoW’s stock caption settings. Friendly nameplates must also be enabled in WoW.")
-    option(general,"playerILVLEnabled","Player ILVL",-3,
+    option(general,"playerILVLEnabled","Player ILVL",-27,
         "Show equipped item levels for your party or raid in a popup and on player character or nameplate tooltips. WoW must allow inspecting the player. Off by default.",310,212)
-    option(general,"playerILVLFloating","Show floating ILVL button",-36,
+    option(general,"playerILVLFloating","Show floating ILVL button",-60,
         "Add a movable ILVL shortcut. Drag to position it; click to open the group list.",310,220)
-    playerILVLOpen=setupButton(general,"Open Player ILVL",196,314,-73,function()
+    playerILVLOpen=setupButton(general,"Open Player ILVL",196,314,-97,function()
         if AT.TogglePlayerILVL then AT.TogglePlayerILVL() end
     end,false,"View equipped item levels for your party or raid.")
-    option(general,"writCompletion","Enable Writ Completion",-110,
+    option(general,"writCompletion","Enable Writ Completion",-134,
         "Mark Craftsman's Writs your character already completed in bags and the Auction House, and add Already Completed to their tooltips. Off by default.",310,220)
-    setupButton(general,"Open Level Guide",196,314,-151,openLevelGuide,false,
+    setupButton(general,"Open Level Guide",196,314,-175,openLevelGuide,false,
         "Open Leveling, Top 10 Zones or Dungeons. Nexus Quest and the Routing Engine can stay off. Shortcut: /nqt guide.")
-    shellText(general,"Shortcut: /nqt guide",318,controlY(-181),13,{.78,.72,.61})
+    shellText(general,"Shortcut: /nqt guide",318,controlY(-205),13,{.78,.72,.61})
     if AT.RefreshFlightTimer then
-        option(general,"flightTimerEnabled","Enable Flight Timer",-219,
+        option(general,"flightTimerEnabled","Enable Flight Timer",-243,
             "Show the NQT countdown on flight paths. Turn off to stop the timer and let other addons show theirs. On by default.",310,220)
     end
-    option(general,"playerXPPercent","Show XP Bar Percentage",-219,
-        "Replace the player's default XP numbers with the current level's percentage. Turning this off restores the original text behavior. Off by default.")
-    sizeSlider("playerXPPercentSize","XP percentage text size",-257,8,28,1,12," pt",
-        "Resize the percentage text without resizing the experience bar.",AT.RefreshPlayerXPBar,19,220,general)
 
-    option(general,"townServicesAlwaysShow","Enable Nearby Services Window",-40,
+
+
+
+
+    option(general,"townServicesAlwaysShow","Enable Nearby Services Window",-64,
         "Show Town Services without a Nexus Quest toolbar button. Use the minus button to minimize it, or turn this off to hide it.")
-    sizeSlider("townServicesScale","Nearby Services scale",-85,60,150,1,100,"%","Resize the Nearby Services window, including its text and buttons.",AT.RefreshTownServicesWindow,19,220,general)
-    sizeSlider("townServicesOpacity","Background opacity",-130,0,100,1,98,"%","Adjust the Nearby Services background from transparent to opaque. Text and buttons remain visible.",AT.RefreshTownServicesWindow,19,220,general)
-    option(general,"townServicesDock","Dock Nearby Services to screen edge",-178,
+    sizeSlider("townServicesScale","Nearby Services scale",-109,60,150,1,100,"%","Resize the Nearby Services window, including its text and buttons.",AT.RefreshTownServicesWindow,19,220,general)
+    sizeSlider("townServicesOpacity","Background opacity",-154,0,100,1,98,"%","Adjust the Nearby Services background from transparent to opaque. Text and buttons remain visible.",AT.RefreshTownServicesWindow,19,220,general)
+    option(general,"townServicesDock","Dock Nearby Services to screen edge",-202,
         "Snap Nearby Services flush to the nearest edge, or both edges when dragged to a corner. Expanded and minimized positions are saved separately.")
 
 
-    option(general,"killToLevelEnabled","Enable Kill-to-Level Counter",-308,
+    option(general,"killToLevelEnabled","Enable Kill-to-Level Counter",-241,
         "Show the estimated kills to level and XP per kill using recent matched kill XP. Drag the widget to move it or the lower-right grip to resize. Off by default.",14,278)
-    shellText(general,"Widget shape",19,controlY(-337)-5,13,{.87,.78,.62})
+    shellText(general,"Widget shape",19,controlY(-270)-5,13,{.87,.78,.62})
     for i,spec in ipairs({{"square","Square"},{"circle","Circle"}}) do
         local key=spec[1]
-        killShapeButtons[key]=setupButton(general,spec[2],84,125+(i-1)*90,-333,function()
+        killShapeButtons[key]=setupButton(general,spec[2],84,125+(i-1)*90,-266,function()
             if AT.SetKillToLevelShape then AT.SetKillToLevelShape(key) end
             refreshPanel()
         end,false,"Set the shape of the Kill-to-Level Counter. Position, size and calibrated XP are retained.")
     end
-    option(general,"xpMeter","Replace XP Bar",-329,
+    option(general,"xpMeter","Replace XP Bar",-348,
         "Show a double-size XP bar with ready quest XP, rested XP and session pace. Drag to move or right-click to lock. If Wowdee's XP bar is visible, turn it off first. Off by default.",310,220)
     option(general,"xpMeterInvert","Invert Text Position",-374,
         "Put level progress and XP pace directly below the bar so the fill can sit against the top edge.",310,240)
@@ -1121,13 +1153,13 @@ local function buildPanel()
     xpSlider("xpMeterWidth","XP bar width",-374,19,320,1600,840," px","Set the fill width before scaling. The meter fits the screen.")
     xpSlider("xpMeterHeight","XP bar height",-418,19,12,64,28," px","Set the fill height independently of the text.")
     xpSlider("xpMeterScale","XP bar scale",-418,314,50,200,100,"%","Scale the entire meter, including both text lines.")
-    option(general,"groupEscortConfirm","Confirm group escort quests",-291,
+    option(general,"groupEscortConfirm","Confirm group escort quests",-315,
         "Ask Yes or No before starting escort or group-event quests from the normal quest Accept button. Uncataloged group offers are also confirmed. On by default.",310,250)
-    option(general,"dungeonFinderTools","Enable LFG Filters",-257,
+    option(general,"dungeonFinderTools","Enable LFG Filters",-281,
         "Show NQT's role, class, search and zone filters beside Group Finder for dungeons and raids. Turn off to use Blizzard's results alone.",310,220)
     option(gather,"gathererEnabled","Enable Gatherer",-2,
         "Highlight nearby native gathering objects only for your learned Herbalism and/or Mining professions. Restores owned Interact settings when disabled. Off by default.")
-    shellText(gather,"Marker style",19,controlY(-37),15)
+
     for i,spec in ipairs({{"arrow","Bouncing arrow"},{"circle","Red circle"},{"triangle","Green triangle"}}) do
         local key=spec[1]
         local x=19+(i-1)*165
@@ -1166,7 +1198,7 @@ local function buildPanel()
         "Adjust all three marker styles. The live preview and active marker update instantly.",AT.RefreshGathererAppearance,19,235,gather)
     sizeSlider("gathererMarkerOffset","Vertical position",-196,-110,40,1,-48," px",
         "Negative values move the marker down toward the gatherable object. Camera and model height vary.",AT.RefreshGathererAppearance,304,235,gather)
-    shellText(gather,"LIVE PREVIEW",21,controlY(-233),14,{.89,.78,.56})
+
     local previewCard=CreateFrame("Frame",nil,gather,"BackdropTemplate")
     previewCard:SetPoint("TOPLEFT",19,controlY(-255));previewCard:SetSize(253,203)
     surface(previewCard,.055,.069,.049)
@@ -1188,17 +1220,17 @@ local function buildPanel()
     makeText(gather,"GameFontHighlightSmall",-466,"One native Interact target at a time, within about 15 yards.")
     makeText(gather,"GameFontDisableSmall",-487,"Does not gather automatically or draw over NPCs.")
     makeText(gather,"GameFontDisableSmall",-508,"If Lueur is loaded, Gatherer uses the existing feed; both effects may appear.")
-    makeText(finder,"GameFontHighlightSmall",-2,"Turn LFG filters on or off in General.")
-    setupButton(finder,"Open Dungeon Finder Filters",226,22,-39,function()
+    makeText(finder,"GameFontHighlightSmall",-26,"Turn LFG filters on or off in General.")
+    setupButton(finder,"Open Dungeon Finder Filters",226,22,-63,function()
         if AT.OpenDungeonFinderTools then AT.OpenDungeonFinderTools() end
     end,false,"Open the filter panel. Start and refresh searches in WoW's own Group Finder.")
-    makeText(finder,"GameFontHighlightSmall",-83,"Role, class, search and In Zone filters work on WoW's current Browse results.")
-    makeText(finder,"GameFontDisableSmall",-109,"Select a solo listing to send a ready-check whisper on click.")
+    makeText(finder,"GameFontHighlightSmall",-135,"Role, class, search and In Zone filters work on WoW's current Browse results.")
+    makeText(finder,"GameFontDisableSmall",-161,"Select a solo listing to send a ready-check whisper on click.")
 
     -- Keep both columns inside the settings page even when the shell scales to fit.
     local rankLeft,rankRight,rankColumnWidth=14,307,268
-    shellText(rank,"Tracking & routes",19,controlY(-2)-3,15)
-    shellText(rank,"Quest information",312,controlY(-2)-3,15)
+
+
     local function rankOption(column,row,key,label,hint)
         option(rank,key,label,-25-(row-1)*28,hint,column,rankColumnWidth)
     end
@@ -1226,26 +1258,26 @@ local function buildPanel()
         "Show available drop-rate estimates next to item objectives. Unknown rates are hidden.")
     rankOption(rankRight, 6, "rankQuestLegacyDropRates", "Use Classic drop rates",
         "Fill gaps with estimates for matching Classic quests and items. Forever data takes priority. Requires Show item drop rates.")
-    status = makeText(rank, "GameFontHighlightSmall", -207, "")
+    status = makeText(rank, "GameFontHighlightSmall", -233, "")
     status:SetTextColor(.86,.72,.46)
-    makeText(rank, "GameFontHighlightSmall", -233, "Right-click a quest to exclude it from automatic tracking.")
-    makeText(rank, "GameFontDisableSmall", -254, "Ctrl-click quest titles to number them. /at order lists them.")
+    makeText(rank, "GameFontHighlightSmall", -259, "Right-click a quest to exclude it from automatic tracking.")
+    makeText(rank, "GameFontDisableSmall", -280, "Ctrl-click quest titles to number them. /at order lists them.")
 
-    option(dungeon, "dungeonPositionEnabled", "Enable dungeon maps", -2, "Enable NQT's dungeon map features and their settings.")
-    option(dungeon, "dungeonPositionAutoOpen", "Open automatically in a dungeon", -30, "Open the NQT dungeon map when you enter a supported instance.")
-    option(dungeon, "dungeonPositionShowSelf", "Show my position", -58, "Show your position on the dungeon map when the game provides usable coordinates.")
-    option(dungeon, "dungeonPositionShowParty", "Show party positions", -86, "Only shows positions that the game makes available.")
-    option(dungeon, "dungeonMapMinimap", "Show minimap on dungeon map", -114,
+    option(dungeon, "dungeonPositionEnabled", "Enable dungeon maps", -26, "Enable NQT's dungeon map features and their settings.")
+    option(dungeon, "dungeonPositionAutoOpen", "Open automatically in a dungeon", -54, "Open the NQT dungeon map when you enter a supported instance.")
+    option(dungeon, "dungeonPositionShowSelf", "Show my position", -82, "Show your position on the dungeon map when the game provides usable coordinates.")
+    option(dungeon, "dungeonPositionShowParty", "Show party positions", -110, "Only shows positions that the game makes available.")
+    option(dungeon, "dungeonMapMinimap", "Show minimap on dungeon map", -138,
         "When you open the dungeon map with your normal map key, dock the real minimap. Ctrl-drag it to save a different spot. Closing the map restores your regular minimap.")
-    option(dungeon, "bossAutoMark", "Boss Target Marking", -151,
+    option(dungeon, "bossAutoMark", "Boss Target Marking", -203,
         "Inside an instance, your Auto Track action-bar macro or Smart Target key selects and marks a detected boss out of combat. Uses all eight marks in order, starting with Skull and X; does not replace the saved mob.")
-    option(dungeon, "bossMarkPing", "Also ping the boss", -179,
+    option(dungeon, "bossMarkPing", "Also ping the boss", -231,
         "Include an Attack ping on the same macro press when the client allows it.")
-    makeText(dungeon, "GameFontHighlightSmall", -210, "Uses your existing macro. Enemy nameplates help.")
+    makeText(dungeon, "GameFontHighlightSmall", -262, "Uses your existing macro. Enemy nameplates help.")
     -- Keep the four existing behavior settings on their intended page.
     -- These options were lost when the settings layout was reorganized.
-    shellText(macro,"Target behavior",19,controlY(-2)-3,15)
-    shellText(macro,"Raid marking",312,controlY(-2)-3,15)
+
+
     option(macro,"quietTarget","Mute target macro sounds",-25,
         "Suppress the game's error sounds while the Auto Track target macro runs.",14,268)
     option(macro,"pressSkull","Raid marker on Smart Target press",-25,
@@ -1254,7 +1286,7 @@ local function buildPanel()
         "Include a ping on the same player-initiated Smart Target press when the client supports it.",307,268)
     primaryChoice=setupButton(macro,"Primary marker: "..raidMarkerIcon(8).." Skull",240,307,-92,choosePrimary,
         false,buttonHelp["Primary marker"],"Primary marker")
-    shellText(macro,"Action bar",19,controlY(-135)-3,15)
+
     targetStatus=makeText(macro,"GameFontHighlightSmall",-158,"")
     targetStatus:SetTextColor(.87,.78,.62)
     setupButton(macro,"Place Target Macro",184,19,-183,function()
@@ -1314,20 +1346,47 @@ local function roleAssigned()
         return roleValue(key)
     end
 end
+-- Only the player's settings click can request an assignment. Mirror the
+-- stock self-menu eligibility and let the restricted API decide permission.
+local function requestSelfRole(key)
+    if AT.GetPreferredRole()~=key or miniRead(InCombatLockdown)~=false
+        or miniRead(IsInGroup)~=true or not roleIdentityOpen() then return end
+    local old=roleAssigned()
+    if not old or old==key or miniRead(CanShowSetRoleButton)~=true
+        or miniRead(roleRead(C_Scenario,"IsInScenario"))~=false
+        or miniRead(roleRead(_G,"HasLFGRestrictions"))~=false
+        or miniRead(UnitInPartyIsAI,"player")~=false then return end
+    local soft=miniRead(AreClassRolesSoftSuggestions)
+    if soft==false then
+        local ok,tank,healer,damage=pcall(UnitGetAvailableRoles,"player")
+        if not ok or not rolePublic(tank) or not rolePublic(healer) or not rolePublic(damage)
+            or (key=="TANK" and tank~=true) or (key=="HEALER" and healer~=true)
+            or (key=="DAMAGER" and damage~=true) then return end
+    elseif soft~=true then return end
+    local enum=roleRead(roleRead(Enum,"LFGRole"),key=="DAMAGER" and "Damage" or roleKeys[key])
+    if type(enum)~="number" or miniRead(issecurevariable,_G,"UnitSetRoleEnum")~=true
+        or miniRead(InCombatLockdown)~=false or AT.GetPreferredRole()~=key then return end
+    miniRead(UnitSetRoleEnum,"player",enum)
+end
 function preferredRole.build(card)
     local buttons,observed={},{}
     local pending
     local statusLine=shellText(card,"",13,-80,13,{.78,.72,.61})
     preferredRole.card=card
-    shellText(card,"In a group, right-click your player portrait and choose Set Role when available.",13,-103,12,{.78,.72,.61})
+    shellText(card,"To apply again, click your role. You can also right-click your portrait and use Set Role.",13,-103,12,{.78,.72,.61})
     local function draw()
         local key=AT.GetPreferredRole()
         for k,control in pairs(buttons) do
             control:SetNQTSelected(key==k)
             control:SetEnabled(AT.db.enabled==true and type(AT.char)=="table")
         end
-        statusLine:SetText(key and ("Saved for this character: "..roleKeys[key]..". Group assignments stay separate.")
-            or "Choose a role for this character. Group assignments stay separate.")
+        local assigned
+        if key and miniRead(IsInGroup)==true and miniRead(InCombatLockdown)==false then
+            assigned=roleAssigned()
+        end
+        local suffix=assigned and ("   Group: "..(roleKeys[assigned] or "Unassigned")) or ""
+        statusLine:SetText(key and ("Saved for this character: "..roleKeys[key]..suffix)
+            or "Choose your role for this character.")
     end
     local function save(owner,key)
         if not miniPlain(owner) or type(owner)~="table" or not rawequal(owner,AT.char)
@@ -1376,10 +1435,13 @@ function preferredRole.build(card)
         buttons[key]=setupButton(card,roleKeys[key],146,13+(i-1)*160,30,function()
             pending=nil
             save(AT.char,key)
-        end,false,"Save this preference across forms, specializations and logins. Choosing your own role in Blizzard's unit menu also updates it. This does not change group assignments or signups.")
+            if AT.db and AT.db.enabled==true then requestSelfRole(key) end
+            draw()
+        end,false,"Save your preference and request this role for yourself in an eligible group. Reapply with a click if the group resets it. No automatic changes or signups.")
     end
     card:HookScript("OnShow",draw)
     card:SetScript("OnEvent",function(_,event,changed,source,old,new)
+        if event~="ADDON_LOADED" and card:IsVisible() and type(IsInGroup)=="function" then draw() end
         if event=="ADDON_LOADED" then
             if type(issecretvalue)=="function" and not issecretvalue(changed) and changed=="Blizzard_UnitPopupShared" then connect() end
         elseif event=="PLAYER_REGEN_ENABLED" then
