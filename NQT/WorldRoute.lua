@@ -663,10 +663,12 @@ function stockChartInk.stockReopen()
     local alpha=call(member(canvas,"GetEffectiveAlpha"),canvas)
     return finite(alpha) and alpha>0
 end
-function stockChartInk.pinMatch(snapshot,owner,raw)
+function stockChartInk.pinMatch(snapshot,owner,raw,combatPin)
     local path=snapshot.path
     local match=call(AT.DoesPublishedWaypointMatch,path,owner,raw)
     if match==nil and type(snapshot.metricWitness)=="function" and path.current71542Graph then return false end
+    if combatPin and match==false and owner==nil and raw==snapshot.selected.map
+        and call(combatPin)==true then return true end
     -- Closing a chart retires its pixels. Reopening that same stock
     -- chart can reproject the independently current minimap lease while
     -- the walking provider is waiting for a coordinate conversion.
@@ -1137,6 +1139,71 @@ local function objective(quest,id,guide)
 end
 
 local worldRouteDisplay="hidden"
+
+-- OpenMap's stitched combat view takes over without hiding the map
+-- or changing the displayed map ID. A wake is not projection authority.
+function stockChartInk.combatSurface(map,old,destination,expected)
+    if not (expected and measurable(map) and call(map.IsVisible,map)==true and measurable(old)) then return false end
+    local api,own=openMapSurface(map,false)
+    local port=call(frameMember,map,"ScrollContainer")
+    local stock=call(map.GetCanvas,map)
+    local nextCanvas=own or stock
+    local aspect=Enum and Enum.SecretAspect and Enum.SecretAspect.Alpha
+    if not (rawequal(api,expected) and measurable(nextCanvas) and not rawequal(nextCanvas,old)
+        and (not destination or rawequal(destination,nextCanvas)) and measurable(stock)
+        and measurable(port) and rawequal(call(frameMember,port,"Child"),stock)
+        and call(port.IsVisible,port)==true and call(nextCanvas.IsVisible,nextCanvas)==true
+        and finite(aspect) and call(stock.HasSecretAspect,stock,aspect)==false
+        and call(nextCanvas.HasSecretAspect,nextCanvas,aspect)==false
+        and call(stock.GetAlpha,stock)==(own and 0 or 1)
+        and (own and rawequal(old,stock) or not own and call(old.IsVisible,old)==false)) then return false end
+    local alpha=call(nextCanvas.GetEffectiveAlpha,nextCanvas)
+    if not (finite(alpha) and alpha>0 and call(nextCanvas.IsProtected,nextCanvas)==false
+        and call(api.Showing)=="stitched") then return false end
+    local addon=call(frameMember,_G,"OpenMap")
+    local mod=type(addon)=="table" and call(addon.GetModule,addon,"worldmap",true)
+    return type(mod)=="table" and call(mod.PadViewShown)==false and call(mod.DungeonViewShown)==false
+        and call(mod.OwnViewOn)==(own~=nil) and (not own or rawequal(call(mod.OwnCanvas),nextCanvas))
+        and rawequal(call(frameMember,_G,"OpenMapAPI"),api) and rawequal(map,WorldMapFrame)
+end
+
+function AT.IsStitchedCombatCanvasPending()
+    return worldRouteDisplay=="walking path (OpenMap)" and measurable(WorldMapFrame)
+        and rawequal(call(WorldMapFrame.GetCanvas,WorldMapFrame),canvas)
+        and stockChartInk.combatSurface(WorldMapFrame,canvas,nil,stitch)
+end
+
+-- setup() revokes the outgoing bank before the new strokes commit.
+-- Carry only its same-pin proof across that one synchronous bank swap.
+function stockChartInk.combatPin(snapshot,map,id,parent,api)
+    local bank,old,path=lines,canvas,snapshot.path
+    local basis=bank and bank.stitchedView
+    if not (basis and not bank.revoked and bank.walkPath==path and bank.canvasHost==old
+        and bank.mapHost==map and bank.chart==id and snapshot.selected.map==id
+        and path.current71542Graph==true and not path.caveLayered
+        and type(snapshot.metricWitness)=="function" and rawequal(api,stitch)
+        and not (path.sw71542 or path.explicit71427)
+        and rawequal(api,basis.api) and stockChartInk.combatSurface(map,old,parent,api)) then return end
+    local stock=call(map.GetCanvas,map)
+    if not (rawequal(stock,old) or rawequal(stock,parent) and bank.combatCanvas) then return end
+    local revision=bank.withdrawal or 0
+    return function()
+        if not (canvas==parent and lines~=bank and not lines.revoked and bank.revoked
+            and bank.withdrawal==revision+1 and rawequal(stitch,api) and snapshot.path==path
+            and rawequal(map,WorldMapFrame) and measurable(map) and call(map.GetMapID,map)==id
+            and rawequal(call(map.GetCanvas,map),stock) and call(map.IsVisible,map)==true
+            and rawequal(C_Map,basis.maps) and rawequal(C_Map.GetWorldPosFromMapPos,basis.forward)
+            and rawequal(api.CanvasFromWorldPos,basis.project) and call(api.Showing)=="stitched"
+            and call(C_Map.GetBestMapForUnit,"player")==id and call(snapshot.metricWitness)==true
+            and call(AT.IsCommittedWalkPaintCurrent,path)==true) then return false end
+        if not stockChartInk.combatSurface(map,old,parent,api) then return false end
+        local view=points and points.stitchedBasis
+        local u,v,z=call(api.GetView)
+        return view and view.api==api
+            and finite(u) and finite(v) and finite(z) and u==view.u and v==view.v and z==view.zoom
+            and canvas==parent and not lines.revoked and bank.withdrawal==revision+1
+    end
+end
 
 local function clearStitchedWake()
     local r=stitchedWake.pending
@@ -4828,6 +4895,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     local w,h=stockChartInk.dimensions(sizeHost,walk and not (pad or m or ownCanvas) and snapshot.path,id,map,walk and not nextStitch and snapshot.previousInkPath)
     if not finite(w) or not finite(h) or w<1 or h<1 then suspendWorldProjection("world-map dimensions unavailable");return end
     local changedSurface=parent~=canvas
+    local combatPin=changedSurface and nextStitch and directStockPin and not layered
+        and stockChartInk.combatPin(snapshot,map,id,parent,nextStitch)
     if not setup(parent) then AT.HideWorldQuestRoute();return end
     local nextKey=m and (tostring(parent)..":"..tostring(db.map)..":"..tostring(db.mode)..":"..tostring(m.active)
         ..":"..tostring(mw.PaperAtlas and mw.PaperAtlas.state)..":"..tostring(mw.Seamless and mw.Seamless.state))
@@ -5800,7 +5869,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             if not (clean(o) and o==nil and finite(raw) and raw==directStockPin.map
                 and sameTravelPoint(p,snapshot.selected)
                 and (layered and call(AT.IsCavePathCurrent,snapshot.path)==true
-                    or not layered and stockChartInk.pinMatch(snapshot,o,raw)==true)) then
+                    or not layered and stockChartInk.pinMatch(snapshot,o,raw,combatPin)==true)) then
                 suspendWorldProjection("waypoint changed during stroke handoff")
                 return
             end
@@ -5845,6 +5914,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     lines.parentPin=nil
     lines.childPin=walk and child and directStockPin and not layered and used>0 and snapshot.path or nil
     lines.closedPin=nil
+    lines.combatCanvas=ownCanvas~=nil
     lines.walkPath=walk and snapshot.path or nil
     lines.stitchedView=walk and stitch and points and points.stitchedBasis or nil
     lines.chart,lines.mapHost,lines.canvasHost,lines.artID,lines.chartW,lines.chartH=id,map,canvas,stockArt,w,h

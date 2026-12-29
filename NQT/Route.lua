@@ -8953,7 +8953,7 @@ local function queuePoll()
     end
 end
 
-local routeEvents={"SUPER_TRACKING_CHANGED","SUPER_TRACKING_PATH_UPDATED","WAYPOINT_UPDATE","QUEST_WATCH_LIST_CHANGED","PLAYER_MAP_CHANGED","ZONE_CHANGED_NEW_AREA"}
+local routeEvents={"PLAYER_REGEN_DISABLED","SUPER_TRACKING_CHANGED","SUPER_TRACKING_PATH_UPDATED","WAYPOINT_UPDATE","QUEST_WATCH_LIST_CHANGED","PLAYER_MAP_CHANGED","ZONE_CHANGED_NEW_AREA"}
 local function updateObserver()
     if not observer then return end
     local active=not not wantRoute()
@@ -10387,7 +10387,26 @@ function AT.InitQuestRoute()
             end
         end
     end
+    function selectedTaxiEvents.combatEntry()
+        -- The provider can switch the visible canvas later in this
+        -- same dispatch. Wake the normal checked refresh only after
+        -- a real handoff, without changing the quest-event batch.
+        if routePolling and C_Timer
+            and call(AT.GetWorldRouteDisplayStatus)=="walking path (OpenMap)" then
+            local ticket={}
+            local function checkCanvas()
+                if padOpenWake.combatCanvas~=ticket then return end
+                padOpenWake.combatCanvas=nil
+                if routePolling and wantRoute() and call(AT.IsStitchedCombatCanvasPending)==true then
+                    AT.RefreshQuestRoute()
+                end
+            end
+            padOpenWake.combatCanvas=ticket
+            if not pcall(C_Timer.After,0,checkCanvas) then padOpenWake.combatCanvas=nil end
+        end
+    end
     local function onEvent(_,event,questID,nextMap)
+        if event=="PLAYER_REGEN_DISABLED" then return selectedTaxiEvents.combatEntry() end
         selectedTaxiEvents.watch.diag.event=selectedTaxiEvents.watch.diag.text(event)
         if event=="ADDON_LOADED" or event=="PLAYER_ENTERING_WORLD" then return selectedTaxiEvents.frameReady() end
         if selectedTaxiEvents.ignorePacedNotice(event,questID,nextMap) then return end
