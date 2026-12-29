@@ -4613,6 +4613,24 @@ function stockChartInk.rectResult(ok,...)
         return x,y,w,h,false
     end
 end
+-- A stock scroll child may return no rectangle during a resize. Use
+-- only current, independently measured edges. Never use a previous pan
+-- or a partial, refused or secret rectangle as layout information.
+function stockChartInk.edgeRect(f)
+    if not measurable(f) or not stockChartInk.receipt(f.IsAnchoringSecret,f,false)
+        or not stockChartInk.receipt(f.IsVisible,f,true) then return end
+    local l,b=call(f.GetLeft,f),call(f.GetBottom,f)
+    local r,t=call(f.GetRight,f),call(f.GetTop,f)
+    local w,h=call(f.GetWidth,f),call(f.GetHeight,f)
+    local scale=call(f.GetEffectiveScale,f)
+    if finite(l) and finite(b) and finite(r) and finite(t) and finite(w) and finite(h)
+        and finite(scale) and scale>0 and w>0 and h>0 and r>l and t>b
+        and math.abs(r-l-w)<.001 and math.abs(t-b-h)<.001 then return l,b,w,h,scale end
+end
+function stockChartInk.sameEdges(f,x,y,w,h,scale)
+    local l,b,a,c,s=stockChartInk.edgeRect(f)
+    return l~=nil and x==l and y==b and w==a and h==c and scale==s
+end
 function stockChartInk.viewportPair(map,id,port,host,w,h,path,previous)
     local pr,cr=port.GetRect,host.GetRect
     if not (path and path.current71542Graph and lines.walkPath) then
@@ -4635,11 +4653,29 @@ function stockChartInk.viewportPair(map,id,port,host,w,h,path,previous)
             and call(map.GetMapID,map)==id and call(map.IsVisible,map)==true
             and call(port.IsVisible,port)==true and call(host.IsVisible,host)==true
             and rawequal(pr,port.GetRect) and rawequal(cr,host.GetRect)) then return end
-        l,b,pw,ph=call(pr,port)
-        if not (finite(l) and finite(b) and finite(pw) and finite(ph) and pw>0 and ph>0
-            and measurable(host) and permitsMeasurement(host,"IsAnchoringSecret",false)
-            and rawequal(cr,host.GetRect)) then return end
-        cl,cb,cw,ch=call(cr,host)
+        l,b,pw,ph,pm=stockChartInk.rectResult(pcall(pr,port))
+        if pm==nil or not measurable(host) or not permitsMeasurement(host,"IsAnchoringSecret",false)
+            or not rawequal(cr,host.GetRect) then return end
+        cl,cb,cw,ch,cm=stockChartInk.rectResult(pcall(cr,host))
+        if cm==nil then return end
+        if pm or cm then
+            if stitch or mapWise or controller or not rawequal(map,WorldMapFrame)
+                or not rawequal(port.Child,host) or call(host.GetParent,host)~=port
+                or call(port.GetParent,port)~=map then return end
+            local x,y,a,c,s=stockChartInk.edgeRect(port)
+            local u,v,d,e,z=stockChartInk.edgeRect(host)
+            if not x or not u or d~=w or e~=h
+                or not pm and (l~=x or b~=y or pw~=a or ph~=c)
+                or not cm and (cl~=u or cb~=v or cw~=d or ch~=e)
+                or not stockChartInk.sameEdges(port,x,y,a,c,s)
+                or not stockChartInk.sameEdges(host,u,v,d,e,z)
+                or lines.revoked or not (path==lines.walkPath or previous==lines.walkPath)
+                or map~=lines.mapHost or id~=lines.chart or host~=lines.canvasHost
+                or not rawequal(map,WorldMapFrame) or not rawequal(port.Child,host)
+                or call(host.GetParent,host)~=port or call(port.GetParent,port)~=map
+                or call(map.IsVisible,map)~=true then return end
+            l,b,pw,ph,cl,cb,cw,ch=x,y,a,c,u,v,d,e
+        end
         if not (finite(cw) and cw==w and finite(ch) and ch==h
             and measurable(map) and measurable(port) and measurable(host)
             and rawequal(map.ScrollContainer,port) and call(map.GetCanvas,map)==host
