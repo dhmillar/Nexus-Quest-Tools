@@ -243,8 +243,13 @@ local function anchor(width,height)
     local x,y=0,-32
     if type(pos)=="table" and metric(pos.x) and metric(pos.y) then x,y=pos.x,pos.y end
     local w,h=safe(UIParent.GetWidth,UIParent),safe(UIParent.GetHeight,UIParent)
-    if metric(w) and w>=width then x=math.max((width-w)/2,math.min((w-width)/2,x)) end
-    if metric(h) and h>=height then y=math.max(height-h,math.min(0,y)) end
+    -- Clamp even at equality: scale roundoff must not bypass the bounds
+    -- and restore a saved offset outside the newly resized viewport.
+    if metric(w) and w>0 then
+        local margin=math.max(0,(w-width)/2)
+        x=math.max(-margin,math.min(margin,x))
+    end
+    if metric(h) and h>0 then y=math.max(math.min(0,height-h),math.min(0,y)) end
     if status.slotX==x and status.slotY==y and status.placed then return true end
     if not writeUI(status.ClearAllPoints,status)
         or not writeUI(status.SetPoint,status,"TOP",UIParent,"TOP",x,y) then return false end
@@ -281,14 +286,20 @@ local function construct()
     local pass=safe(InCombatLockdown)==false and type(status.SetPassThroughButtons)=="function"
         and writeUI(status.SetPassThroughButtons,status,"MiddleButton","Button4","Button5")
     status.passReady=pass and true or nil
-    if not rect("readout",status,"BORDER",{.035,.018,.007,1}) then return false end
-    local feather=ownRegion("feather",status.CreateTexture,status,nil,"ARTWORK")
-    local bar=ownRegion("bar",CreateFrame,"StatusBar",nil,status)
+    -- Scale the entire artwork together. The movable hitbox stays in
+    -- UIParent units so saved top-center offsets need no migration.
+    local art=ownRegion("flightArt",CreateFrame,"Frame",nil,status)
+    if not art or not writeUI(art.EnableMouse,art,false)
+        or not writeUI(art.ClearAllPoints,art)
+        or not writeUI(art.SetPoint,art,"TOPLEFT",status,"TOPLEFT",0,0) then return false end
+    if not rect("readout",art,"BORDER",{.035,.018,.007,1}) then return false end
+    local feather=ownRegion("feather",art.CreateTexture,art,nil,"ARTWORK")
+    local bar=ownRegion("bar",CreateFrame,"StatusBar",nil,art)
     if not (feather and writeUI(feather.SetTexture,feather,"Interface\\Icons\\INV_Feather_02") and bar
-        and label("header",status,"GameFontNormal",15,color.gold)
-        and label("to",status,"GameFontHighlight",14,color.ink)
+        and label("header",art,"GameFontNormal",15,color.gold)
+        and label("to",art,"GameFontHighlight",14,color.ink)
         and label("time",bar,"GameFontHighlightSmall",11,{1,1,1,1})
-        and rect("track",status,"ARTWORK",color.track)) then return false end
+        and rect("track",art,"ARTWORK",color.track)) then return false end
     for _,t in ipairs({widgets.header,widgets.to,widgets.time}) do
         if not writeUI(t.SetJustifyH,t,"CENTER") or not writeUI(t.SetJustifyV,t,"MIDDLE") then return false end
         if t~=widgets.time and (not writeUI(t.SetWordWrap,t,true)
@@ -367,10 +378,25 @@ local function fitRoute(t,name,width)
     end
     return math.max(17,math.ceil(h)+1)
 end
+local function fitDisplay(width,height,viewport)
+    local available=safe(UIParent.GetHeight,UIParent)
+    local scale=2
+    if metric(viewport) and viewport>0 then scale=math.min(scale,math.max(1,viewport-24)/width) end
+    if metric(available) and available>0 then scale=math.min(scale,math.max(1,available-1)/height) end
+    local w,h=width*scale,height*scale
+    if w~=status.layoutWidth or h~=status.layoutHeight then
+        local art=widgets.flightArt
+        if not sizeUI(art,width,height) or not writeUI(art.SetScale,art,scale)
+            or not sizeUI(status,w,h) then return false end
+        status.layoutWidth,status.layoutHeight=w,h
+    end
+    return anchor(w,h)
+end
 local function layout(t,unit,note,countdown)
     local reanchor=false
     local viewport=safe(UIParent and UIParent.GetWidth,UIParent)
-    local width=type(viewport)=="number" and viewport>0 and math.max(132,math.min(340,math.floor(viewport)-24)) or 340
+    local width=340
+    local art=widgets.flightArt
     local rawFrom,rawTo,early=trip.fromName,trip.toName,trip.early==true
     if trip.titleChecked~=true or not status.titleAt or t<status.titleAt or t-status.titleAt>=1 then
         trip.titleChecked,status.titleAt=true,t
@@ -378,9 +404,9 @@ local function layout(t,unit,note,countdown)
         status.questTitle=safe(NQT.GetTransitDisplayTitle) or "Flight Path"
     end
     local heading=status.questTitle
-    if status.layoutWidth==width and status.rawFrom==rawFrom and status.rawTo==rawTo and status.earlyRequest==early
+    if status.layoutWidth and status.artHeight and status.rawFrom==rawFrom and status.rawTo==rawTo and status.earlyRequest==early
         and status.title==heading and status.unit==unit and status.note==note and status.countdown==countdown then
-        return not reanchor or anchor(width,status.layoutHeight)
+        return not reanchor or fitDisplay(width,status.artHeight,viewport)
     end
     local from=rawFrom and rawFrom:gsub("|","||") or "Departure unavailable"
     local to=rawTo and rawTo:gsub("|","||") or "Destination unavailable"
@@ -390,22 +416,22 @@ local function layout(t,unit,note,countdown)
     local dh=fitRoute(widgets.to,caption,inner)
     if not th or not dh then return false end
     local y=27
-    if not at(widgets.feather,status,(width-24)/2,1,24,24)
-        or not at(widgets.header,status,10,y,inner,th) then return false end
+    if not at(widgets.feather,art,(width-24)/2,1,24,24)
+        or not at(widgets.header,art,10,y,inner,th) then return false end
     y=y+th+3
     local w=math.min(126,inner)
     local x=(width-w)/2
-    if not at(widgets.readout,status,x-1,y-1,w+2,12)
-        or not at(widgets.track,status,x,y,w,10)
-        or not at(widgets.bar,status,x,y,w,10)
+    if not at(widgets.readout,art,x-1,y-1,w+2,12)
+        or not at(widgets.track,art,x,y,w,10)
+        or not at(widgets.bar,art,x,y,w,10)
         or not at(widgets.time,widgets.bar,0,-3,w,16)
         or not writeUI(widgets.bar.SetStatusBarColor,widgets.bar,unpack(countdown and color.bar or color.track)) then return false end
     y=y+13
-    if not at(widgets.to,status,10,y,inner,dh) then return false end
+    if not at(widgets.to,art,10,y,inner,dh) then return false end
     local height=y+dh+1
-    if not sizeUI(status,width,height) or not anchor(width,height) then return false end
-    status.layoutHeight=height
-    status.layoutWidth,status.rawFrom,status.rawTo,status.earlyRequest=width,rawFrom,rawTo,early
+    if not fitDisplay(width,height,viewport) then return false end
+    status.artHeight=height
+    status.rawFrom,status.rawTo,status.earlyRequest=rawFrom,rawTo,early
     status.title,status.unit,status.note,status.countdown=heading,unit,note,countdown
     status.departure,status.destination=from,to
     return true

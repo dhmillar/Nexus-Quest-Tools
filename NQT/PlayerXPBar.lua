@@ -511,11 +511,10 @@ local function buildMeter()
         v:SetColorTexture(r,g,b,a)
         return v
     end
-    f.edge=band(0,.53,.42,.23,1)
-    f.track=band(1,.05,.04,.03,.9)
+    f.edge=band(0,.05,.04,.03,.85)
     f.current=band(2,.31,.44,.88,1)
-    f.ready=band(3,.89,.70,.29,.95)
-    f.rest=band(4,.60,.50,.88,1)
+    f.ready=band(3,.89,.70,.29,.9)
+    f.rest=band(4,.60,.50,.88,.95)
     local function makeLabel(alignment)
         local label=f:CreateFontString(nil,"OVERLAY","GameFontHighlight")
         label:SetWordWrap(false)
@@ -553,9 +552,24 @@ pace=function(level,xp,cap)
     if elapsed<1 or state.gain<=0 then return "" end
     local rate=state.gain*3600/elapsed
     local mins=math.ceil((cap-xp)*60/rate)
-    return ("%d XP/h  -  %dh %02dm"):format(math_floor(rate),math_floor(mins/60),mins%60)
+    return ("%d XP/h · level in %dh %02dm"):format(math_floor(rate),math_floor(mins/60),mins%60)
 end
-local function paintMeter()
+-- 71619 EditModeManager returns its uninitialized field (nil) before
+-- the first Edit Mode session. Only a successful ordinary read can
+-- establish that nil. Missing, refused and opaque readers stay unknown.
+local function editState()
+    local manager=EditModeManagerFrame
+    if not ordinary(manager) then return end
+    if manager==nil then return false end
+    if not accessible(manager) then return end
+    local known,reader=member(manager,"IsEditModeActive")
+    if not known then return end
+    local value,ok=read(reader,manager)
+    if not ok then return end
+    if value==true then return true end
+    if value==nil or value==false then return false end
+end
+local function paintMeter(allowMask)
     local level=number(read(UnitLevel,"player"))
     local cap=number(read(UnitXPMax,"player"))
     local xp=number(read(UnitXP,"player"))
@@ -581,7 +595,8 @@ local function paintMeter()
     end
     -- A missing, hidden or already transparent stock bar needs no mask.
     -- Only adopt an ordinary visible Experience slot after our own paint succeeds.
-    local bar,parent,index=playerBar()
+    local bar,parent,index
+    if allowMask or meter.mask then bar,parent,index=playerBar() end
     local lease=meter.mask
     if lease and (lease.bar~=bar or lease.container~=parent) then
         releaseMeter()
@@ -595,7 +610,7 @@ local function paintMeter()
             if opacity then meter.mask=nil end
             return nil,"The stock XP bar changed. Waiting for its next update."
         end
-        if not lease and opacity~=0 then
+        if allowMask and not lease and opacity~=0 then
             if read(InCombatLockdown)~=false then return nil,"XP replacement will retry after combat." end
             if opacity~=1 or not writable(bar) then return nil,"The visible stock XP bar cannot be safely replaced." end
             mask=true
@@ -608,15 +623,16 @@ local function paintMeter()
     local f=meter.frame
     local labels=meter.labels
     if f.width~=w or f.settings~=AT.db then
-        f:SetSize(w,64)
+        local textSize=math_max(12,math_floor(24*w/840))
+        f:SetSize(w,44+2*textSize)
         position(f)
         f.width,f.settings=w,AT.db
         for _,label in ipairs({labels.progress,labels.rate}) do
             local font=label:GetFont()
-            label:SetFont(font,math_max(12,math_floor(24*w/840)),"OUTLINE")
+            label:SetFont(font,textSize,"OUTLINE")
         end
-        labels.progress:SetPoint("BOTTOMLEFT",f,"BOTTOMLEFT",2,33)
-        labels.rate:SetPoint("BOTTOMRIGHT",f,"BOTTOMRIGHT",-2,33)
+        labels.progress:SetPoint("BOTTOMLEFT",f,"BOTTOMLEFT",4,34)
+        labels.rate:SetPoint("BOTTOMRIGHT",f,"BOTTOMRIGHT",-4,42+textSize)
     end
     if meter.dirty or meter.owner~=AT.char or meter.level~=level then
         meter.dirty=false
@@ -630,17 +646,16 @@ local function paintMeter()
         v:ClearAllPoints();v:SetPoint("BOTTOMLEFT",f,"BOTTOMLEFT",start,y)
         v:SetSize(length,h);v:Show()
     end
-    local length=w-2
+    local length=w
     local boundary=length*xp/cap
     strip(f.edge,0,w,28,0)
-    strip(f.track,1,length,26,1)
-    strip(f.current,1,boundary,26,1)
-    strip(f.ready,1+boundary,length*math_min(cap-xp,meter.reward or 0)/cap,26,1)
-    strip(f.rest,1+boundary,length*math_min(cap-xp,rested)/cap,8,19)
+    strip(f.current,0,boundary,28,0)
+    strip(f.ready,boundary,length*math_min(cap-xp,meter.reward or 0)/cap,28,0)
+    strip(f.rest,boundary,length*math_min(cap-xp,rested)/cap,8,20)
     f.pace=pace(level,xp,cap)
     f.title=("Level %d  -  %d / %d XP"):format(level,xp,cap)
     f.detail=reserve and ("Rested %d XP"):format(rested) or "Rested XP unavailable"
-    local summary=("Level %d  -  %d%%"):format(level,percent(xp,cap))
+    local summary=("Level %d · %d%%"):format(level,percent(xp,cap))
     if meter.count and meter.count>0 then
         local note=("%d ready  +%d XP"):format(meter.count,meter.reward)
         if meter.unknown>0 then note=note..(" (%d unknown)"):format(meter.unknown) end
@@ -649,9 +664,8 @@ local function paintMeter()
     end
     labels.progress:SetText(summary)
     labels.rate:SetText(f.pace)
-    local right=f.pace~="" and w*.43 or 1
-    labels.rate:SetWidth(right)
-    labels.progress:SetWidth(w-right-14)
+    labels.rate:SetWidth(w-8)
+    labels.progress:SetWidth(w-8)
     f:Show()
     if read(f.IsVisible,f)~=true or (number(read(f.GetEffectiveAlpha,f)) or 0)<=0 then return end
     if mask and bar then
@@ -679,11 +693,15 @@ function AT.RefreshPlayerXPBar()
     if replace then
         cancelDraftRecovery()
         restore()
-        local edit=EditModeManagerFrame
-        local editing=edit and read(edit.IsEditModeActive,edit)
-        if not edit or editing==false then
-            local ok,painted,reason=pcall(paintMeter)
-            if ok and painted then return true end
+        local editing=editState()
+        if editing~=true then
+            local ok,painted,reason=pcall(paintMeter,editing==false)
+            if ok and painted then
+                if editing==nil and not meter.mask then
+                    meter.reason="NQT XP bar shown. Edit Mode status unavailable, so the stock bar was left unchanged."
+                end
+                return true
+            end
             releaseMeter()
             watchRecovery()
             meter.reason=ok and reason or "XP bar could not be displayed. Check the interface layout."

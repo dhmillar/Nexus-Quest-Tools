@@ -1534,11 +1534,14 @@ end
 local function pushRefresh()
     if not lifecycle.wants() then return end
     if refreshPending then
-        if not lifecycle.timerExpired(refreshPending) then return end
+        if not lifecycle.timerExpired(refreshPending) then
+            refreshPending.revision=refreshPending.revision+1
+            return
+        end
         refreshPending=nil
         lifecycle.timerCancel(lifecycle.timer);lifecycle.timer=nil
     end
-    local token={at=lifecycle.timerClock()};refreshPending=token
+    local token={at=lifecycle.timerClock(),revision=0,owner=AT.char,profile=AT.db,clock=GetTime};refreshPending=token
     local function run()
         if refreshPending~=token then return end
         refreshPending,initialPaintPending,lifecycle.timer=nil,nil,nil
@@ -10728,6 +10731,8 @@ function AT.RefreshQuestHUD()
     -- A manual repaint/collapse may park the recovery ticker before a
     -- pending native timer actually runs. Settle only the matching receipt.
     local verify=refreshPending
+    local revision=verify and verify.revision
+    local started=verify and lifecycle.timerClock()
     if verify and verify.verifyShare then
         verify.verifyShare=nil
         if lifecycle.wants() and verify.verifyOwner==AT.char and verify.verifyDB==AT.db then call(Share.refresh) end
@@ -10825,6 +10830,17 @@ function AT.RefreshQuestHUD()
         end
     end
     if perf then AT.PerfEnd("Nexus Quest redraw",perf) end
+    -- A synchronous refresh (notably a party progress publication) can
+    -- finish the very paint already due on this frame. Leave early, locked,
+    -- reentrant, or newly dirtied work on the original recovery timer.
+    if verify and refreshPending==verify and verify.revision==revision and not verify.verifyShare
+        and started and verify.at and started>=verify.at+.12 and started<verify.at+.5
+        and ordinary(GetTime) and rawequal(verify.clock,GetTime)
+        and ordinary(AT.char) and ordinary(AT.db) and rawequal(verify.owner,AT.char) and rawequal(verify.profile,AT.db) then
+        local timer=lifecycle.timer
+        refreshPending,lifecycle.timer=nil,nil
+        lifecycle.timerCancel(timer)
+    end
 end
 
 function AT.SearchRankQuestItem(qid,itemLabel)
