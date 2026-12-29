@@ -1922,8 +1922,14 @@ function world.lookupHost(r)
     token,ok=nativeTokenOf(p)
     if not ok or token and unit and token~=unit then return end
     if same then
-        if not entry or entry.epoch<=removed.epoch or not entry.admitted or p~=removed.plate
-            or (token~=unit and (not r.direct or token or removed.hadToken)) or not rawequal(removed.api,r.api) or not rawequal(removed.get,r.get) then return end
+        if not entry or entry.epoch<=removed.epoch or not rawequal(removed.api,r.api)
+            or not rawequal(removed.get,r.get) then return end
+        if p~=removed.plate then
+            -- A new plate must still own the fresh ADD address. The join
+            -- above rechecks the current object, both GUIDs and both ranges.
+            if entry~=removed.successor or p~=removed.host or token~=unit or r.cold
+                or world.units[removed.token] or read(canaccessvalue,unit)~=true then return end
+        elseif not entry.admitted or (token~=unit and (not r.direct or token or removed.hadToken)) then return end
         if not r.direct and removed.direct and removed.token==unit
             and (not removed.reader or not rawequal(removed.reader,skillField(p,"GetUnit"))) then return end
     end
@@ -2138,7 +2144,14 @@ function world.change(u,add)
     end
     local old=world.removed
     local e=world.units[u]
-    if add and old and old.trusted and e and inquiry(old.api,old.get,u)==old.plate then
+    local incoming=add and old and old.trusted and e and inquiry(old.api,old.get,u)
+    if incoming and incoming~=old.plate and old.alias==SOFT and old.token~=u
+        and e.positive and e.guid==old.guid and read(canaccessvalue,u)==true then
+        -- Plate bases are assigned per ADD. Bind one replacement only to
+        -- this removal, never to a GUID cache or to a different native API.
+        e.epoch=world.epoch
+        old.successor,old.host=e,incoming
+    elseif incoming and incoming==old.plate then
         e.epoch=world.epoch
         local focus=pendingObject(SOFT)
         local fresh=pendingObject(u)
