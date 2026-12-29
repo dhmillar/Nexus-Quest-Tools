@@ -1,6 +1,5 @@
-## Nexus Quest Tools 1.5.2508 (Forever)
-- Party announcements: preserve verified unsent objective completion details in an already queued final quest notice during rapid turn-in. No added message, retries or bypass of native chat permissions.
-- Gatherer: avoid repeatedly allocating temporary protected-access closures during active marker evaluation, preserving native lookup order, visibility, settings and current safety guards.
-- Retains the prior adaptive route continuity and quest allocation improvements.
+## Nexus Quest Tools 1.5.2509 (Forever)
+- Gatherer: reacquire the same gathering object after its native nameplate is removed and a fresh accessible nameplate is assigned. Require matching ordinary object identity, current positive native event, exact host and token, range, and existing safety and visibility checks. No new polling, native writes, protected-state bypass, or additional scan.
+- Retains prior adaptive route continuity, party announcement, and memory-allocation improvements.
 
-Offline paired regressions check objective order, message length, native refusal, marker eligibility, and both route surfaces. Actual realm delivery, live graphics and performance remain subject to player confirmation.
+Paired offline replays covered the plate reassignment, invalid identities, denied native reads and repeated hand-offs; actual realm graphics, routing and party chat remain subject to player confirmation.
