@@ -1,3 +1,83 @@
+diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
+--- a/NQT/Gatherer.lua
++++ b/NQT/Gatherer.lua
+@@ -593,11 +593,33 @@
+     if row or AT.db.gathererObjectFeedSawNative==true or note and (note.state=="native-ready" or note.state=="owned") then
+         preservePreference(spec,current);return
+     end
+-    if cvars.objectAttempted then return end
++    -- An essential startup retry re-enters apply(), which rolls back old
++    -- leases. Don't let it undo a newly acquired feed on the next tick.
++    if initialRetry or cvars.objectAttempted then return end
+     cvars.objectAttempted=true
++    local function sample(ok,...)
++        if ok and select("#",...)==1 then return true,... end
++        return false,nil
++    end
++    local function confirms(key,expected)
++        if not ordinary(C_CVar) or not rawequal(C_CVar,provider)
++            or not rawequal(skillField(provider,"GetCVar"),getter) then return false end
++        local ok,value=sample(pcall(getter,key))
++        if not ok or not ordinary(value)
++            or type(canaccessvalue)=="function" and read(canaccessvalue,value)~=true then return false end
++        -- GetCVar is nilable. No setter ran if a preflight sample was
++        -- missing. Allow two fresh validations on existing wakes only.
++        if type(value)=="nil" and (cvars.feedDeferrals or 0)<2
++            and AT.db==profile and ordinary(C_CVar) and rawequal(C_CVar,provider)
++            and rawequal(skillField(provider,"GetCVar"),getter) then
++            cvars.feedDeferrals=(cvars.feedDeferrals or 0)+1
++            cvars.objectAttempted=false
++        end
++        return type(value)=="string" and rawequal(value,expected)
++    end
+     -- Exactly one explicit-attempt ordinary current baseline; no steady
+     -- setter retries, and never override a later user/native preference.
+-    if cget(k)~="0" or cget("SoftTargetInteract")~="3"
++    if not confirms(k,"0") or not confirms("SoftTargetInteract","3")
+         or AT.db~=profile or not cvars.objectOpted() or not enabled()
+         or not ordinary(C_CVar) or not rawequal(C_CVar,provider)
+         or not rawequal(skillField(provider,"GetCVar"),getter)
+@@ -605,7 +627,7 @@
+         or not rawequal(skillField(addons,"IsAddOnLoaded"),loaded)
+         or read(loaded,"Lueur")~=false then return end
+     local applied,accepted,actual=cset(k,"1",function()
+-        return read(getter,k)=="0" and read(getter,"SoftTargetInteract")=="3"
++        return confirms(k,"0") and confirms("SoftTargetInteract","3")
+             and read(loaded,"Lueur")==false and hasInputStyle(0) and outOfCombat()
+             and AT.db==profile and cvars.objectOpted() and enabled() and inWorld
+             and ordinary(C_CVar) and rawequal(C_CVar,provider)
+@@ -787,7 +809,13 @@
+         if event or not key and (row or note and not retired and not nativePreference(spec)) then
+             local current=cget(k)
+             if current then
+-                if type(row)=="table" and type(row.applied)=="string" and not sameValue(current,row.applied)
++                -- A native off event during the short preflight gap wins
++                -- even though we don't yet have an ownership receipt.
++                if event and spec==cvars.objectFeedSpec and not row and current=="0"
++                    and enabled() and cvars.objectOpted() and not cvars.objectAttempted
++                    and (initialRetry or (cvars.feedDeferrals or 0)>0) then
++                    preservePreference(spec,current);changed=true
++                elseif type(row)=="table" and type(row.applied)=="string" and not sameValue(current,row.applied)
+                     or not row and not retired and not nativePreference(spec)
+                         and (event and not cvarDesired(spec,current)
+                             or note and note.value~=nil and not sameValue(current,note.value) and not cvarDesired(spec,current)) then
+@@ -2319,6 +2347,7 @@
+         local ledger=AT.db.gathererCVarRestore
+         if type(ledger)=="table" then ledger[cvars.objectFeedSpec[1]]=nil end
+     end
++    cvars.feedDeferrals=0
+     AT.db.gathererObjectFeed=value
+     AT.db.gathererObjectFeedSawNative=nil
+     cvars.objectAttempted=false;cvars.objectRestoreAttempted=false
+@@ -2341,7 +2370,7 @@
+ function AT.RefreshGatherer(reset)
+     if not watch or not AT.db then return end
+     professionDirty=true;cvars.objectRestoreAttempted=false
+-    if not enabled() then cvars.objectAttempted=false end
++    if not enabled() then cvars.objectAttempted=false;cvars.feedDeferrals=0 end
+     if reset then
+         sessionPaused=false;pausedNotice=false;initialRetry=false;restorePendingNotice=false;pendingRestore=false
+         recoveryCount,recoveryAt,recoveryWindow=0,0,0
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,129 +85,59 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2486
-+## Version: 1.5.2487
+-## Version: 1.5.2487
++## Version: 1.5.2488
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/NQTDBWalking.lua b/NQT/NQTDBWalking.lua
---- a/NQT/NQTDBWalking.lua
-+++ b/NQT/NQTDBWalking.lua
-@@ -15234,7 +15234,7 @@
- -- during a clean nil best-map observation. A scoped position alone is
- -- insufficient: the current physical body must independently resolve
- -- through the native continent projection and exact zone hit.
--function AT.GetRetainedDryChartInkAPI(origin,xyGap)
-+function AT.GetRetainedDryChartInkAPI(origin,xyGap,inverseGap)
-     local version,build=call(GetBuildInfo)
-     local function ordinary(v)return not issecretvalue or not issecretvalue(v) end
-     if not ordinary(version) or not ordinary(build) or version~="1.60.1" or (build~="71619" and build~=71619) then return end
-@@ -15286,10 +15286,27 @@
-     local world,v=call(forward,origin.map,call(vector,origin.x,origin.y))
-     local a,b=xy(v)
-     if not (finite(world) and world==W and finite(a) and finite(b) and (a-X)^2+(b-Y)^2<=.02^2) then return end
--    local map,pos=call(inverse,W,call(vector,X,Y),origin.map)
--    local u,t=xy(pos)
--    if not (finite(map) and map==origin.map and finite(u) and finite(t)
--        and abs(u-origin.x)<=.000001 and abs(t-origin.y)<=.000001) then return end
-+    -- A zone inverse can return no values while the independent continent
-+    -- inverse is available. Require live player UV and its forward body match,
-+    -- the parent round trip and a fresh typed zone hit below. Never accept
-+    -- an explicit nil, a refusal, a partial pair or a conflicting result.
-+    local function zoneCurrent()
-+        local point=call(vector,X,Y)
-+        if not ordinary(point) or not point or xyGap then return false end
-+        local function empty(ok,...)return ok and select("#",...)==0 end
-+        local worldID,zoneID=D.world,origin.map
-+        if not finite(worldID) or type(worldID)~="number" or worldID~=W
-+            or not finite(zoneID) or type(zoneID)~="number" or zoneID<=0 then return false end
-+        return empty(pcall(inverse,worldID,point,zoneID))
+diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -632,6 +632,37 @@
+     local ok,value=pcall(frameMember,_G,key)
+     return ok and clean(value) and value==nil
+ end
++-- An installed OpenMap can be inactive while Blizzard owns the map.
++-- This exception is only for reopening an already painted stock zone.
++function stockChartInk.stockReopen()
++    if not stockChartInk.providerAbsent("MapWiseAPI") then return false end
++    if stockChartInk.providerAbsent("OpenMapAPI") and stockChartInk.providerAbsent("OpenMap") then return true end
++    local function member(obj,key)
++        local ok,value=pcall(frameMember,obj,key)
++        if ok and clean(value) then return value end
 +    end
-+    if inverseGap then
-+        if not zoneCurrent() then return end
-+    else
-+        local map,pos=call(inverse,W,call(vector,X,Y),origin.map)
-+        local u,t=xy(pos)
-+        if not (finite(map) and map==origin.map and finite(u) and finite(t)
-+            and abs(u-origin.x)<=.000001 and abs(t-origin.y)<=.000001) then return end
-+    end
-     local nativeParent,pv=call(inverse,W,call(vector,X,Y),parent)
-     local U,V=xy(pv)
-     if not (finite(nativeParent) and nativeParent==parent and finite(U) and finite(V)
-@@ -15311,8 +15328,10 @@
-         return api,D.world==0 and "NQTDB-world0-71542-strict-1" or "NQTDB-world1-71542-strict-1",function()
-             -- The first zone hit is not a durable receipt after later native
-             -- route projection. Re-read that exact parent point without
--            -- repeating coordinate conversions, then verify the same pose.
--            if not readers() or not blank() or not typed(call(hit,parent,U,V),origin.map,zone,parent) then return false end
-+            -- repeating the parent conversion, then verify the same pose.
-+            if not readers() or not blank() then return false end
-+            if inverseGap and (not scoped() or not zoneCurrent()) then return false end
-+            if not typed(call(hit,parent,U,V),origin.map,zone,parent) then return false end
-             local x2,y2,z2,w2=call(body,"player")
-             return finite(x2) and finite(y2) and finite(z2) and finite(w2)
-                 and x2==X and y2==Y and z2==Z and w2==W and blank() and readers()
-diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
---- a/NQT/PartyProgress.lua
-+++ b/NQT/PartyProgress.lua
-@@ -1999,6 +1999,14 @@
-             local priorSlot=ticket.slots[index]
-             local late=early==nil and ticket.attempt==2 and (not priorSlot
-                 or priorSlot.early and priorSlot.row==previous and priorSlot.label==label)
-+            -- A second partial advance can arrive after the first check.
-+            -- Let the same witnessed row share the existing final check,
-+            -- only for a strictly higher count, never a repeated wake.
-+            if ticket.attempt==2 and priorSlot and priorSlot.early and priorSlot.row==previous
-+                and priorSlot.label==label and number(early) and number(priorSlot.earlyCount)
-+                and priorSlot.earlyCount>=0 and early>priorSlot.earlyCount and early<previous.total then
-+                late=true
-+            end
-             ticket.slots[index]={row=previous,label=label,early=early~=nil,earlyCount=early,late=late}
-         end
-         if ticket.attempt~=0 then return end
-diff --git a/NQT/Route.lua b/NQT/Route.lua
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -5104,8 +5104,9 @@
-     local function inverseReceipt(ok,...)
-         if not ok then return false end
-         if not forwardGap and select("#",...)==0 and d.committedDry and d.atomicPending and not stationary
--            and not chartGap and not blankPosition and not path.caveLayered and not d.markerGap
--            and d.rawPlayerChart==p.map and watchedSwitch.ink.committed==p and t.displayLease then inverseGap=true;return true end
-+            and not blankPosition and not path.caveLayered and not d.markerGap
-+            and (not chartGap and d.rawPlayerChart==p.map or chartGap and not t.micro and d.rawPlayerChart==nil)
-+            and watchedSwitch.ink.committed==p and t.displayLease then inverseGap=true;return true end
-         local M,position=...
-         local a,b=vectorXY(position)
-         return finite(M) and M==p.map and finite(a) and finite(b)
-@@ -5178,7 +5179,7 @@
-                 and rawequal(t.log.GetQuestObjectives,receipt.reader)
-                 and rawequal(t.log.ReadyForTurnIn,receipt.ready) and rawequal(t.log.IsComplete,receipt.complete)
-                 and call(watchedSwitch.ink.objectiveRows,t.log,t.quest,receipt.rows)==receipt.rows
--        end,d.ownerGap and function()return watchedSwitch.ink.ownerLeaseCurrent(t,d)end or nil,d.blankXY~=nil,d.markerGap~=nil,t.displayLease)
-+        end,d.ownerGap and function()return watchedSwitch.ink.ownerLeaseCurrent(t,d)end or nil,d.blankXY~=nil,d.markerGap~=nil,t.displayLease,inverseGap)
-         chartInk=ordinary(chartInk) and chartInk==true and ordinary(chartOwner) and type(chartOwner)=="function"
-     end
-     local pinUV=scopeWaypoint and not published and not chartGap and retainedXY and cleanBlank
-diff --git a/NQT/Walking.lua b/NQT/Walking.lua
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -4369,7 +4369,7 @@
- -- The same strict local ownership, now for a clean nil best-map sample
- -- with current positive scoped XY and marker and an independent native
- -- parent-zone proof supplied by the retained-only provider.
--function AT.CheckRetainedDryChartInk(path,quest,from,goal,proof,ownerLease,xyGap,markerGap,displayLease)
-+function AT.CheckRetainedDryChartInk(path,quest,from,goal,proof,ownerLease,xyGap,markerGap,displayLease,inverseGap)
-     local saved,epoch,generation=displayPublication(path,quest,from,goal,displayLease),nativePinPlacementRevision,warmNativeGeneration
-     local maps,log=C_Map,C_QuestLog
-     local owner,settings=AT.char,AT.db
-@@ -4450,7 +4450,8 @@
-             and rawequal(AT.char,owner) and rawequal(AT.db,settings)
-     end
-     if not exactOwner() or safe(proof)~=true then return false end
--    local api,version,physical=safe(retained,from,xyGap==true)
-+    if inverseGap and (xyGap or markerGap or safe(displayLease,path,quest,from,goal)~=saved) then return false end
-+    local api,version,physical=safe(retained,from,xyGap==true,inverseGap==true)
-     if not clean(api) or not rawequal(api,saved.api) or not readable(physical) then return false end
-     if not (clean(version) and version==saved.nav and walkingFaction(api)==saved.faction
-         and rawequal(AT.GetRetainedDryChartInkAPI,retained) and safe(proof)==true and exactOwner()) then return false end
++    local api,addon=member(_G,"OpenMapAPI"),member(_G,"OpenMap")
++    if type(api)~="table" or type(addon)~="table" or member(api,"major")~=1 or member(api,"version")~=7
++        or lines.artID==nil or lines.stitchedView or not measurable(canvas) then return false end
++    local ok,art=pcall(frameMember,WorldMapFrame,"mapArtID")
++    if not ok or not clean(art) or not (art==nil and lines.artID==false or finite(art) and art==lines.artID) then return false end
++    local get=member(addon,"GetModule")
++    local mod=call(get,addon,"worldmap",true)
++    local port=member(WorldMapFrame,"ScrollContainer")
++    if type(mod)~="table" or not measurable(port) or not rawequal(member(port,"Child"),canvas)
++        or not rawequal(call(member(canvas,"GetParent"),canvas),port)
++        or call(member(port,"IsVisible"),port)~=true then return false end
++    local aspect=Enum and Enum.SecretAspect and Enum.SecretAspect.Alpha
++    if not finite(aspect) then return false end
++    if not (call(member(api,"Showing"))==false
++        and call(member(api,"IsStitched"))==false and call(member(mod,"OwnViewOn"))==false
++        and call(member(mod,"PadViewShown"))==false and call(member(mod,"DungeonViewShown"))==false
++        and rawequal(member(_G,"OpenMapAPI"),api) and rawequal(member(_G,"OpenMap"),addon)
++        and rawequal(call(get,addon,"worldmap",true),mod) and stockChartInk.providerAbsent("MapWiseAPI")) then return false end
++    if call(member(canvas,"HasSecretAspect"),canvas,aspect)~=false then return false end
++    local alpha=call(member(canvas,"GetEffectiveAlpha"),canvas)
++    return finite(alpha) and alpha>0
++end
+ function stockChartInk.pinMatch(snapshot,owner,raw)
+     local path=snapshot.path
+     local match=call(AT.DoesPublishedWaypointMatch,path,owner,raw)
+@@ -644,8 +675,7 @@
+         and snapshot.selected and snapshot.selected.map==raw and lines and not lines.walkPath
+         and lines.closedPin==path and lines.chart==raw and lines.mapHost==WorldMapFrame and lines.canvasHost==canvas
+         and measurable(WorldMapFrame) and measurable(canvas)
+-        and stockChartInk.providerAbsent("OpenMapAPI") and stockChartInk.providerAbsent("OpenMap")
+-        and stockChartInk.providerAbsent("MapWiseAPI") and call(WorldMapFrame.IsVisible,WorldMapFrame)==true
++        and call(stockChartInk.stockReopen)==true and call(WorldMapFrame.IsVisible,WorldMapFrame)==true
+         and call(canvas.IsVisible,canvas)==true and call(WorldMapFrame.GetCanvas,WorldMapFrame)==canvas
+         and call(WorldMapFrame.GetMapID,WorldMapFrame)==raw and call(C_Map.GetBestMapForUnit,"player")==raw
+         and call(snapshot.metricWitness)==true and call(AT.IsCommittedWalkPaintCurrent,path)==true
