@@ -1759,6 +1759,7 @@ do
     -- A rate-limited message belongs to one acceptance of one quest.
     -- Keep the current send window and the order of all other quests.
     local function retireQuest(qid,rowsOnly)
+        local pendingWhole
         clearObjectiveRetry(qid)
         for i=#queue,1,-1 do
             local entry=queue[i]
@@ -1768,25 +1769,29 @@ do
                     entry.partCount=entry.partCount-1
                 end
                 if not next(entry.parts) then table.remove(queue,i) end
-            elseif entry.qid==qid and not (rowsOnly and entry.whole) then
+            elseif entry.qid==qid and rowsOnly and entry.whole then
+                pendingWhole=true
+            elseif entry.qid==qid then
                 table.remove(queue,i)
                 -- Removal can precede a real turn-in. The unsent ready
                 -- notice must not suppress that subsequent event.
                 if entry.whole and prior[qid] then prior[qid].completed=nil end
             end
         end
+        return pendingWhole
     end
     local function knownPaidWitness(qid)
         local state=prior[qid]
         local queued
         for _,entry in ipairs(queue) do
-            if entry.qid==qid and entry.whole then queued=true;break end
+            if entry.qid==qid and entry.whole then queued=entry;break end
         end
         if not (queued or state and state.readyKnown==false and not state.completed
             and (not accepting[qid] or acceptedCurrent(accepting[qid]))) then return end
         local now=call(GetTime)
         if number(now) and type(rosterKey)=="string" and rosterIdentity()==rosterKey and is(GetTime,"function") then
-            return {title=state and state.title,roster=rosterKey,at=now,clock=GetTime,settings=AT.db,character=AT.char}
+            return {title=state and state.title,roster=rosterKey,at=now,clock=GetTime,settings=AT.db,character=AT.char,
+                finalText=queued and queued.credit and queued.message,source=sessionProof}
         end
     end
     local function rememberRemoved(qid,proof)
@@ -2518,8 +2523,20 @@ do
                     -- A full log publication may precede QUEST_REMOVED.
                     -- Withdraw this quest's pending rows only on an explicit
                     -- negative held result. Preserve independent paid/Ready.
-                    if eq(held,false) then retireQuest(qid,true) end
-                    if eq(held,false) or type(rosterKey)~="string" or rosterIdentity()~=rosterKey then prior[qid]=nil end
+                    if eq(held,false) then
+                        local state=prior[qid]
+                        local pending=retireQuest(qid,true)
+                        prior[qid]=nil
+                        if state and state.completed then
+                            -- A missing log row must not turn already announced
+                            -- Ready into a second announcement at turn-in.
+                            if pending then
+                                prior[qid]={rows={},completed=true,readyKnown=true,title=state.title}
+                            else
+                                departed[qid]="removed-complete"
+                            end
+                        end
+                    elseif type(rosterKey)~="string" or rosterIdentity()~=rosterKey then prior[qid]=nil end
                 end
             end
         end
@@ -2925,16 +2942,28 @@ do
         if event=="QUEST_TURNED_IN" then
             if id(a) and departed[a]~="turned-in" then
                 clearObjectiveRetry(a)
-                local state=prior[a] or (paidCurrent(removedProof[a],10) and removedProof[a]) or {}
+                local removed=paidCurrent(removedProof[a],10) and removedProof[a]
+                local state=prior[a] or removed or {}
                 if departed[a]~="removed-complete" and not state.completed and (not accepting[a] or state.readyKnown==false and acceptedCurrent(accepting[a])) then
-                    announceCompletion(a,state,"Quest complete!",true)
+                    local entry=announceCompletion(a,state,"Quest complete!",true)
+                    if removed and removed.finalText and removed.source==sessionProof and sameProof(sessionProof) then
+                        entry.message=removed.finalText
+                    end
                 end
                 departed[a],prior[a],accepting[a],removedProof[a]="turned-in",nil,nil,nil
                 sendNext()
             end
             return
         elseif event=="QUEST_REMOVED" then
-            if id(a) and not departed[a] then retireQuest(a);departed[a]="removed" end
+            if id(a) and not departed[a] then
+                -- Removal alone cancels unsent work. Only a separate paid
+                -- event may reuse a witnessed final row for this audience.
+                if prior[a] and prior[a].completed and queue[1] then
+                    local proof=knownPaidWitness(a)
+                    if proof and proof.finalText then rememberRemoved(a,proof) end
+                end
+                retireQuest(a);departed[a]="removed"
+            end
             return
         end
         if event=="QUEST_LOG_UPDATE" or event=="UNIT_QUEST_LOG_CHANGED" or event=="QUEST_LOG_CRITERIA_UPDATE"
