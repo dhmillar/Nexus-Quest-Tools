@@ -5,107 +5,162 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2488
-+## Version: 1.5.2489
+-## Version: 1.5.2489
++## Version: 1.5.2490
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
---- a/NQT/PartyProgress.lua
-+++ b/NQT/PartyProgress.lua
-@@ -1759,6 +1759,7 @@
-     -- A rate-limited message belongs to one acceptance of one quest.
-     -- Keep the current send window and the order of all other quests.
-     local function retireQuest(qid,rowsOnly)
-+        local pendingWhole
-         clearObjectiveRetry(qid)
-         for i=#queue,1,-1 do
-             local entry=queue[i]
-@@ -1768,25 +1769,29 @@
-                     entry.partCount=entry.partCount-1
-                 end
-                 if not next(entry.parts) then table.remove(queue,i) end
--            elseif entry.qid==qid and not (rowsOnly and entry.whole) then
-+            elseif entry.qid==qid and rowsOnly and entry.whole then
-+                pendingWhole=true
-+            elseif entry.qid==qid then
-                 table.remove(queue,i)
-                 -- Removal can precede a real turn-in. The unsent ready
-                 -- notice must not suppress that subsequent event.
-                 if entry.whole and prior[qid] then prior[qid].completed=nil end
-             end
-         end
-+        return pendingWhole
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -8953,7 +8953,7 @@
      end
-     local function knownPaidWitness(qid)
-         local state=prior[qid]
-         local queued
-         for _,entry in ipairs(queue) do
--            if entry.qid==qid and entry.whole then queued=true;break end
-+            if entry.qid==qid and entry.whole then queued=entry;break end
-         end
-         if not (queued or state and state.readyKnown==false and not state.completed
-             and (not accepting[qid] or acceptedCurrent(accepting[qid]))) then return end
-         local now=call(GetTime)
-         if number(now) and type(rosterKey)=="string" and rosterIdentity()==rosterKey and is(GetTime,"function") then
--            return {title=state and state.title,roster=rosterKey,at=now,clock=GetTime,settings=AT.db,character=AT.char}
-+            return {title=state and state.title,roster=rosterKey,at=now,clock=GetTime,settings=AT.db,character=AT.char,
-+                finalText=queued and queued.credit and queued.message,source=sessionProof}
+ end
+ 
+-local routeEvents={"SUPER_TRACKING_CHANGED","SUPER_TRACKING_PATH_UPDATED","WAYPOINT_UPDATE","QUEST_WATCH_LIST_CHANGED","PLAYER_MAP_CHANGED","ZONE_CHANGED_NEW_AREA"}
++local routeEvents={"PLAYER_REGEN_DISABLED","SUPER_TRACKING_CHANGED","SUPER_TRACKING_PATH_UPDATED","WAYPOINT_UPDATE","QUEST_WATCH_LIST_CHANGED","PLAYER_MAP_CHANGED","ZONE_CHANGED_NEW_AREA"}
+ local function updateObserver()
+     if not observer then return end
+     local active=not not wantRoute()
+@@ -10387,7 +10387,26 @@
+             end
          end
      end
-     local function rememberRemoved(qid,proof)
-@@ -2518,8 +2523,20 @@
-                     -- A full log publication may precede QUEST_REMOVED.
-                     -- Withdraw this quest's pending rows only on an explicit
-                     -- negative held result. Preserve independent paid/Ready.
--                    if eq(held,false) then retireQuest(qid,true) end
--                    if eq(held,false) or type(rosterKey)~="string" or rosterIdentity()~=rosterKey then prior[qid]=nil end
-+                    if eq(held,false) then
-+                        local state=prior[qid]
-+                        local pending=retireQuest(qid,true)
-+                        prior[qid]=nil
-+                        if state and state.completed then
-+                            -- A missing log row must not turn already announced
-+                            -- Ready into a second announcement at turn-in.
-+                            if pending then
-+                                prior[qid]={rows={},completed=true,readyKnown=true,title=state.title}
-+                            else
-+                                departed[qid]="removed-complete"
-+                            end
-+                        end
-+                    elseif type(rosterKey)~="string" or rosterIdentity()~=rosterKey then prior[qid]=nil end
-                 end
-             end
-         end
-@@ -2925,16 +2942,28 @@
-         if event=="QUEST_TURNED_IN" then
-             if id(a) and departed[a]~="turned-in" then
-                 clearObjectiveRetry(a)
--                local state=prior[a] or (paidCurrent(removedProof[a],10) and removedProof[a]) or {}
-+                local removed=paidCurrent(removedProof[a],10) and removedProof[a]
-+                local state=prior[a] or removed or {}
-                 if departed[a]~="removed-complete" and not state.completed and (not accepting[a] or state.readyKnown==false and acceptedCurrent(accepting[a])) then
--                    announceCompletion(a,state,"Quest complete!",true)
-+                    local entry=announceCompletion(a,state,"Quest complete!",true)
-+                    if removed and removed.finalText and removed.source==sessionProof and sameProof(sessionProof) then
-+                        entry.message=removed.finalText
-+                    end
-                 end
-                 departed[a],prior[a],accepting[a],removedProof[a]="turned-in",nil,nil,nil
-                 sendNext()
-             end
-             return
-         elseif event=="QUEST_REMOVED" then
--            if id(a) and not departed[a] then retireQuest(a);departed[a]="removed" end
-+            if id(a) and not departed[a] then
-+                -- Removal alone cancels unsent work. Only a separate paid
-+                -- event may reuse a witnessed final row for this audience.
-+                if prior[a] and prior[a].completed and queue[1] then
-+                    local proof=knownPaidWitness(a)
-+                    if proof and proof.finalText then rememberRemoved(a,proof) end
++    function selectedTaxiEvents.combatEntry()
++        -- The provider can switch the visible canvas later in this
++        -- same dispatch. Wake the normal checked refresh only after
++        -- a real handoff, without changing the quest-event batch.
++        if routePolling and C_Timer
++            and call(AT.GetWorldRouteDisplayStatus)=="walking path (OpenMap)" then
++            local ticket={}
++            local function checkCanvas()
++                if padOpenWake.combatCanvas~=ticket then return end
++                padOpenWake.combatCanvas=nil
++                if routePolling and wantRoute() and call(AT.IsStitchedCombatCanvasPending)==true then
++                    AT.RefreshQuestRoute()
 +                end
-+                retireQuest(a);departed[a]="removed"
 +            end
-             return
-         end
-         if event=="QUEST_LOG_UPDATE" or event=="UNIT_QUEST_LOG_CHANGED" or event=="QUEST_LOG_CRITERIA_UPDATE"
++            padOpenWake.combatCanvas=ticket
++            if not pcall(C_Timer.After,0,checkCanvas) then padOpenWake.combatCanvas=nil end
++        end
++    end
+     local function onEvent(_,event,questID,nextMap)
++        if event=="PLAYER_REGEN_DISABLED" then return selectedTaxiEvents.combatEntry() end
+         selectedTaxiEvents.watch.diag.event=selectedTaxiEvents.watch.diag.text(event)
+         if event=="ADDON_LOADED" or event=="PLAYER_ENTERING_WORLD" then return selectedTaxiEvents.frameReady() end
+         if selectedTaxiEvents.ignorePacedNotice(event,questID,nextMap) then return end
+diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -663,10 +663,12 @@
+     local alpha=call(member(canvas,"GetEffectiveAlpha"),canvas)
+     return finite(alpha) and alpha>0
+ end
+-function stockChartInk.pinMatch(snapshot,owner,raw)
++function stockChartInk.pinMatch(snapshot,owner,raw,combatPin)
+     local path=snapshot.path
+     local match=call(AT.DoesPublishedWaypointMatch,path,owner,raw)
+     if match==nil and type(snapshot.metricWitness)=="function" and path.current71542Graph then return false end
++    if combatPin and match==false and owner==nil and raw==snapshot.selected.map
++        and call(combatPin)==true then return true end
+     -- Closing a chart retires its pixels. Reopening that same stock
+     -- chart can reproject the independently current minimap lease while
+     -- the walking provider is waiting for a coordinate conversion.
+@@ -1137,6 +1139,71 @@
+ end
+ 
+ local worldRouteDisplay="hidden"
++
++-- OpenMap's stitched combat view takes over without hiding the map
++-- or changing the displayed map ID. A wake is not projection authority.
++function stockChartInk.combatSurface(map,old,destination,expected)
++    if not (expected and measurable(map) and call(map.IsVisible,map)==true and measurable(old)) then return false end
++    local api,own=openMapSurface(map,false)
++    local port=call(frameMember,map,"ScrollContainer")
++    local stock=call(map.GetCanvas,map)
++    local nextCanvas=own or stock
++    local aspect=Enum and Enum.SecretAspect and Enum.SecretAspect.Alpha
++    if not (rawequal(api,expected) and measurable(nextCanvas) and not rawequal(nextCanvas,old)
++        and (not destination or rawequal(destination,nextCanvas)) and measurable(stock)
++        and measurable(port) and rawequal(call(frameMember,port,"Child"),stock)
++        and call(port.IsVisible,port)==true and call(nextCanvas.IsVisible,nextCanvas)==true
++        and finite(aspect) and call(stock.HasSecretAspect,stock,aspect)==false
++        and call(nextCanvas.HasSecretAspect,nextCanvas,aspect)==false
++        and call(stock.GetAlpha,stock)==(own and 0 or 1)
++        and (own and rawequal(old,stock) or not own and call(old.IsVisible,old)==false)) then return false end
++    local alpha=call(nextCanvas.GetEffectiveAlpha,nextCanvas)
++    if not (finite(alpha) and alpha>0 and call(nextCanvas.IsProtected,nextCanvas)==false
++        and call(api.Showing)=="stitched") then return false end
++    local addon=call(frameMember,_G,"OpenMap")
++    local mod=type(addon)=="table" and call(addon.GetModule,addon,"worldmap",true)
++    return type(mod)=="table" and call(mod.PadViewShown)==false and call(mod.DungeonViewShown)==false
++        and call(mod.OwnViewOn)==(own~=nil) and (not own or rawequal(call(mod.OwnCanvas),nextCanvas))
++        and rawequal(call(frameMember,_G,"OpenMapAPI"),api) and rawequal(map,WorldMapFrame)
++end
++
++function AT.IsStitchedCombatCanvasPending()
++    return worldRouteDisplay=="walking path (OpenMap)" and measurable(WorldMapFrame)
++        and rawequal(call(WorldMapFrame.GetCanvas,WorldMapFrame),canvas)
++        and stockChartInk.combatSurface(WorldMapFrame,canvas,nil,stitch)
++end
++
++-- setup() revokes the outgoing bank before the new strokes commit.
++-- Carry only its same-pin proof across that one synchronous bank swap.
++function stockChartInk.combatPin(snapshot,map,id,parent,api)
++    local bank,old,path=lines,canvas,snapshot.path
++    local basis=bank and bank.stitchedView
++    if not (basis and not bank.revoked and bank.walkPath==path and bank.canvasHost==old
++        and bank.mapHost==map and bank.chart==id and snapshot.selected.map==id
++        and path.current71542Graph==true and not path.caveLayered
++        and type(snapshot.metricWitness)=="function" and rawequal(api,stitch)
++        and not (path.sw71542 or path.explicit71427)
++        and rawequal(api,basis.api) and stockChartInk.combatSurface(map,old,parent,api)) then return end
++    local stock=call(map.GetCanvas,map)
++    if not (rawequal(stock,old) or rawequal(stock,parent) and bank.combatCanvas) then return end
++    local revision=bank.withdrawal or 0
++    return function()
++        if not (canvas==parent and lines~=bank and not lines.revoked and bank.revoked
++            and bank.withdrawal==revision+1 and rawequal(stitch,api) and snapshot.path==path
++            and rawequal(map,WorldMapFrame) and measurable(map) and call(map.GetMapID,map)==id
++            and rawequal(call(map.GetCanvas,map),stock) and call(map.IsVisible,map)==true
++            and rawequal(C_Map,basis.maps) and rawequal(C_Map.GetWorldPosFromMapPos,basis.forward)
++            and rawequal(api.CanvasFromWorldPos,basis.project) and call(api.Showing)=="stitched"
++            and call(C_Map.GetBestMapForUnit,"player")==id and call(snapshot.metricWitness)==true
++            and call(AT.IsCommittedWalkPaintCurrent,path)==true) then return false end
++        if not stockChartInk.combatSurface(map,old,parent,api) then return false end
++        local view=points and points.stitchedBasis
++        local u,v,z=call(api.GetView)
++        return view and view.api==api
++            and finite(u) and finite(v) and finite(z) and u==view.u and v==view.v and z==view.zoom
++            and canvas==parent and not lines.revoked and bank.withdrawal==revision+1
++    end
++end
+ 
+ local function clearStitchedWake()
+     local r=stitchedWake.pending
+@@ -4828,6 +4895,8 @@
+     local w,h=stockChartInk.dimensions(sizeHost,walk and not (pad or m or ownCanvas) and snapshot.path,id,map,walk and not nextStitch and snapshot.previousInkPath)
+     if not finite(w) or not finite(h) or w<1 or h<1 then suspendWorldProjection("world-map dimensions unavailable");return end
+     local changedSurface=parent~=canvas
++    local combatPin=changedSurface and nextStitch and directStockPin and not layered
++        and stockChartInk.combatPin(snapshot,map,id,parent,nextStitch)
+     if not setup(parent) then AT.HideWorldQuestRoute();return end
+     local nextKey=m and (tostring(parent)..":"..tostring(db.map)..":"..tostring(db.mode)..":"..tostring(m.active)
+         ..":"..tostring(mw.PaperAtlas and mw.PaperAtlas.state)..":"..tostring(mw.Seamless and mw.Seamless.state))
+@@ -5800,7 +5869,7 @@
+             if not (clean(o) and o==nil and finite(raw) and raw==directStockPin.map
+                 and sameTravelPoint(p,snapshot.selected)
+                 and (layered and call(AT.IsCavePathCurrent,snapshot.path)==true
+-                    or not layered and stockChartInk.pinMatch(snapshot,o,raw)==true)) then
++                    or not layered and stockChartInk.pinMatch(snapshot,o,raw,combatPin)==true)) then
+                 suspendWorldProjection("waypoint changed during stroke handoff")
+                 return
+             end
+@@ -5845,6 +5914,7 @@
+     lines.parentPin=nil
+     lines.childPin=walk and child and directStockPin and not layered and used>0 and snapshot.path or nil
+     lines.closedPin=nil
++    lines.combatCanvas=ownCanvas~=nil
+     lines.walkPath=walk and snapshot.path or nil
+     lines.stitchedView=walk and stitch and points and points.stitchedBasis or nil
+     lines.chart,lines.mapHost,lines.canvasHost,lines.artID,lines.chartW,lines.chartH=id,map,canvas,stockArt,w,h
