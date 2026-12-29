@@ -1,39 +1,3 @@
-diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
---- a/NQT/Gatherer.lua
-+++ b/NQT/Gatherer.lua
-@@ -1922,8 +1922,14 @@
-     token,ok=nativeTokenOf(p)
-     if not ok or token and unit and token~=unit then return end
-     if same then
--        if not entry or entry.epoch<=removed.epoch or not entry.admitted or p~=removed.plate
--            or (token~=unit and (not r.direct or token or removed.hadToken)) or not rawequal(removed.api,r.api) or not rawequal(removed.get,r.get) then return end
-+        if not entry or entry.epoch<=removed.epoch or not rawequal(removed.api,r.api)
-+            or not rawequal(removed.get,r.get) then return end
-+        if p~=removed.plate then
-+            -- A new plate must still own the fresh ADD address. The join
-+            -- above rechecks the current object, both GUIDs and both ranges.
-+            if entry~=removed.successor or p~=removed.host or token~=unit or r.cold
-+                or world.units[removed.token] or read(canaccessvalue,unit)~=true then return end
-+        elseif not entry.admitted or (token~=unit and (not r.direct or token or removed.hadToken)) then return end
-         if not r.direct and removed.direct and removed.token==unit
-             and (not removed.reader or not rawequal(removed.reader,skillField(p,"GetUnit"))) then return end
-     end
-@@ -2138,7 +2144,14 @@
-     end
-     local old=world.removed
-     local e=world.units[u]
--    if add and old and old.trusted and e and inquiry(old.api,old.get,u)==old.plate then
-+    local incoming=add and old and old.trusted and e and inquiry(old.api,old.get,u)
-+    if incoming and incoming~=old.plate and old.alias==SOFT and old.token~=u
-+        and e.positive and e.guid==old.guid and read(canaccessvalue,u)==true then
-+        -- Plate bases are assigned per ADD. Bind one replacement only to
-+        -- this removal, never to a GUID cache or to a different native API.
-+        e.epoch=world.epoch
-+        old.successor,old.host=e,incoming
-+    elseif incoming and incoming==old.plate then
-         e.epoch=world.epoch
-         local focus=pendingObject(SOFT)
-         local fresh=pendingObject(u)
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -41,8 +5,119 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2508
-+## Version: 1.5.2509
+-## Version: 1.5.2509
++## Version: 1.5.2510
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
+--- a/NQT/PartyProgress.lua
++++ b/NQT/PartyProgress.lua
+@@ -2797,10 +2797,16 @@
+                 and rawequal(settings,AT.db) and rawequal(character,AT.char) and transfer==ticket
+         end
+         transfer=ticket
++        -- An empty queue can still have a spacing timer for a previous
++        -- send. Carry only its absolute deadline, never a message or callback.
++        local pacing=sendPending
+         local keep=number(at) and number(ticket.started) and at>=ticket.started
++            and (not pacing or number(pacing.started) and at>=pacing.started)
+             and at-ticket.started<=ticket.delay and eligible() and scanPending==ticket
++            and sendPending==pacing and not queue[1] and not sendBlocked
+         AT.RefreshRankQuestAnnouncements()
+-        if not keep or not eligible() then return end
++        if not keep or not eligible() or sendPending or sendBlocked or queue[1] then return end
++        if pacing then sendBlocked=pacing.started+pacing.delay end
+         local fresh,entries,earned=prior,queue,{}
+         for q,state in pairs(fresh) do
+             local before=old[q]
+@@ -3025,7 +3031,7 @@
+         end
+         if event=="QUEST_LOG_CRITERIA_UPDATE" and not eq(call(Q.IsOnQuest,a),true) then return end
+         if active and event=="PLAYER_ENTERING_WORLD" and eq(a,false) and eq(b,false)
+-            and scanPending and scanPending.logWake and not resumed and not queue[1] and not sendPending and not sendBlocked then
++            and scanPending and scanPending.logWake and not resumed and not queue[1] and not sendBlocked then
+             pendingLogEntry(scanPending)
+             transfer=nil
+             return
+diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -946,7 +946,9 @@
+         region.nqtEndX,region.nqtEndY=c,d
+     end
+     if not path and not region.nqtShown then
++        local bank=lines
+         glow:Show();region:Show();region.nqtShown=true
++        bank.drained=nil
+     end
+     return true
+ end
+@@ -1375,8 +1377,13 @@
+     if not modeWake.serving then modeWake.clear() end
+     clearStitchedWake()
+     worldRouteDisplay=type(reason)=="string" and reason or "hidden"
++    -- Keep revoking ownership on every withdrawal. A closed map can still
++    -- receive route updates. Skip only already confirmed presentation work.
++    local repeated=lines and lines.revoked
+     if overlay then
+-        call(overlay.Hide,overlay)
++        if not repeated or not stockChartInk.receipt(overlay.IsShown,overlay,false) then
++            call(overlay.Hide,overlay)
++        end
+         if overlay.nqtDunemaulMuted then
+             overlay:SetAlpha(1)
+             overlay.nqtDunemaulMuted=nil
+@@ -1384,15 +1391,27 @@
+     end
+     if lines then
+         lines.walkPath,lines.revoked,lines.guard=nil,true,nil
+-        for _,line in ipairs(lines) do
+-            if line.nqtShown then
+-                call(line.Hide,line)
+-                if line.autoTrackGlow then call(line.autoTrackGlow.Hide,line.autoTrackGlow) end
+-                line.nqtShown=false
++        -- The flag belongs to this canvas pool. Every reveal, including a
++        -- clipped-view callback, invalidates it even during nested withdrawals.
++        if not repeated or not lines.drained then
++            local pool=lines
++            local stamp=pool.paintTick
++            for _,line in ipairs(pool) do
++                if line.nqtShown then
++                    call(line.Hide,line)
++                    if line.autoTrackGlow then call(line.autoTrackGlow.Hide,line.autoTrackGlow) end
++                    line.nqtShown=false
++                end
+             end
+-        end
+-    end
+-    if legend then stockChartInk.resetCaption();call(legend.SetText,legend,"") end
++            if pool==lines and pool.paintTick==stamp and pool.revoked then pool.drained=true end
++        end
++    end
++    if legend then
++        stockChartInk.resetCaption()
++        if not repeated or not stockChartInk.receipt(legend.GetText,legend,"") then
++            call(legend.SetText,legend,"")
++        end
++    end
+ end
+ 
+ -- A closed or replaced view can rebuild its chart without replacing the
+@@ -5734,6 +5753,8 @@
+         for i=1,used do
+             local r=lines[i]
+             if not r.nqtShown then
++                local bank=lines
++                bank.drained=nil
+                 r.nqtShown=true -- include both parts in error cleanup
+                 local shown=stockChartInk.reveal(r.autoTrackGlow) and stockChartInk.reveal(r)
+                 local alpha=shown and call(r.GetAlpha,r)
+@@ -5765,6 +5786,7 @@
+                     lines[i],lines[slot]=previous,r
+                     r=previous
+                 end
++                bank.drained=nil
+                 r.nqtShown,lines.revealed=true,true
+             end
+         end
