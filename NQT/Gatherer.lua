@@ -1849,6 +1849,9 @@ function world.add(u)
         guid=nil
     end
     local e={guid=guid,positive=bit,epoch=world.epoch}
+    if bit and guid and ordinary(SetUnitCursorTexture) and type(SetUnitCursorTexture)=="function" then
+        e.cursor=SetUnitCursorTexture
+    end
     if guid then
         if world.count>=128 then world.block=true;return end
         local list=world.lookup[guid] or {}
@@ -1960,6 +1963,8 @@ function world.valid(r)
     local token,tokenOK=nativeTokenOf(r.plate)
     if not tokenOK or token~=r.token or not exactToken(r.api,r.get,r.plate,r.alias,g,token) then return false end
     if r.unit and (world.units[r.unit]~=r.entry or not world.join(r,r.unit,r.plate)) then return false end
+    if r.aliasCursor and (not ordinary(SetUnitCursorTexture) or not rawequal(r.aliasCursor,SetUnitCursorTexture)
+        or read(canaccessvalue,token)~=true) then return false end
     if r.cursorReader and (not ordinary(SetUnitCursorTexture) or not rawequal(r.cursorReader,SetUnitCursorTexture)
         or not world.unseen(token) or world.units[token] or world.removed or read(canaccessvalue,token)~=true
         or not world.join(r,token,r.plate)) then return false end
@@ -1983,6 +1988,16 @@ function world.category(r)
             if read(UnitIsInteractable,other)==true and read(related,other)==true and read(related,first)==true
                 and rawequal(related,skillField(C_QuestLog,"UnitIsRelatedToActiveQuest")) then k=alt end
         end
+    end
+    -- An ADD-owned plate can lack a cursor even when its soft target
+    -- supplies one. Keep the plate as the only anchor. Recheck the live
+    -- join on both sides of the probe and accept only a gathering cursor.
+    if not k and empty and not r.direct and not r.cold and r.alias==SOFT
+        and r.unit and r.unit==r.token and r.entry.cursor and r.entry.guid==r.guid then
+        r.aliasCursor=r.entry.cursor
+        if not world.valid(r) then return end
+        local alt,_,cursor=classify(SOFT)
+        if cursor and (alt=="herb" or alt=="ore") then k=alt end
     end
     if not k and empty and r.alias==SOFT and r.direct and not r.cold and not r.unit
         and r.token and world.unseen(r.token) and not world.units[r.token] and not world.removed
