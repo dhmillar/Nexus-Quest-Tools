@@ -4133,7 +4133,7 @@ function AT.CheckPublishedDryWalk(path,quest,from,remoteGoal,remoteWorld,readyWi
         and saved.map==from.map and saved.road==false and saved.api and saved.nav==path.navVersion
         and (saved.faction==1 or saved.faction==2)) then return false end
     local positionMaps=C_Map
-    local api,_,missingReader=safe(AT.GetBundledWalkingAPI,from,false,nil,nil,nil,nil,true)
+    local api,_,missingReader,projectionGap=safe(AT.GetBundledWalkingAPI,from,false,nil,nil,nil,nil,true)
     if clean(api) and api==nil and not (path.measuredFloorOrigin or path.surveyedNarrowOrigin or path.signedAlternative
         or path.nearbyApproach or path.genericApproach or path.gromgolApproach or path.freewindApproach
         or path.continentProjectionCarrier or path.verifiedDryFeeder) then
@@ -4165,6 +4165,11 @@ function AT.CheckPublishedDryWalk(path,quest,from,remoteGoal,remoteWorld,readyWi
                 and m==target.map and x==target.x and y==target.y and u==x and v==y
         end
         if ownerCurrent() then
+            if clean(projectionGap) and (projectionGap=="inverse-gap" or projectionGap=="forward-gap") and not remoteGoal and not readyWitness
+                and not saved.remoteChart and rawequal(positionMaps,C_Map)
+                and lastPublished==saved and nativePinPlacementRevision==epoch then
+                return false,projectionGap
+            end
             local retained=AT.GetRetainedDryWalkAPI
             local receipt
             api,receipt=safe(retained,from)
@@ -4248,6 +4253,7 @@ function AT.CapturePersistentDryDisplayInk(path,quest,from,goal)
     local has,get=C_Map.HasUserWaypoint,C_Map.GetUserWaypoint
     goal={map=goal.map,x=goal.x,y=goal.y}
     local points,costs,yards=path.waypoints,path.cumulativeYards,path.yards
+    local zoneInk=AT.CheckCommittedZoneInk
     local provider,chartProvider,xyProvider=AT.GetBundledWalkingAPI,AT.GetRetainedDryChartInkAPI,AT.GetRetainedDryWalkAPI
     local maps,atlas=C_Map,AT.NQTDB
     return function(candidate,id,pose,target)
@@ -4258,6 +4264,7 @@ function AT.CapturePersistentDryDisplayInk(path,quest,from,goal)
             and settings and settings.enabled~=false and settings.showQuestRoute~=false
             and rawequal(C_Map,maps) and displayPlacementCurrent(epoch,waypoint,maps,has,get) and rawequal(AT.NQTDB,atlas)
             and rawequal(AT.GetBundledWalkingAPI,provider) and rawequal(AT.GetRetainedDryChartInkAPI,chartProvider)
+            and rawequal(AT.CheckCommittedZoneInk,zoneInk)
             and rawequal(AT.GetRetainedDryWalkAPI,xyProvider) and walkingFaction(saved.api)==saved.faction) then return end
         if waypoint and (not rawequal(saved.nativeOwner,nativeRoutingOwner)
             or safe(maps.HasUserWaypoint)~=true or not exactDryRetryGoal(rawNativeWaypoint(),goal)) then return end
@@ -4269,10 +4276,14 @@ local function displayPublication(path,quest,from,goal,lease)
     if saved and saved.path==path then return saved end
     return safe(lease,path,quest,from,goal)
 end
-function AT.CheckPersistentDryDisplayInk(path,quest,from,goal,lease)
+function AT.CheckPersistentDryDisplayInk(path,quest,from,goal,lease,inverseGap,forwardGap)
     local saved=safe(lease,path,quest,from,goal)
     if not saved then return false end
-    local api=safe(AT.GetBundledWalkingAPI,from,false)
+    local api
+    if inverseGap or forwardGap then
+        if safe(AT.CheckCommittedZoneInk,from,saved.api,forwardGap)~=true then return false end
+        api=saved.api
+    else api=safe(AT.GetBundledWalkingAPI,from,false) end
     local nav=clean(api) and rawequal(api,saved.api) and safe(api.NavVersion)
     return clean(nav) and nav==saved.nav and safe(lease,path,quest,from,goal)==saved
 end
@@ -9161,9 +9172,13 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic,X,
         AT.CancelQuestWalking()
         return nil,nil,suspended
     end
-    if AT.IsFactionWalkSegmentSafe and not AT.IsFactionWalkSegmentSafe(from,from) then
-        AT.CancelQuestWalking()
-        return nil,nil,"hostile_settlement"
+    if AT.IsFactionWalkSegmentSafe then
+        local clear,reason=AT.IsFactionWalkSegmentSafe(from,from)
+        if not clear then
+            AT.CancelQuestWalking()
+            if clean(reason) and reason=="forward-gap" then return nil,nil,"forward-gap" end
+            return nil,nil,"hostile_settlement"
+        end
     end
     local saved=lastPublished
     local _,source=safe(AT.GetWalkingNavigationID)

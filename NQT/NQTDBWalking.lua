@@ -119,14 +119,21 @@ local function decoded(D,key,tile)
     hotKey,hotSource,hotBytes=id,tile,bytes
     return bytes
 end
-local function project(point)
+local function projectionResult(ok,...)
+    local world,point=...
+    return ok,world,point,ok and select("#",...)==0
+end
+local function project(point,checkGap)
     if not point or not finite(point.map) or not finite(point.x) or not finite(point.y)
         or not(CreateVector2D and C_Map) then return end
     local reader=C_Map.GetWorldPosFromMapPos
     if type(reader)~="function" then return end
-    local ok,world,v=pcall(reader,point.map,CreateVector2D(point.x,point.y))
+    local ok,world,v,empty
+    if checkGap then
+        ok,world,v,empty=projectionResult(pcall(reader,point.map,CreateVector2D(point.x,point.y)))
+    else ok,world,v=pcall(reader,point.map,CreateVector2D(point.x,point.y)) end
     if not ok or issecretvalue and (issecretvalue(world) or issecretvalue(v)) then return end
-    if world==nil and v==nil then return nil,nil,nil,true end
+    if world==nil and v==nil then return nil,nil,nil,true,empty end
     if not finite(world) or not v then return end
     local x,y=call(v.GetXY,v)
     if finite(x) and finite(y) then return world,x,y end
@@ -192,8 +199,13 @@ function AT.IsFactionWalkSegmentSafe(from,to,minimapLead)
     local reader=maps and maps.GetWorldPosFromMapPos
     local origin=from and rawequal(from,to) and not minimapLead
     local map,px,py=origin and from.map,origin and from.x,origin and from.y
-    local w,x,y,firstGap=project(from)
-    local v,X,Y,lastGap=project(to)
+    local w,x,y,firstGap,missingStart=project(from,origin)
+    local v,X,Y,lastGap,missingEnd=project(to,origin)
+    if origin and missingStart and missingEnd and rawequal(maps,C_Map)
+        and rawequal(reader,maps.GetWorldPosFromMapPos) and finite(from.map) and finite(from.x) and finite(from.y)
+        and from.map==map and from.x==px and from.y==py then
+        return false,"forward-gap"
+    end
     -- The walking origin is a point check. If just one native projection
     -- returned nothing, require two matching positive reads of that same
     -- point before running the settlement test. Never extend a segment.
@@ -269,8 +281,9 @@ local function currentOnFoot()
     return no(IsIndoors) and no(IsInInstance) and no(IsSwimming) and no(IsFlying)
         and no(UnitOnTaxi,"player") and no(UnitInVehicle,"player") and playerSide()~=0
 end
-local function data(point)
-    local world=project(point)
+local function data(point,checkPosition)
+    local world,_,_,_,empty=project(point,checkPosition)
+    if checkPosition and empty then return nil,"forward-gap" end
     local db=AT.NQTDB
     if not db or not world then return end
     if world==2991 and geometryEvidenceBuild()=="71542" then
@@ -603,7 +616,20 @@ local function transform(D,point,checkHeight,asOrigin,retainedBlank,checkPositio
             if point.map~=2521 or liveMap~=2521 then return end
         elseif not currentZone(point.map,world) or not currentZone(liveMap,world)
             or asOrigin and point.map~=liveMap then return end
-        local map,pos=call(maps.GetMapPosFromWorldPos,world,CreateVector2D(x,y),point.map)
+        local map,pos
+        if checkPosition and asOrigin and rawMap==liveMap and point.map==liveMap and not narrow and (world==0 or world==1) then
+            local function unpackInverse(ok,...)
+                if not ok then return end
+                if select("#",...)==0 then return nil,nil,true end
+                local id,uv=...
+                return id,uv,false
+            end
+            local absent
+            map,pos,absent=unpackInverse(pcall(maps.GetMapPosFromWorldPos,world,CreateVector2D(x,y),point.map))
+            if absent then return nil,nil,nil,nil,nil,"inverse-gap" end
+        else
+            map,pos=call(maps.GetMapPosFromWorldPos,world,CreateVector2D(x,y),point.map)
+        end
         local u,v
         if pos and (not issecretvalue or not issecretvalue(pos)) then u,v=call(pos.GetXY,pos) end
         if not (finite(map) and map==point.map and finite(u) and finite(v)
@@ -14539,8 +14565,9 @@ function api.WalkApproachPath(_,from,targets,callback,onWork)
     C_Timer.After(0,collect)
     return function() stopped=true;if cancel then cancel() end end
 end
-local function eligible(origin,diagnostic)
-    local D=data(origin)
+local function eligible(origin,diagnostic,checkPosition)
+    local D,gap=data(origin,checkPosition)
+    if gap then return nil,nil,gap end
     if not D or not C_Timer or type(C_Timer.After)~="function" or not C_Map or not C_Map.GetMapPosFromWorldPos then return end
     local build=geometryEvidenceBuild()
     if D.world==2991 then
@@ -15123,7 +15150,8 @@ function AT.SolveExplicit71427Waypoint(from,to,x,y,z,world,faction,active,callba
 end
 
 function AT.GetBundledWalkingAPI(origin,snapshot,goal,pinTarget,diagnostic,prefix,checkPosition)
-    local D,unverified=eligible(origin,diagnostic)
+    local D,unverified,gap=eligible(origin,diagnostic,checkPosition)
+    if gap then return nil,nil,nil,gap end
     if unverified then return nil,unverified end
     if origin and origin.surveyedNarrowOrigin then
         if D and goal and pinTarget and surveyedLeg(origin,goal,true,true,nil,nil,true) then return api end
@@ -15134,6 +15162,7 @@ function AT.GetBundledWalkingAPI(origin,snapshot,goal,pinTarget,diagnostic,prefi
     if D then
         local x,_,_,_,_,receipt=transform(D,origin,not snapshot,true,nil,checkPosition)
         if x then return api end
+        if checkPosition and receipt=="inverse-gap" then return nil,nil,nil,receipt end
         if checkPosition and type(receipt)=="function" then return nil,nil,receipt end
     end
     if D and D.navigationBuild==71542 then return end
@@ -15142,6 +15171,51 @@ function AT.GetBundledWalkingAPI(origin,snapshot,goal,pinTarget,diagnostic,prefi
         local _,_,witness=q1Origin(D,origin,true,true)
         if witness and witness[8]=="measured-floor" then return api end
     end
+end
+-- Existing paint only. No endpoint, graph search or recovered distance.
+-- Require the native zone UV and measured body to agree on one ordinary
+-- ground cell even when the optional inverse produces zero results.
+function AT.CheckCommittedZoneInk(origin,expected,forwardGap)
+    if not rawequal(expected,api) then return false end
+    if type(UnitPosition)~="function" then return end
+    local bodyOK,px,py,pz,pw=pcall(UnitPosition,"player")
+    if not bodyOK or not finite(px) or not finite(py) or type(px)~="number" or type(py)~="number" then return end
+    local D
+    if forwardGap then
+        if not (finite(pw) and (pw==0 or pw==1) and C_Timer and type(C_Timer.After)=="function"
+            and C_Map and AT.NQTDB and AT.NQTDB.Current71542Worlds and finite(px) and finite(py)) then return end
+        local hazards=factionHazards(pw)
+        if not hazards or intersects(hazards.rows,px,py,px,py) then return end
+        D=AT.NQTDB.Current71542Worlds[pw]
+        if not (D and D.world==pw and D.components) then return end
+    else D=eligible(origin) end
+    if not (D and D.navigationBuild==71542 and geometryEvidenceBuild()=="71542"
+        and (D.world==0 or D.world==1) and currentOnFoot()) then return end
+    local zone,raw=currentLiveZone()
+    if not (finite(zone) and finite(raw) and zone==raw and raw==origin.map and currentZone(zone,D.world)) then return end
+    local world,x,y,_,empty=project(origin,forwardGap)
+    if forwardGap then
+        if not empty then return end
+        world,x,y=pw,px,py
+    end
+    if not (world==D.world and finite(x) and finite(y) and finite(px) and finite(py)
+        and finite(pz) and pz~=0 and finite(pw) and pw==world and (px-x)^2+(py-y)^2<=.20^2) then return end
+    local X,Y=floor(x/TILE*D.cells-D.tx*D.cells),floor(y/TILE*D.cells-D.ty*D.cells)
+    local mask,z,layered,narrow=bits(D,X,Y)
+    if not (mask and not layered and not narrow and finite(z) and abs(pz-z)<=4
+        and floor(px/TILE*D.cells-D.tx*D.cells)==X and floor(py/TILE*D.cells-D.ty*D.cells)==Y) then return end
+    local point=call(C_Map.GetPlayerMapPosition,zone,"player")
+    if issecretvalue and issecretvalue(point) or not point then return end
+    local u,v=call(point.GetXY,point)
+    if not (finite(u) and finite(v) and u==origin.x and v==origin.y) then return end
+    if forwardGap then
+        local id,uv=call(C_Map.GetMapPosFromWorldPos,world,CreateVector2D(px,py),zone)
+        if not finite(id) or id~=zone or issecretvalue and issecretvalue(uv) or not uv then return end
+        local a,b=call(uv.GetXY,uv)
+        return finite(a) and finite(b) and abs(a-u)<=.000001 and abs(b-v)<=.000001
+    end
+    local function missing(ok,...)return ok and select("#",...)==0 end
+    return missing(pcall(C_Map.GetMapPosFromWorldPos,world,CreateVector2D(px,py),zone))
 end
 -- This does not admit new path searches. The caller must already hold
 -- the exact published path, provider, navigation epoch and owner.

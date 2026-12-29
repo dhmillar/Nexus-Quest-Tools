@@ -636,6 +636,20 @@ function stockChartInk.pinMatch(snapshot,owner,raw)
     local path=snapshot.path
     local match=call(AT.DoesPublishedWaypointMatch,path,owner,raw)
     if match==nil and type(snapshot.metricWitness)=="function" and path.current71542Graph then return false end
+    -- Closing a chart retires its pixels. Reopening that same stock
+    -- chart can reproject the independently current minimap lease while
+    -- the walking provider is waiting for a coordinate conversion.
+    if match==false and owner==nil and finite(raw) and type(snapshot.metricWitness)=="function"
+        and snapshot.quest==-1 and path.current71542Graph==true and not path.caveLayered
+        and snapshot.selected and snapshot.selected.map==raw and lines and not lines.walkPath
+        and lines.closedPin==path and lines.chart==raw and lines.mapHost==WorldMapFrame and lines.canvasHost==canvas
+        and measurable(WorldMapFrame) and measurable(canvas)
+        and stockChartInk.providerAbsent("OpenMapAPI") and stockChartInk.providerAbsent("OpenMap")
+        and stockChartInk.providerAbsent("MapWiseAPI") and call(WorldMapFrame.IsVisible,WorldMapFrame)==true
+        and call(canvas.IsVisible,canvas)==true and call(WorldMapFrame.GetCanvas,WorldMapFrame)==canvas
+        and call(WorldMapFrame.GetMapID,WorldMapFrame)==raw and call(C_Map.GetBestMapForUnit,"player")==raw
+        and call(snapshot.metricWitness)==true and call(AT.IsCommittedWalkPaintCurrent,path)==true
+        and lines and lines.closedPin==path then return true end
     -- A stock child-to-zone change drops every old pixel. Only the
     -- previously painted local pin may use the committed minimap proof
     -- to start a fresh projection onto its own verified parent chart.
@@ -1233,6 +1247,16 @@ end
 
 function AT.HideWorldQuestRoute(reason)
     if lines then
+        if lines.walkPath then
+            lines.closedPin=WorldMapFrame and canvas and lines.mapHost==WorldMapFrame and lines.canvasHost==canvas
+                and measurable(WorldMapFrame) and measurable(canvas)
+                and (call(WorldMapFrame.IsVisible,WorldMapFrame)==false or call(canvas.IsVisible,canvas)==false)
+                and lines.walkPath or nil
+        elseif lines.closedPin and (not WorldMapFrame or not canvas or lines.mapHost~=WorldMapFrame
+            or lines.canvasHost~=canvas or not measurable(WorldMapFrame) or not measurable(canvas)
+            or call(WorldMapFrame.IsVisible,WorldMapFrame)~=false and call(canvas.IsVisible,canvas)~=false) then
+            lines.closedPin=nil
+        end
         lines.parentPin,lines.childPin=nil,nil
         lines.withdrawal=(lines.withdrawal or 0)+1
     end
@@ -5770,6 +5794,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     if lines.zoomPending and not stockChartInk.zoom(lines,used,artScale) then return end
     lines.parentPin=nil
     lines.childPin=walk and child and directStockPin and not layered and used>0 and snapshot.path or nil
+    lines.closedPin=nil
     lines.walkPath=walk and snapshot.path or nil
     lines.stitchedView=walk and stitch and points and points.stitchedBasis or nil
     lines.chart,lines.mapHost,lines.canvasHost,lines.artID,lines.chartW,lines.chartH=id,map,canvas,stockArt,w,h

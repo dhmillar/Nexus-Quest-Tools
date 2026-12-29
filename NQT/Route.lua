@@ -5075,16 +5075,46 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap)
     local retainedXY=d.blankXY~=nil and finite(t.xyAt) and d.blankXY==t.xyAt
         and finite(now) and now>=t.xyAt
     local cleanBlank=blankPosition and (stationary or retainedXY) and posOK and ordinary(vec) and vec==nil
-    local W,world=call(t.forward,p.map,call(t.vector,d.origin.x,d.origin.y))
+    local function readForward(ok,...)
+        if not ok then return end
+        local id,pos=...
+        return id,pos,select("#",...)==0
+    end
+    local uv=call(t.vector,d.origin.x,d.origin.y)
+    if not ordinary(uv) or not uv then return false end
+    local W,world,forwardGap=readForward(pcall(t.forward,p.map,uv))
     local X,Y=vectorXY(world)
-    if not (bodyOK and finite(x) and finite(y) and finite(z) and z~=0 and finite(w) and finite(W) and w==t.world and W==w
-        and finite(X) and finite(Y) and (x-X)^2+(y-Y)^2<=.20^2
+    if not (bodyOK and finite(x) and finite(y) and finite(z) and z~=0 and finite(w) and w==t.world
         and (cleanBlank or finite(u) and finite(v) and u==d.origin.x and v==d.origin.y)) then return watchedSwitch.diag.reject("atomic-body-stock-projection") end
+    if forwardGap then
+        local width,height=call(t.maps.GetMapWorldSize,p.map)
+        if not (finite(width) and finite(height) and width==d.w and height==d.h
+            and d.committedDry and d.atomicPending and not stationary and not chartGap and not blankPosition
+            and not path.caveLayered and not d.markerGap and d.rawPlayerChart==p.map
+            and watchedSwitch.ink.committed==p and t.displayLease and finite(d.w) and finite(d.h)
+            and d.w>0 and d.h>0 and p.minimapData and d.w==p.minimapData.w and d.h==p.minimapData.h) then return false end
+    elseif not (finite(W) and W==w and finite(X) and finite(Y) and (x-X)^2+(y-Y)^2<=.20^2) then
+        return watchedSwitch.diag.reject("atomic-body-stock-projection")
+    end
     if blankPosition and not cleanBlank then return watchedSwitch.diag.reject("atomic-stock-not-blank") end
-    local M,position=call(t.inverse,w,call(t.vector,x,y),p.map)
-    local a,b=vectorXY(position)
-    if not finite(M) or M~=p.map or not finite(a) or not finite(b)
-        or math.abs(a-d.origin.x)>1e-6 or math.abs(b-d.origin.y)>1e-6 then return watchedSwitch.diag.reject("atomic-forward-inverse") end
+    -- Map.GetMapPosFromWorldPos may return nothing. Only an existing
+    -- display lease on the current chart can use the independent live
+    -- player UV and its forward match to the measured body in that case.
+    local inverseGap=false
+    local function inverseReceipt(ok,...)
+        if not ok then return false end
+        if not forwardGap and select("#",...)==0 and d.committedDry and d.atomicPending and not stationary
+            and not chartGap and not blankPosition and not path.caveLayered and not d.markerGap
+            and d.rawPlayerChart==p.map and watchedSwitch.ink.committed==p and t.displayLease then inverseGap=true;return true end
+        local M,position=...
+        local a,b=vectorXY(position)
+        return finite(M) and M==p.map and finite(a) and finite(b)
+            and math.abs(a-d.origin.x)<=1e-6 and math.abs(b-d.origin.y)<=1e-6
+    end
+    local point=call(t.vector,x,y)
+    if not (ordinary(point) and point and inverseReceipt(pcall(t.inverse,w,point,p.map))) then
+        return watchedSwitch.diag.reject("atomic-forward-inverse")
+    end
     if stationary then
         local origin=p.minimapOrigin or p.minimapData and p.minimapData.origin
         if not origin or origin.map~=d.origin.map or origin.x~=d.origin.x or origin.y~=d.origin.y
@@ -5103,8 +5133,8 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap)
             and call(AT.IsCavePathCurrent,nextPath)==true or false
     end
     if call(IsIndoors)~=false or path.current71542Graph~=true then return watchedSwitch.diag.reject("atomic-dry-mode") end
-    local published=not d.dualGap and not chartGap and call(AT.CheckPublishedDryWalk,path,t.quest,d.origin)==true
-    local replacement=not published and not chartGap and not scopeWaypoint and not d.blankXY and not d.markerGap
+    local published=not forwardGap and not d.dualGap and not chartGap and call(AT.CheckPublishedDryWalk,path,t.quest,d.origin)==true
+    local replacement=not forwardGap and not published and not chartGap and not scopeWaypoint and not d.blankXY and not d.markerGap
         and (d.atomicPending or d.path and d.path~=path)
         and type(t.replacementInk)=="function" and call(t.replacementInk,d.origin,goal)==true
     local dual,dualOwner
@@ -5154,7 +5184,7 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap)
     local pinUV=scopeWaypoint and not published and not chartGap and retainedXY and cleanBlank
         and watchedSwitch.ink.pinUV(t,path,d,goal)
     local displayOnly=pinUV or not published and not chartGap and not d.blankXY and not dual and not chartInk
-        and type(t.displayLease)=="function" and call(AT.CheckPersistentDryDisplayInk,path,t.quest,d.origin,goal,t.displayLease)==true
+        and type(t.displayLease)=="function" and call(AT.CheckPersistentDryDisplayInk,path,t.quest,d.origin,goal,t.displayLease,inverseGap,forwardGap)==true
     if not published and not replacement and not dual and not chartInk and not displayOnly then return watchedSwitch.diag.reject("atomic-publication-receipt") end
     if replacement then
         local receipt=t.markerReceipt
@@ -5177,8 +5207,16 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap)
         local points=path.waypoints
         local segment=d.committedDry and (p.minimapSegment or old.segment) or trimSegment or old.segment
         if not ordinary(points) or type(points)~="table" or not finite(segment) then return watchedSwitch.diag.reject("atomic-old-chain") end
+        -- Use only unchanged same-zone metric axes for the proximity
+        -- check. Never synthesize world vertices or join other charts.
+        local bx,by=x,y
+        if forwardGap then bx,by=0,0 end
         local function ground(pt)
             if ordinary(pt) and type(pt)=="table" and finite(pt.map) and frac(pt.x,pt.y) then
+                if forwardGap then
+                    if pt.map==p.map then return relative(d,pt.x,pt.y) end
+                    return
+                end
                 local W,P=call(t.forward,pt.map,call(t.vector,pt.x,pt.y))
                 local X,Y=vectorXY(P)
                 if finite(W) and W==w and finite(X) and finite(Y) then return X,Y end
@@ -5189,8 +5227,8 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap)
             if X and A then
                 local dx,dy=A-X,B-Y
                 local len=dx*dx+dy*dy
-                local f=len>0 and math.max(0,math.min(1,((x-X)*dx+(y-Y)*dy)/len)) or 0
-                if (x-X-dx*f)^2+(y-Y-dy*f)^2<=3.5^2 then
+                local f=len>0 and math.max(0,math.min(1,((bx-X)*dx+(by-Y)*dy)/len)) or 0
+                if (bx-X-dx*f)^2+(by-Y-dy*f)^2<=3.5^2 then
                     if chartInk then
                         if call(chartOwner)~=true or not currentChart() then return watchedSwitch.diag.reject("atomic-chart-owner") end
                         local ok2,x2,y2,z2,w2=pcall(t.body,"player")
@@ -5212,7 +5250,7 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap)
                                 and call(watchedSwitch.ink.objectiveRows,t.log,q,receipt.rows)==receipt.rows) then return watchedSwitch.diag.reject("atomic-display-marker-rows") end
                         end
                         if pinUV and not watchedSwitch.ink.pinUV(t,path,d,goal)
-                            or not pinUV and call(AT.CheckPersistentDryDisplayInk,path,q,d.origin,goal,t.displayLease)~=true then
+                            or not pinUV and call(AT.CheckPersistentDryDisplayInk,path,q,d.origin,goal,t.displayLease,inverseGap,forwardGap)~=true then
                             return watchedSwitch.diag.reject("atomic-display-receipt")
                         end
                         local body2,a,b,c,e=pcall(t.body,"player")
@@ -7439,7 +7477,7 @@ local function draw(diagnostic)
         routeStatus=steadyStatus(routeStatus,d.origin.map)
         painted=nil
         if (routeStatus=="planning" or routeStatus=="loading" or routeStatus=="objective_missing" or routeStatus=="replan"
-            or routeStatus=="unreachable" or routeStatus=="offmesh" or routeStatus=="budget" or routeStatus=="provider_missing")
+            or routeStatus=="unreachable" or routeStatus=="offmesh" or routeStatus=="budget" or routeStatus=="provider_missing" or d.reason=="forward-gap")
             and atomic.tryCommitted(quest) then return end
         hide("provider-no-path","unproved")
         watchedSwitch.paintCityApproach(d)
@@ -7479,7 +7517,7 @@ local function draw(diagnostic)
     if (not ordinary(published) or published~=true) and not ((d.replacementInk or d.displayOnly) and atomic.current(oldPaint,d,false)) then
         -- A missing chart or an exact pose returning mid-check cannot
         -- publish a solve. Revalidate only the committed path for display.
-        if ordinary(publicationReason) and (publicationReason=="chart-gap" or publicationReason=="position-restored")
+        if ordinary(publicationReason) and (publicationReason=="chart-gap" or publicationReason=="position-restored" or publicationReason=="inverse-gap" or publicationReason=="forward-gap")
             and oldPaint and oldPaint==atomic.committed
             and oldPaint.snapshot and oldPaint.snapshot.path==d.path and currentPath==d.path
             and oldPaint.atomicInk then
