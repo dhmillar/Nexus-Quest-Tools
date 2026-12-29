@@ -1,3 +1,57 @@
+diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
+--- a/NQT/Gatherer.lua
++++ b/NQT/Gatherer.lua
+@@ -1885,6 +1885,8 @@
+         if epoch~=world.unitEpoch then return end
+     end
+     if not current(r,true) then return end
++    -- A recycled host cannot release a known removal on an empty alias.
++    if retired and retired.plate==p and retired.guid and not g then return end
+     if retired and retired.plate==p and (retired.guid==nil or retired.guid==g) then
+         -- REMOVED stays authoritative until a fresh ADD matures.
+         -- The same object may return on the same physical host under
+@@ -1893,6 +1895,8 @@
+         local rebound=token and token==retired.rebound and retired.guid==g
+             and (world.units[token]==true or world.units[token]==g)
+             and rawequal(retired.reader,get) and rawequal(retired.api,api)
++        if rebound and retired.awaitGUID and (pendingObject(SOFT)~=g or pendingObject(token)~=g
++            or read(UnitIsInInteractRange,SOFT)~=true or read(UnitIsInInteractRange,token)~=true) then return end
+         local t=rebound and token or retired.token
+         local hint=world.units[t]
+         if not g or alias~=SOFT or not (rebound or hint=="" or hint==g) or world.unitsOverflow
+@@ -2475,7 +2479,7 @@
+         elseif event=="NAME_PLATE_UNIT_ADDED" and ordinary(unit) and type(unit)=="string" and unit:match("^nameplate%d+$") then
+             local object,objectOK=identityValue(UnitIsGameObject,unit)
+             local retired=world.retired
+-            if retired and retired.rebound==unit then retired.rebound=nil end
++            if retired and retired.rebound==unit then retired.rebound=nil;retired.awaitGUID=nil end
+             if objectOK and object==true then
+                 if retired and retired.token==unit then
+                     local api=C_NamePlate;local get=skillField(api,"GetNamePlateForUnit")
+@@ -2490,13 +2494,21 @@
+                         -- identify the ADD. newReceipt still requires both live
+                         -- GUIDs to match before it releases the removal guard.
+                         local matched=hint==retired.guid
++                        local awaitGUID=false
+                         if hint=="" and type(canaccessvalue)=="function" and read(canaccessvalue,unit)==true
+-                            and host(retired.plate) and pendingReadable(unit) and pendingObject(SOFT)==retired.guid
++                            and host(retired.plate) and pendingReadable(unit)
+                             and read(UnitIsGameObject,SOFT)==true and inquiry(api,get,SOFT)==retired.plate
+                             and read(UnitIsUnit,SOFT,unit)==true and world.retired==retired and world.unitEpoch==epoch then
+-                            matched=true
++                            local focus=pendingObject(SOFT)
++                            -- A fresh ADD can identify the same current pair before
++                            -- either GUID is available. Remember only its token.
++                            -- Require the retired GUID on BOTH readers at repaint.
++                            awaitGUID=focus=="" and rawequal(nativeTokenOf(retired.plate),unit)
++                                and read(UnitIsInInteractRange,SOFT)==true and read(UnitIsInInteractRange,unit)==true
++                            matched=focus==retired.guid or awaitGUID
+                         end
+                         if matched and world.retired==retired and world.unitEpoch==epoch then
++                            retired.awaitGUID=awaitGUID
+                             retired.rebound,retired.api,retired.reader=unit,api,get
+                         end
+                     end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,207 +59,101 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2490
-+## Version: 1.5.2491
+-## Version: 1.5.2491
++## Version: 1.5.2492
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/QuestMenu.lua b/NQT/QuestMenu.lua
---- a/NQT/QuestMenu.lua
-+++ b/NQT/QuestMenu.lua
-@@ -1079,6 +1079,11 @@
-         local ok,v=pcall(fn,...)
-         if ok and readable(v) then return v end
+diff --git a/NQT/QuestHUD.lua b/NQT/QuestHUD.lua
+--- a/NQT/QuestHUD.lua
++++ b/NQT/QuestHUD.lua
+@@ -5283,7 +5283,7 @@
+     local owner,settings=AT.char,AT.db
+     local readers={}
+     for _,key in ipairs({"GetTitleForQuestID","IsOnQuest","IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted",
+-        "ReadyForTurnIn","GetLogIndexForQuestID","GetInfo","GetQuestObjectives"}) do
++        "ReadyForTurnIn","IsComplete","GetLogIndexForQuestID","GetInfo","GetQuestObjectives"}) do
+         readers[key]=Q[key]
      end
-+    local function stockOverview()
-+        local api,addon,wise=_G["OpenMapAPI"],_G["OpenMap"],_G["MapWiseAPI"]
-+        return readable(api) and readable(addon) and readable(wise)
-+            and api==nil and addon==nil and wise==nil
-+    end
-     function AT.RefreshTrialLakeMapMarkers()
-         local map=WorldMapFrame
-         local chart=invoke(map,"GetMapID")
-@@ -1100,13 +1105,21 @@
-         end
-         local mapWiseUI=readFrame(readFrame(MapWiseAPI,"UI"),"frame")
-         if mapWiseUI and invoke(mapWiseUI,"IsVisible")==true then AT.HideTrialLakeMapMarkers();return end
--        if not points then
-+        local overview=not points and (chart==1414 or chart==1415)
-+        if overview then
-+            if not stockOverview() then AT.HideTrialLakeMapMarkers();return end
-+            points=AT.GetContinentPickupApproaches(chart)
-+        elseif not points then
-             if not (charts[chart] or type(AT.IsObjectiveTriggerMap)=="function" and AT.IsObjectiveTriggerMap(chart)
-                 or type(AT.IsObservedPickupMap)=="function" and AT.IsObservedPickupMap(chart)) then AT.HideTrialLakeMapMarkers();return end
-             points=AT.GetClassRiteMapMarkers(chart)
-         end
-         if type(points)~="table" or #points==0 then AT.HideTrialLakeMapMarkers();return end
-         local host=invoke(map,"GetCanvas")
-+        if overview and (not stockOverview() or WorldMapFrame~=map or invoke(map,"GetMapID")~=chart
-+            or invoke(host,"IsForbidden")~=false or invoke(host,"CanBeAccessedInContext")~=true
-+            or invoke(host,"IsProtected")~=false or invoke(host,"IsAnchoringRestricted")~=false
-+            or invoke(host,"IsVisible")~=true) then AT.HideTrialLakeMapMarkers();return end
-         if view and (invoke(host,"IsForbidden")~=false or invoke(host,"CanBeAccessedInContext")~=true
-             or invoke(host,"IsProtected")~=false or invoke(host,"IsAnchoringRestricted")~=false
-             or invoke(host,"IsVisible")~=true or not sameView(view)) then AT.HideTrialLakeMapMarkers();return end
-@@ -1130,6 +1143,7 @@
-                     local live=WorldMapFrame
-                     if live~=map or invoke(live,"GetMapID")~=activeChart or invoke(live,"GetCanvas")~=host
-                         or activeView and not sameView(activeView)
-+                        or not activeView and (activeChart==1414 or activeChart==1415) and not stockOverview()
-                         or (InCombatLockdown and pointRead(InCombatLockdown)~=false) then
-                         lastPaint=nil;self:Hide()
-                     end
-@@ -1148,6 +1162,11 @@
-         local ok=pcall(function()
-             local level=invoke(host,"GetFrameLevel")
-             if number(level) then frame:SetFrameLevel(math.max(level+16,view and view.top+2 or 0)) end
-+            local lanes
-+            if overview then
-+                lanes={}
-+                table.sort(points,function(a,b)return a.y<b.y or a.y==b.y and a.x<b.x end)
+     local buildReader,groupReader=GetBuildInfo,IsInGroup
+@@ -5301,31 +5301,52 @@
+ 
+     local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+     local title=d and d[9]
+-    local nativeTitle=call(readers.GetTitleForQuestID,qid)
+-    if not is(title,"string") or not is(nativeTitle,"string") or nativeTitle~=title then return end
++    -- Both 71619 readers can explicitly return nil. A failed call, an
++    -- empty return list or an inaccessible value is never such a receipt.
++    local function nullable(ok,...)
++        if ok and select("#",...)==1 then
++            local value=...
++            if not ordinary(value) then return end
++            if canaccessvalue then
++                local read,allowed=pcall(canaccessvalue,value)
++                if not read or not is(allowed,"boolean") or not allowed then return end
 +            end
-             for i,p in ipairs(points) do
-                 local v=markers[i]
-                 if not v then
-@@ -1175,7 +1194,7 @@
-                     end
-                     v.ring:SetAlpha(.78);v.ring:Show();v.dot:Hide()
-                 else
--                    local size=(source or credit) and 8 or 14
-+                    local size=overview and 7 or (source or credit) and 8 or 14
-                     v.frame:SetSize(size,size);v.edge:Show();v.dot:Show()
-                     if v.ring then v.ring:Hide() end
-                 end
-@@ -1187,8 +1206,22 @@
-                         if other.x>p.x and (other.x-p.x)*w<145 and math.abs(other.y-p.y)*h<21 then left=true;break end
-                     end
-                 end
-+                -- Separate clustered overview captions, never move the observed dots.
-+                local dy=0
-+                if lanes then
-+                    local x,y=p.x*w,p.y*h
-+                    if x<130 then left=false end
-+                    local edge=left and x-8 or x+8
-+                    local start=left and edge-130 or edge
-+                    local line=y
-+                    for _,prior in ipairs(lanes) do
-+                        if math.abs(start-prior.x)<130 then line=math.max(line,prior.y+15) end
-+                    end
-+                    lanes[#lanes+1]={x=start,y=line}
-+                    dy=y-line
-+                end
-                 v.caption:ClearAllPoints()
--                v.caption:SetPoint(left and "RIGHT" or "LEFT",v.frame,left and "LEFT" or "RIGHT",left and -4 or 4,0)
-+                v.caption:SetPoint(left and "RIGHT" or "LEFT",v.frame,left and "LEFT" or "RIGHT",left and -4 or 4,dy)
-                 local green=p.kind=="turn-in"
-                 local blue=p.kind=="search" or p.kind=="loot-observed"
-                 v.dot:SetColorTexture(green and .23 or blue and .27 or 1,green and 1 or blue and .75 or .77,green and .42 or blue and 1 or .24,.95)
-diff --git a/NQT/Quests.lua b/NQT/Quests.lua
---- a/NQT/Quests.lua
-+++ b/NQT/Quests.lua
-@@ -4876,14 +4876,42 @@
-         end
-         if #out>0 then return out end
-     end
--    function AT.GetStitchedPickupApproaches()
-+    local function collectApproaches(world)
-         local out,seen={},{}
-         for _,record in pairs(records)do
--            if record.approach then
-+            if record.approach and (world==nil or record[5][1][6]==world) then
-                 local m=record[5][1][5]
-                 if not seen[m] then
-                     seen[m]=true
-                     for _,p in ipairs(AT.GetObservedPickupMapMarkers(m,true) or {})do out[#out+1]=p end
-+                end
-+            end
++            return true,value
 +        end
-+        return out
 +    end
-+    function AT.GetStitchedPickupApproaches()
-+        return collectApproaches(nil)
++    local titleRead,nativeTitle=nullable(pcall(readers.GetTitleForQuestID,qid))
++    if not titleRead or not is(title,"string") or title=="" or nativeTitle~=nil and nativeTitle~=title then return end
++    local function logMatch(required)
++        local indexRead,index=pcall(readers.GetLogIndexForQuestID,qid)
++        if not indexRead or not ordinary(index) then return end
++        -- A collapsed header may have no index. In that case the
++        -- dedicated title reader must have identified the quest.
++        if index==nil then return not required end
++        if not id(index) then return end
++        local info=call(readers.GetInfo,index)
++        if field(info,"questID")~=qid or field(info,"title")~=title then return end
++        for _,key in ipairs({"isHeader","isTask","isBounty","isAutoComplete","isHidden"}) do
++            local v=info[key]
++            if not ordinary(v) or v~=nil and v~=false then return end
++        end
++        return true
 +    end
-+    -- Only a native continent with a verified direct zone child can
-+    -- display its pickup observations. Keep the zone records immutable.
-+    function AT.GetContinentPickupApproaches(chart)
-+        local world=chart==1414 and 1 or chart==1415 and 0
-+        if not world or not M or M~=C_Map then return end
-+        local info=call(M.GetMapInfo,chart)
-+        if field(info,"mapID")~=chart or field(info,"mapType")~=2 then return end
-+        local out={}
-+        for _,p in ipairs(collectApproaches(world)) do
-+            if p.world==world and finite(p.wx) and finite(p.wy) then
-+                local point=call(CreateVector2D,p.wx,p.wy)
-+                if point then
-+                    local id,v=call(M.GetMapPosFromWorldPos,world,point,chart)
-+                    local x,y=call(function()return v:GetXY()end)
-+                    if id==chart and xyValid(x,y) and x>0 and x<1 and y>0 and y<1 then
-+                        local w,a,b=worldPosition(chart,x,y)
-+                        if w==world and finite(a) and finite(b) and (a-p.wx)^2+(b-p.wy)^2<=.25^2 then
-+                            out[#out+1]={map=chart,x=x,y=y,quest=p.quest,item=p.item,kind=p.kind,label=p.label}
-+                        end
-+                    end
-                 end
-             end
+     local function statuses()
+         local held=call(readers.IsOnQuest,qid)
+         if not is(held,"boolean") or not held then return end
+-        for _,key in ipairs({"IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted","ReadyForTurnIn"}) do
++        for _,key in ipairs({"IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted"}) do
+             local state=call(readers[key],qid)
+             if not is(state,"boolean") or state then return end
          end
-diff --git a/NQT/TownServices.lua b/NQT/TownServices.lua
---- a/NQT/TownServices.lua
-+++ b/NQT/TownServices.lua
-@@ -101,18 +101,24 @@
-     if t and not r.classicReference and r.id==t.id and r.map==t.map and r.role==t.role
-         and r.x==t.x and r.y==t.y and r.group==t.group then return t.label end
- end
--local function classOfTitle(title)
-+local function classOfTitle(title,guideName)
-     local t=clean(title)
--    if t:find("innkeeper",1,true) then return "innkeeper" end
-+    -- Guide column five is a name. Only whole service words count there.
-+    -- Keep the existing compound matches for actual merchant titles.
-+    local function has(word)
-+        if guideName then return t:find("%f[%a]"..word.."s?%f[%A]") end
-+        return t:find(word,1,true)
-+    end
-+    if has("innkeeper") then return "innkeeper" end
-     for _,word in ipairs({"food","drink","baker","butcher","bread","cheese","fruit","bartender","meat vendor"}) do
--        if t:find(word,1,true) then return "food" end
++        local ok,ready=nullable(pcall(readers.ReadyForTurnIn,qid))
++        if not ok or ready~=nil and ready~=false then return end
++        if ready==nil or nativeTitle==nil then
++            local read,complete=nullable(pcall(readers.IsComplete,qid))
++            if not read or complete~=false then return end
++        end
+         return true
+     end
+-    if not statuses() then return end
+-    local indexRead,index=pcall(readers.GetLogIndexForQuestID,qid)
+-    if not indexRead or not ordinary(index) or index~=nil and not id(index) then return end
+-    -- A collapsed header can leave the native log index legitimately nil.
+-    -- Positive held state, title and a unique current objective below are
+-    -- still required. An unreadable or contradictory row is not a fallback.
+-    if index then
+-        local info=call(readers.GetInfo,index)
+-        if field(info,"questID")~=qid or field(info,"title")~=title then return end
+-        for _,key in ipairs({"isHeader","isTask","isBounty","isAutoComplete"}) do
+-            local v=info[key]
+-            if not ordinary(v) or v~=nil and v~=false then return end
+-        end
 -    end
--    if t:find("general goods",1,true) or t:find("general supplies",1,true) then return "general" end
--    if t:find("reagent",1,true) then return "reagent" end
--    if t:find("ammo",1,true) or t:find("ammunition",1,true) or t:find("bowyer",1,true)
--        or t:find("gunsmith",1,true) or t:find("fletcher",1,true) then return "ammunition" end
--    if t:find("weapon",1,true) then return "weapons" end
--    if t:find("armor",1,true) or t:find("armour",1,true) then return "armor" end
-+        if has(word) then return "food" end
-+    end
-+    if has("general goods") or has("general supplies") then return "general" end
-+    if has("reagent") then return "reagent" end
-+    if has("ammo") or has("ammunition") or has("bowyer")
-+        or has("gunsmith") or has("fletcher") then return "ammunition" end
-+    if has("weapon") then return "weapons" end
-+    if has("armor") or has("armour") then return "armor" end
- end
- local aliases={food="vendor",general="vendor",ammunition="vendor",reagent="vendor",weapons="vendor",armor="vendor"}
- local merchantRoleOrder={"general","ammunition","food","reagent","weapons","armor"}
-@@ -275,7 +281,7 @@
-         for map,rows in pairs(set or {}) do
-             for _,r in ipairs(rows) do
-                 local role=guideRoles[r[1]]
--                if role=="vendor" then role=classOfTitle(r[5]) or role end
-+                if role=="vendor" then role=classOfTitle(r[5],true) or role end
-                 local id=r[6]
-                 local trainer=(db.VerifiedTrainerServices or {})[id]
-                 local group=trainer and (role=="class" or role=="profession") and trainer[2] or nil
-@@ -509,7 +515,11 @@
-     return lists,false,direct,now
- end
- local function inGroup(r,filter)
--    return filter=="" or clean(r.group)==filter or clean(r.name):find(filter,1,true)
-+    if filter=="" or clean(r.group)==filter then return true end
-+    -- Match canonical merchant roles and their established title aliases
-+    -- before falling back to literal NPC name searches.
-+    if aliases[r.role] and (filter==r.role or filter==r.role.." vendor" or filter==r.role.." merchant") then return true end
-+    return clean(r.name):find(filter,1,true)
- end
- local function findServices(lists,role,group)
-     local out,seen={},{}
++    if not statuses() or not logMatch(nativeTitle==nil) then return end
+ 
+     local containers=AT.NQTDB and AT.NQTDB.ContainerOnlyQuestItems
+     local origin=AT.ForeverQuestItemOrigins and AT.ForeverQuestItemOrigins[item]
+@@ -5404,6 +5425,10 @@
+         if not sameProviders() then return end
+         local currentGroup=call(groupReader)
+         if not is(currentGroup,"boolean") or currentGroup~=group or not statuses() then return end
++        if nativeTitle==nil then
++            local ok,now=nullable(pcall(readers.GetTitleForQuestID,qid))
++            if not ok or now~=nil and now~=title or not logMatch(true) then return end
++        end
+         return sameProviders()
+     end
+     if matches~=1 or not current() then return end
