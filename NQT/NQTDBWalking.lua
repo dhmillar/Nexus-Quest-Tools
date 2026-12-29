@@ -15234,7 +15234,7 @@ end
 -- during a clean nil best-map observation. A scoped position alone is
 -- insufficient: the current physical body must independently resolve
 -- through the native continent projection and exact zone hit.
-function AT.GetRetainedDryChartInkAPI(origin,xyGap)
+function AT.GetRetainedDryChartInkAPI(origin,xyGap,inverseGap)
     local version,build=call(GetBuildInfo)
     local function ordinary(v)return not issecretvalue or not issecretvalue(v) end
     if not ordinary(version) or not ordinary(build) or version~="1.60.1" or (build~="71619" and build~=71619) then return end
@@ -15286,10 +15286,27 @@ function AT.GetRetainedDryChartInkAPI(origin,xyGap)
     local world,v=call(forward,origin.map,call(vector,origin.x,origin.y))
     local a,b=xy(v)
     if not (finite(world) and world==W and finite(a) and finite(b) and (a-X)^2+(b-Y)^2<=.02^2) then return end
-    local map,pos=call(inverse,W,call(vector,X,Y),origin.map)
-    local u,t=xy(pos)
-    if not (finite(map) and map==origin.map and finite(u) and finite(t)
-        and abs(u-origin.x)<=.000001 and abs(t-origin.y)<=.000001) then return end
+    -- A zone inverse can return no values while the independent continent
+    -- inverse is available. Require live player UV and its forward body match,
+    -- the parent round trip and a fresh typed zone hit below. Never accept
+    -- an explicit nil, a refusal, a partial pair or a conflicting result.
+    local function zoneCurrent()
+        local point=call(vector,X,Y)
+        if not ordinary(point) or not point or xyGap then return false end
+        local function empty(ok,...)return ok and select("#",...)==0 end
+        local worldID,zoneID=D.world,origin.map
+        if not finite(worldID) or type(worldID)~="number" or worldID~=W
+            or not finite(zoneID) or type(zoneID)~="number" or zoneID<=0 then return false end
+        return empty(pcall(inverse,worldID,point,zoneID))
+    end
+    if inverseGap then
+        if not zoneCurrent() then return end
+    else
+        local map,pos=call(inverse,W,call(vector,X,Y),origin.map)
+        local u,t=xy(pos)
+        if not (finite(map) and map==origin.map and finite(u) and finite(t)
+            and abs(u-origin.x)<=.000001 and abs(t-origin.y)<=.000001) then return end
+    end
     local nativeParent,pv=call(inverse,W,call(vector,X,Y),parent)
     local U,V=xy(pv)
     if not (finite(nativeParent) and nativeParent==parent and finite(U) and finite(V)
@@ -15311,8 +15328,10 @@ function AT.GetRetainedDryChartInkAPI(origin,xyGap)
         return api,D.world==0 and "NQTDB-world0-71542-strict-1" or "NQTDB-world1-71542-strict-1",function()
             -- The first zone hit is not a durable receipt after later native
             -- route projection. Re-read that exact parent point without
-            -- repeating coordinate conversions, then verify the same pose.
-            if not readers() or not blank() or not typed(call(hit,parent,U,V),origin.map,zone,parent) then return false end
+            -- repeating the parent conversion, then verify the same pose.
+            if not readers() or not blank() then return false end
+            if inverseGap and (not scoped() or not zoneCurrent()) then return false end
+            if not typed(call(hit,parent,U,V),origin.map,zone,parent) then return false end
             local x2,y2,z2,w2=call(body,"player")
             return finite(x2) and finite(y2) and finite(z2) and finite(w2)
                 and x2==X and y2==Y and z2==Z and w2==W and blank() and readers()

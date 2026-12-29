@@ -5104,8 +5104,9 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap)
     local function inverseReceipt(ok,...)
         if not ok then return false end
         if not forwardGap and select("#",...)==0 and d.committedDry and d.atomicPending and not stationary
-            and not chartGap and not blankPosition and not path.caveLayered and not d.markerGap
-            and d.rawPlayerChart==p.map and watchedSwitch.ink.committed==p and t.displayLease then inverseGap=true;return true end
+            and not blankPosition and not path.caveLayered and not d.markerGap
+            and (not chartGap and d.rawPlayerChart==p.map or chartGap and not t.micro and d.rawPlayerChart==nil)
+            and watchedSwitch.ink.committed==p and t.displayLease then inverseGap=true;return true end
         local M,position=...
         local a,b=vectorXY(position)
         return finite(M) and M==p.map and finite(a) and finite(b)
@@ -5178,7 +5179,7 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap)
                 and rawequal(t.log.GetQuestObjectives,receipt.reader)
                 and rawequal(t.log.ReadyForTurnIn,receipt.ready) and rawequal(t.log.IsComplete,receipt.complete)
                 and call(watchedSwitch.ink.objectiveRows,t.log,t.quest,receipt.rows)==receipt.rows
-        end,d.ownerGap and function()return watchedSwitch.ink.ownerLeaseCurrent(t,d)end or nil,d.blankXY~=nil,d.markerGap~=nil,t.displayLease)
+        end,d.ownerGap and function()return watchedSwitch.ink.ownerLeaseCurrent(t,d)end or nil,d.blankXY~=nil,d.markerGap~=nil,t.displayLease,inverseGap)
         chartInk=ordinary(chartInk) and chartInk==true and ordinary(chartOwner) and type(chartOwner)=="function"
     end
     local pinUV=scopeWaypoint and not published and not chartGap and retainedXY and cleanBlank

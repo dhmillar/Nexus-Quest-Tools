@@ -4369,7 +4369,7 @@ end
 -- The same strict local ownership, now for a clean nil best-map sample
 -- with current positive scoped XY and marker and an independent native
 -- parent-zone proof supplied by the retained-only provider.
-function AT.CheckRetainedDryChartInk(path,quest,from,goal,proof,ownerLease,xyGap,markerGap,displayLease)
+function AT.CheckRetainedDryChartInk(path,quest,from,goal,proof,ownerLease,xyGap,markerGap,displayLease,inverseGap)
     local saved,epoch,generation=displayPublication(path,quest,from,goal,displayLease),nativePinPlacementRevision,warmNativeGeneration
     local maps,log=C_Map,C_QuestLog
     local owner,settings=AT.char,AT.db
@@ -4450,7 +4450,8 @@ function AT.CheckRetainedDryChartInk(path,quest,from,goal,proof,ownerLease,xyGap
             and rawequal(AT.char,owner) and rawequal(AT.db,settings)
     end
     if not exactOwner() or safe(proof)~=true then return false end
-    local api,version,physical=safe(retained,from,xyGap==true)
+    if inverseGap and (xyGap or markerGap or safe(displayLease,path,quest,from,goal)~=saved) then return false end
+    local api,version,physical=safe(retained,from,xyGap==true,inverseGap==true)
     if not clean(api) or not rawequal(api,saved.api) or not readable(physical) then return false end
     if not (clean(version) and version==saved.nav and walkingFaction(api)==saved.faction
         and rawequal(AT.GetRetainedDryChartInkAPI,retained) and safe(proof)==true and exactOwner()) then return false end

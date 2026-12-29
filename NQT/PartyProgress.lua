@@ -1999,6 +1999,14 @@ do
             local priorSlot=ticket.slots[index]
             local late=early==nil and ticket.attempt==2 and (not priorSlot
                 or priorSlot.early and priorSlot.row==previous and priorSlot.label==label)
+            -- A second partial advance can arrive after the first check.
+            -- Let the same witnessed row share the existing final check,
+            -- only for a strictly higher count, never a repeated wake.
+            if ticket.attempt==2 and priorSlot and priorSlot.early and priorSlot.row==previous
+                and priorSlot.label==label and number(early) and number(priorSlot.earlyCount)
+                and priorSlot.earlyCount>=0 and early>priorSlot.earlyCount and early<previous.total then
+                late=true
+            end
             ticket.slots[index]={row=previous,label=label,early=early~=nil,earlyCount=early,late=late}
         end
         if ticket.attempt~=0 then return end
