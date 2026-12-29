@@ -1075,7 +1075,8 @@ local function createReminderClicker(visual,debuff,channel)
     if debuff then poison.clickerDraft=b else clickerDraft=b end -- Reuse an unarmed hidden draft if setup was refused.
     if not frameGetterMatches(b,"GetParent",UIParent,false) or not clearReminderClick(b) or not secureCall(b.SetFrameStrata,b,"HIGH")
         or not secureCall(b.SetFrameLevel,b,visual:GetFrameLevel()+3)
-        or not secureCall(b.RegisterForClicks,b,"LeftButtonUp","RightButtonUp")
+        or not (debuff and secureCall(b.RegisterForClicks,b,"LeftButtonUp")
+            or not debuff and secureCall(b.RegisterForClicks,b,"LeftButtonUp","RightButtonUp"))
         or not secureAttribute(b,"useOnKeyDown",false) then return end
     local driverBody=[[
         if newstate == "locked" then
@@ -1137,7 +1138,6 @@ local function createReminderClicker(visual,debuff,channel)
         if self.bound and self.bound.poison then
             GameTooltip:SetText(self.bound.name.." - "..self.bound.who)
             GameTooltip:AddLine("Left-click to cast on the named ally.")
-            poison.waterHint(self)
         else GameTooltip:SetText("Click to cast") end
         if not debuff and AT.IsSmartBuffPaladin() then GameTooltip:AddLine("Right-click to assign this character's blessing.") end
         GameTooltip:Show()
@@ -1505,7 +1505,40 @@ function poison.ensureShown(f,slot)
         end
     elseif known and shown==true and f.visualReceipts then f.visualReceipts[key]=nil end
 end
+-- Three concentric bands on the nonsecure alert. No proc template,
+-- animation timer, button hooks or writes to a secure relative.
+function poison.halo(f,on)
+    if not f.halo and on then
+        f.halo={}
+        local function edge(a,b,x,y,u,v,r,g,blue,alpha)
+            local t=call(f.CreateTexture,f,nil,"OVERLAY")
+            if not poison.ownsVisual(f,t) then return end
+            poison.visualWrite(f,t,"Hide")
+            if poison.visualWrite(f,t,"SetColorTexture",r,g,blue,alpha)
+                and poison.visualWrite(f,t,"SetPoint","TOPLEFT",f,a,x,y)
+                and poison.visualWrite(f,t,"SetPoint","BOTTOMRIGHT",f,b,u,v) then
+                f.halo[#f.halo+1]=t
+            end
+        end
+        local function band(i,o,g,b,a)
+            edge("TOPLEFT","TOPRIGHT",-o,o,o,i,1,g,b,a)
+            edge("BOTTOMLEFT","BOTTOMRIGHT",-o,-i,o,-o,1,g,b,a)
+            edge("TOPLEFT","BOTTOMLEFT",-o,i,-i,-i,1,g,b,a)
+            edge("TOPRIGHT","BOTTOMRIGHT",i,i,o,-i,1,g,b,a)
+        end
+        band(0,3,1,.65,1)
+        band(3,6,.75,.04,.86)
+        band(6,10,.52,.02,.36)
+    end
+    if f.halo and f.haloOn~=on then
+        f.haloOn=on
+        for _,t in ipairs(f.halo) do
+            if not poison.visualWrite(f,t,on and "Show" or "Hide") then f.haloOn=nil end
+        end
+    end
+end
 function poison.paintOpacity(f,glowing,showCore)
+    poison.halo(f,glowing and not poison.preview)
     poison.visualProperty(f,"iconAlpha",f.icon,"GetAlpha","SetAlpha",glowing and 1 or .4)
     poison.visualProperty(f,"iconDesaturation",f.icon,"IsDesaturated","SetDesaturated",not glowing)
     poison.visualProperty(f,"glowAlpha",f.glow,"GetAlpha","SetAlpha",glowing and 1 or 0)
@@ -1678,15 +1711,20 @@ function poison.draw(notice,entry,armed,hint)
     notice=(hint or armed) and notice or nil
     poison.lastNotice=notice
     local glowing=notice~=nil
-    local f=poison.prepare(notice,entry)
+    local other=hint and notice and entry and poison.manualReady and entry.id~=poison.manualID
+    local f=poison.prepare(notice,other and {id=poison.manualID} or entry)
     if not f then return end
     if f.glowing~=glowing then
         f.glowing=glowing
         if glowing then f:SetBackdropBorderColor(.32,1,.25,1) else f:SetBackdropBorderColor(.25,.30,.25,.9) end
     end
     local status=poison.preview and "Drag, then Done Moving" or ""
-    if hint and notice and entry and poison.manualReady and poison.manualShift and entry.id==poison.manualShift.id then
-        status="Shift-click target"
+    if other then
+        status="Needs "..entry.name.." / Left-click: "..poison.manualReady
+    elseif hint and notice and poison.manualReady and call(InCombatLockdown)==false then
+        status="Alert only / select a friendly target"
+    elseif hint and notice and not poison.manualReady then
+        status="Use "..entry.name.." from your spellbook"
     end
     poison.visualProperty(f,"statusText",f.status,"GetText","SetText",status)
     local mouse=poison.preview==true or not (armed or hint)
@@ -1925,25 +1963,36 @@ function poison.waterSpell(id)
     if type(name)=="string" and #name>0 and ordinary(C_SpellBook) and book==C_SpellBook
         and ordinary(C_Spell) and api==C_Spell then return {id=id,name=name,icon=icon} end
 end
--- Right-clicks on the same physical icon are reserved for explicitly
--- enabled Water Totems. Never change the button because an aura appeared.
-function poison.waterHint(button)
-    if button.nqtPoisonWater then GameTooltip:AddLine("Right-click: Poison Cleansing Totem") end
-    if button.nqtDiseaseWater then GameTooltip:AddLine("Shift-right-click: Disease Cleansing Totem") end
-    if button.nqtPoisonWater or button.nqtDiseaseWater then
-        GameTooltip:AddLine("Placed at your feet. Replaces your Water Totem.",1,.8,.3,true)
+-- A character can select a fixed left-click spell before combat.
+-- Named direct alerts retain their exact out-of-combat action.
+function poison.choice(slot,advance)
+    if not slot or not poison.ownerPresent() or not poison.enabled() then return end
+    local saved=poison.field(AT.char,"smartDebuffLeft")
+    local a,b=slot.spell(),slot.other.spell()
+    local c,d=poison.waterSpell(8166),poison.waterSpell(8170)
+    local first=a or b or c or d
+    if not first then return end
+    local chosen=a and a.id==saved and a or b and b.id==saved and b
+        or c and c.id==saved and c or d and d.id==saved and d or first
+    if advance then
+        if chosen==a then return b or c or d or first end
+        if chosen==b then return c or d or first end
+        if chosen==c then return d or first end
+        return first
     end
+    return chosen
 end
-function poison.bindWater(b,p,d)
-    if not b.nqtWaterDirty and b.nqtPoisonWater==p and b.nqtDiseaseWater==d then return true end
-    b.nqtWaterDirty=true
-    if not secureAttribute(b,"type2",nil) or not secureAttribute(b,"shift-type2",nil)
-        or not secureAttribute(b,"unit2","player") or not secureAttribute(b,"shift-unit2","player")
-        or not secureAttribute(b,"spell2",p) or not secureAttribute(b,"shift-spell2",d)
-        or p and (not poison.waterSpell(p) or not secureAttribute(b,"type2","spell"))
-        or d and (not poison.waterSpell(d) or not secureAttribute(b,"shift-type2","spell")) then return false end
-    b.nqtPoisonWater,b.nqtDiseaseWater,b.nqtWaterDirty=p,d,nil
-    return true
+function AT.GetSmartDebuffLeft()
+    local slot=channels[1]
+    return slot and slot.manualReady
+end
+function AT.CycleSmartDebuffLeft()
+    if call(InCombatLockdown)~=false then return end
+    local owner=AT.char
+    local chosen=poison.choice(channels[1],true)
+    if not chosen or not poison.ownerPresent() or owner~=AT.char or call(InCombatLockdown)~=false then return end
+    owner.smartDebuffLeft=chosen.id
+    AT.RefreshSmartBuff()
 end
 local function bindDispelControls(poison)
 function poison.displaySpell()
@@ -1960,10 +2009,7 @@ end
 function poison.manualTarget()
     if call(InCombatLockdown)~=false then return end
     local b=poison.manual
-    local spell,second
-    if poison.ownerPresent() and poison.enabled() then spell,second=poison.displaySpell() end
-    local pID=spell and poison.waterSpell(8166) and 8166 or nil
-    local dID=spell and poison.waterSpell(8170) and 8170 or nil
+    local spell=poison.choice(poison)
     local direct=spell and spell.spec~=nil
     local x,y=0,-160
     local p=spell and safe(AT.db.smartDebuffPosition)
@@ -1976,26 +2022,23 @@ function poison.manualTarget()
     -- out-of-combat clicker. Moving the preview hides the old hitbox.
     local driver=poison.preview and "[combat] show; hide" or "show"
     if poison.driver==driver and b and poison.manualReady and spell and poison.manualReady==spell.name
-        and poison.manualID==spell.id and (poison.manualShift and poison.manualShift.id)==(second and second.id)
-        and (poison.manualShift and poison.manualShift.name)==(second and second.name)
-        and b.nqtPoisonWater==pID and b.nqtDiseaseWater==dID
+        and poison.manualID==spell.id
         and poison.manualX==x and poison.manualY==y and poison.manualSize==size and poison.manualArt==art then return end
     if not spell and not poison.driver and not poison.manualReady then return end
-    poison.manualReady,poison.manualID,poison.manualShift=nil,nil,nil
+    poison.manualReady,poison.manualID=nil,nil
     if not b and spell and type(RegisterStateDriver)=="function" then
         b=call(CreateFrame,"Button",nil,UIParent,"SecureActionButtonTemplate,BackdropTemplate")
         poison.manual=b
     end
     if not b or not frameGetterMatches(b,"IsForbidden",false,false)
         or not frameGetterMatches(b,"GetParent",UIParent,false) then return end
-    if not secureCall(b.Hide,b) or not secureAttribute(b,"shift-type-cleanse",nil)
-        or not secureAttribute(b,"type-cleanse",nil)
-        or not secureAttribute(b,"alt-type-cleanse",nil) then return end
+    if not secureCall(b.Hide,b) or not secureAttribute(b,"type1",nil)
+        or not secureAttribute(b,"type-cleanse",nil) then return end
     if poison.driver then
         if not secureCall(RegisterStateDriver,b,"visibility","hide") then return end
         poison.driver=nil
     end
-    if not poison.bindWater(b,pID,dID) or not spell then return end
+    if not spell then return end
     if not secureCall(b.SetSize,b,size,size) or not secureCall(b.ClearAllPoints,b)
         or not secureCall(b.SetPoint,b,"CENTER",UIParent,"CENTER",x,y)
         or not secureCall(b.SetClampedToScreen,b,true) or not secureCall(b.SetFrameStrata,b,"MEDIUM")
@@ -2009,46 +2052,37 @@ function poison.manualTarget()
     if not icon or not frameGetterMatches(icon,"IsForbidden",false,false)
         or not frameGetterMatches(icon,"GetParent",b,false)
         or call(icon.GetTexture,icon)~=art then return end
-    if not secureCall(b.RegisterForClicks,b,"LeftButtonUp","RightButtonUp")
+    if not secureCall(b.RegisterForClicks,b,"LeftButtonUp")
         or not secureCall(b.SetScript,b,"OnEnter",function(self)
             if not GameTooltip or not poison.manualReady then return end
             GameTooltip:SetOwner(self,"ANCHOR_TOP")
             GameTooltip:SetText("Smart Debuff")
-            if direct then
-                GameTooltip:AddLine("Left-click: "..spell.name)
-                if second then GameTooltip:AddLine("Shift-left-click: "..second.name) end
-                GameTooltip:AddLine("Select a friendly target. Combat names are alerts only.",1,1,1,true)
-            end
-            poison.waterHint(self)
+            GameTooltip:AddLine("Left-click: "..spell.name)
+            GameTooltip:AddLine(direct and "Select a friendly target in combat. Names are alerts only."
+                or "Places a totem at your feet and replaces your Water Totem.",1,1,1,true)
+            GameTooltip:AddLine("Choose the combat spell in Smart Debuff settings before combat.",1,.8,.3,true)
             GameTooltip:Show()
         end)
         or not secureCall(b.SetScript,b,"OnLeave",function(self)
             if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
         end)
-        or not secureAttribute(b,"useOnKeyDown",false) or not secureAttribute(b,"unit","target")
-        or not secureAttribute(b,"helpbutton1","cleanse")
-        or not secureAttribute(b,"alt-helpbutton1","cleanse")
-        or not secureAttribute(b,"shift-helpbutton1","cleanse")
+        or not secureAttribute(b,"useOnKeyDown",false) or not secureAttribute(b,"unit",direct and "target" or "player")
+        or not secureAttribute(b,"helpbutton1",direct and "cleanse" or nil)
         or not secureAttribute(b,"spell-cleanse",direct and spell.name or nil)
-        or not secureAttribute(b,"alt-spell-cleanse",direct and spell.name or nil)
-        or not secureAttribute(b,"shift-spell-cleanse",second and second.name)
+        or not secureAttribute(b,"spell1",not direct and spell.name or nil)
         or not secureMouse(b,true) or not poison.enabled() or not poison.ownerPresent() then return end
-    if direct and (not secureAttribute(b,"alt-type-cleanse","spell")
-        or second and not secureAttribute(b,"shift-type-cleanse","spell")
-        or not secureAttribute(b,"type-cleanse","spell")) then return end
+    local key=direct and "type-cleanse" or "type1"
+    if not secureAttribute(b,key,"spell") then return end
     poison.driver=driver
-    if not secureCall(RegisterStateDriver,b,"visibility",driver) then
-        secureAttribute(b,"type-cleanse",nil);secureAttribute(b,"alt-type-cleanse",nil)
-        secureAttribute(b,"shift-type-cleanse",nil);poison.bindWater(b,nil,nil);return
-    end
-    if (pID and not poison.waterSpell(pID)) or (dID and not poison.waterSpell(dID))
-        or not poison.enabled() or not poison.ownerPresent() then
+    local installed=secureCall(RegisterStateDriver,b,"visibility",driver)
+    local check=poison.choice(poison)
+    if not installed or not check or check.id~=spell.id or check.name~=spell.name then
+        secureAttribute(b,key,nil)
         secureCall(RegisterStateDriver,b,"visibility","hide")
         secureCall(b.Hide,b)
-        poison.bindWater(b,nil,nil)
         return
     end
-    poison.manualID,poison.manualShift=spell.id,second
+    poison.manualID=spell.id
     if not poison.preview and call(InCombatLockdown)==false then secureCall(b.Show,b) end
     poison.manualSize,poison.manualArt=size,art
     poison.manualReady,poison.manualX,poison.manualY=spell.name,x,y
@@ -2071,7 +2105,6 @@ function poison.combatWarning(owner,profile,changedUnit)
     -- every other group member. Never trust cached aura or identity data.
     local first=changedUnit and poison.lastNotice and poison.lastNotice.unit==changedUnit and changedUnit
     local function warn(spell)
-        if poison.manualReady and spell.id~=poison.manualID and not (poison.manualShift and spell.id==poison.manualShift.id) then return end
         for i=first and -1 or 0,n do
             local unit=i==-1 and first or i==0 and "player" or (raid and "raid" or "party")..i
             local who=(i==-1 or unit~=first) and poison.recipient(unit,true)
@@ -2092,6 +2125,7 @@ function poison.combatWarning(owner,profile,changedUnit)
             end
         end
     end
+    if second and second.id==poison.manualID then primary,second=second,primary end
     if warn(primary) or second and warn(second) then return end
     retireDebuff()
 end
@@ -2114,17 +2148,36 @@ local function refreshDebuffAction(changedUnit)
     if call(InCombatLockdown)~=false then retireDebuff();return end
     if poison.preview and not poison.displaySpell() then poison.preview=nil end
     local action,notice=poison.plan()
-    if not action then action,notice=poison.other.plan() end
+    local source=poison
+    if not action then
+        local alternate,otherNotice=poison.other.plan()
+        if alternate or not notice then action,notice,source=alternate,otherNotice,poison.other end
+    end
     if owner~=AT.char or profile~=AT.db or not poison.enabled() then retireDebuff();return end
+    if not action and notice and not poison.preview then
+        if poison.clicker then clearReminderClick(poison.clicker) end
+        local spell=source.spell()
+        local aura,id,ending=poison.aura(notice.unit,true,false,spell)
+        if spell and aura and aura==notice.aura and id==notice.spellID and ending==notice.ending
+            and (notice.unit=="player" or call(poison.field(C_Spell,"IsSpellInRange"),spell.id,notice.unit)==true)
+            and poison.same(notice,poison.recipient(notice.unit)) and poison.context()
+            and owner==AT.char and profile==AT.db and poison.enabled() then
+            poison.draw(notice,spell,false,true)
+            return
+        end
+        retireDebuff()
+        return
+    end
     local visual=poison.prepare(action and notice,action)
     if action and visual and not poison.preview and poison.iconReady(visual) and poison.labelReady(visual,action) and not poison.clicker then
         poison.clicker=createReminderClicker(visual,true,poison)
     end
-    if action and poison.clicker then
-        local b=poison.manualReady and poison.manual
-        if not poison.bindWater(poison.clicker,b and b.nqtPoisonWater or nil,b and b.nqtDiseaseWater or nil) then
-            clearReminderClick(poison.clicker);retireDebuff();return
-        end
+    -- A deliberately selected water totem remains a player action.
+    -- The direct alert is informational while that slot is selected.
+    if action and poison.manualReady and (poison.manualID==8166 or poison.manualID==8170) then
+        if poison.clicker then clearReminderClick(poison.clicker) end
+        poison.draw(notice,action,false,true)
+        return
     end
     updateReminderClick(poison.clicker,action,true,poison)
     local armed=action~=nil and poison.clicker and poison.clicker.bound==action and not poison.preview

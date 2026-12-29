@@ -3076,13 +3076,24 @@ do
             return
         end
         if not active or event=="PLAYER_ENTERING_WORLD" then
+            -- QUEST_TURNED_IN is synchronous. It can be the first event
+            -- with a readable party. Capture its current audience before
+            -- establishing the quiet log baseline, never a past completion.
+            local settings,character=AT.db,AT.char
+            local paidRoster=event=="QUEST_TURNED_IN" and id(a) and is(settings,"table")
+                and is(character,"table") and rosterIdentity()
             if coldAudience and event~="PLAYER_ENTERING_WORLD"
                 and rawequal(coldAudience.db,AT.db) and rawequal(coldAudience.owner,AT.char) then
                 settleAudience(coldAudience)
             else
                 AT.RefreshRankQuestAnnouncements()
             end
-            if not active or event~="QUEST_ACCEPTED" then return end
+            if not active then return end
+            if event~="QUEST_ACCEPTED" and not (event=="QUEST_TURNED_IN"
+                and type(paidRoster)=="string" and rosterKey==paidRoster
+                and rawequal(settings,AT.db) and rawequal(character,AT.char)
+                and rawequal(sessionSettings,settings) and rawequal(sessionChar,character)
+                and sameProof(sessionProof) and rosterIdentity()==paidRoster and partyChat()) then return end
         end
         if announcementExpired(scanPending) then scanPending=nil end
         if announcementExpired(sendPending) then sendPending=nil end

@@ -593,6 +593,7 @@ local function manualMapMetrics(map,u,v)
 end
 
 local function hide(reason,authority)
+    if AT.routeInkPair then AT.routeInkPair.revoked=true end
     watchedSwitch.ink.committed=nil;watchedSwitch.ink.livePath=nil
     watchedSwitch.diag.drop(reason or "unclassified-hide",authority)
     watchedSwitch.ink.pixelPath,watchedSwitch.ink.pixelFrame,watchedSwitch.ink.chartRoundoff=nil,nil,nil
@@ -2184,17 +2185,21 @@ function watchedSwitch.ink.takeSpare()
         if slot==0 then return end
         local r=spare[slot]
         local g=r and r.autoTrackGlow
-        local function hidden(region)
-            local ok,value=pcall(ink.readHidden,region,host)
-            return ok and ordinary(value) and value==true
+        -- The two receipts stay separate and ordered. No per-slot closure.
+        local accepted=r and g and r.nqtShown==false and g.nqtShown==false
+        if accepted then
+            local ok,value=pcall(ink.readHidden,r,host)
+            if ok and ordinary(value) and value==true then
+                ok,value=pcall(ink.readHidden,g,host)
+                accepted=ok and ordinary(value) and value==true
+            else accepted=false end
         end
-        local accepted=r and g and r.nqtShown==false and g.nqtShown==false and hidden(r) and hidden(g)
         -- A native read may be nested inside a new refresh. Do not
         -- consume or mutate an old pool once its exact owner changes.
         if frame~=host or lines~=pool or currentPath~=path or ink.spare~=spare
             or ink.ownerPool~=pool or ink.host~=host or ink.plan~=plan or ink.staged~=staged or ink.retiring
             or #spare~=slot or spare[slot]~=r or r and r.autoTrackGlow~=g then error("route spare ownership changed") end
-        table.remove(spare,slot)
+        spare[slot]=nil
         if accepted then return r end
         if r then
             ink.poolDenied=true
@@ -2455,13 +2460,90 @@ function watchedSwitch.ink.localInk(host,parent,bank,count,path)
     if alpha==0 and current() then r:SetAlpha(1) end
     if shown==false and current() then r:Show() end
 end
+-- A ticket owns exactly one minimap draft and one world pass. No
+-- callback can publish a different path using the same receipt.
+function watchedSwitch.ink.settlePair()
+    local ink=watchedSwitch.ink
+    local t=AT.routeInkPair
+    if not t then return end
+    AT.routeInkPair=nil
+    if t.rollback then pcall(t.rollback) end
+    if t.staged and not t.published then
+        for _,r in ipairs(t.staged) do
+            local glow=r.autoTrackGlow
+            if pcall(r.Hide,r) and pcall(glow.Hide,glow) then
+                r.nqtShown,glow.nqtShown=false,false
+                if frame==t.host and ink.spare==t.free then t.free[#t.free+1]=r end
+            end
+        end
+    end
+    -- A staged list belongs exclusively to this ticket until settlement.
+    -- Recycle its capacity only. Never reuse a generation or native proof.
+    if t.staged then
+        local batch=t.staged
+        t.staged=nil
+        for i=#batch,1,-1 do batch[i]=nil end
+        if not ink.idleStage and not ink.staged then ink.idleStage=batch end
+    end
+end
+
+function AT.HasMinimapRouteBank()
+    return frame and lines and (lines.used or 0)>0 and call(frame.IsShown,frame)==true
+end
+
+function watchedSwitch.ink.pairVisible(r)
+    if r.GetEffectiveAlpha then
+        local alpha=call(r.GetEffectiveAlpha,r)
+        if not finite(alpha) or alpha<=0 then return false end
+    end
+    if r.GetEffectiveScale then
+        local scale=call(r.GetEffectiveScale,r)
+        if not finite(scale) or scale<=0 then return false end
+    end
+    return true
+end
+
+function watchedSwitch.ink.preparePair(path,pool,count)
+    local ink=watchedSwitch.ink
+    local ticket={path=path,host=frame,prior=lines,free=ink.spare,quest=scopeQuest}
+    local source,owner,settings,selected=selectionSource,AT.char,AT.db,currentPath
+    local function current()
+        return AT.routeInkPair==ticket and not ticket.revoked and not ticket.published
+            and ticket.quest==scopeQuest and source==selectionSource and currentPath==selected
+            and AT.char==owner and AT.db==settings and frame==ticket.host and lines==ticket.prior and not ink.retiring
+            and AT.db and AT.db.enabled~=false and AT.db.showQuestRoute~=false
+    end
+    ticket.visible=ink.pairVisible
+    function ticket.ready()
+        if not ticket.visible(frame) then return false end
+        if not current() or not ink.receipt(frame.GetParent,frame,Minimap) or not ink.receipt(frame.IsVisible,frame,true) then return false end
+        for i=1,count do
+            local r=pool[i]
+            if not (r and r.nqtShown and ink.movable(r,frame) and ticket.visible(r)
+                and finite(r.nqtX) and finite(r.nqtY) and finite(r.nqtEndX) and finite(r.nqtEndY)
+                and (r.nqtX~=r.nqtEndX or r.nqtY~=r.nqtEndY)) then return false end
+            if r.GetThickness then
+                local width=call(r.GetThickness,r)
+                if not finite(width) or math.abs(width-1.65)>.0001 then return false end
+            end
+            ink.endpoint(r,r.GetStartPoint,"CENTER",frame,r.nqtX,r.nqtY)
+            ink.endpoint(r,r.GetEndPoint,"CENTER",frame,r.nqtEndX,r.nqtEndY)
+        end
+        return current()
+    end
+    AT.routeInkPair=ticket
+    return ticket
+end
+
 function watchedSwitch.ink.commit(count,valid,repeatDry)
     local ink=watchedSwitch.ink
     local plan=ink.plan
     if not plan then return true end
     plan.refused=nil
     if not finite(count) or count<=0 or count>minimapScanBudget*2+2 then ink.abort();return false end
-    local flexible=plan.routePath and (ink.livePath==plan.routePath or plan.previous and ink.livePath==plan.previous) and (ink.visibleHost or ink.hiddenParent)
+    local pair=plan.routePath and ink.visibleHost and call(AT.HasWorldRouteBank)==true
+    if AT.routeInkPair then return false end
+    local flexible=not pair and plan.routePath and (ink.livePath==plan.routePath or plan.previous and ink.livePath==plan.previous) and (ink.visibleHost or ink.hiddenParent)
         and not ink.sliding and ink.bankCurrent()
     local motion=false
     -- Delay replacement bookkeeping until a slot really differs.
@@ -2511,6 +2593,7 @@ function watchedSwitch.ink.commit(count,valid,repeatDry)
     -- No replacement was staged. The fresh full validation above
     -- already proved this very same dry path and shown host after
     -- projection. Avoid a no-op Show and its post-mutation work.
+    if pair and not nextLines then ink.preparePair(plan.routePath,lines,count) end
     if repeatDry and not nextLines and ink.plan==plan and not ink.retiring and call(frame.IsShown,frame)==true then
         ink.idleStage=ink.staged
         ink.plan,ink.staged,ink.idlePlan=nil,nil,plan
@@ -2534,27 +2617,36 @@ function watchedSwitch.ink.commit(count,valid,repeatDry)
             or ink.visibleHost and call(body.IsVisible,body)~=true then return false end
     end
     if motion and not ink.slide(plan,count,valid) then return false end
-    for i=1,lines.used or 0 do
-        local r=lines[i]
-        if not retained[r] then
-            if r.nqtShown~=false then
-                if not pcall(r.Hide,r) and not pcall(r.Hide,r) then ink.retiring=true;error("route ink retirement failed") end
-                r.nqtShown=false
+    local function publish()
+        for i=1,lines.used or 0 do
+            local r=lines[i]
+            if not retained[r] then
+                if r.nqtShown~=false then
+                    if not pcall(r.Hide,r) and not pcall(r.Hide,r) then ink.retiring=true;error("route ink retirement failed") end
+                    r.nqtShown=false
+                end
+                if r.autoTrackGlow.nqtShown~=false then
+                    local g=r.autoTrackGlow
+                    if not pcall(g.Hide,g) and not pcall(g.Hide,g) then ink.retiring=true;error("route ink retirement failed") end
+                    g.nqtShown=false
+                end
+                free[#free+1]=r
             end
-            if r.autoTrackGlow.nqtShown~=false then
-                local g=r.autoTrackGlow
-                if not pcall(g.Hide,g) and not pcall(g.Hide,g) then ink.retiring=true;error("route ink retirement failed") end
-                g.nqtShown=false
-            end
-            free[#free+1]=r
         end
+        for i=(lines.used or 0)+1,#lines do free[#free+1]=lines[i] end
+        ink.livePath=plan.routePath
+        nextLines.used=count
+        for i=#lines,1,-1 do retained[lines[i]]=nil;lines[i]=nil end
+        ink.idleLines,ink.idleMarks=lines,retained
+        lines=nextLines;ink.ownerPool=lines;ink.spare=free
     end
-    for i=(lines.used or 0)+1,#lines do free[#free+1]=lines[i] end
-    ink.livePath=plan.routePath
-    nextLines.used=count
-    for i=#lines,1,-1 do retained[lines[i]]=nil;lines[i]=nil end
-    ink.idleLines,ink.idleMarks=lines,retained
-    lines=nextLines;ink.ownerPool=lines;ink.spare=free
+    if pair then
+        local t=ink.preparePair(plan.routePath,nextLines,count)
+        t.publish,t.staged=publish,ink.staged
+        ink.plan,ink.staged,ink.idlePlan=nil,nil,plan
+        return true
+    end
+    publish()
     for i=#ink.staged,1,-1 do ink.staged[i]=nil end
     ink.idleStage=ink.staged
     ink.plan,ink.staged,ink.idlePlan=nil,nil,plan
@@ -8242,7 +8334,7 @@ function padOpenWake.refreshBody(periodic,diagnostic)
         if not mapOK and ordinary(mapError) and type(mapError)=="string" then
             drawFailure="world map: " .. mapError:sub(1,125)
         end
-        if not mapOK and AT.HideWorldQuestRoute then
+        if not mapOK and AT.HideWorldQuestRoute and not (AT.routeInkPair and AT.routeInkPair.rollback) then
             local held=false
             if ordinary(mapError) and routeStatus=="routed" and visual and visual.path and visual.path.current71542Graph then
                 local positioned,x,y,z,world=pcall(UnitPosition,"player")
@@ -8347,13 +8439,14 @@ function padOpenWake.taxiIdleCurrent()
     return visible==r.visible and finite(now) and now>=r.at and now-r.at<(visible and 1.5 or 5)
 end
 refresh=function(periodic,diagnostic)
-    if refreshing then return end
+    if refreshing or AT.routeInkPair then return end
     watchedSwitch.diag.phase=periodic and "poll" or "event-full"
     watchedSwitch.diag.guard,watchedSwitch.diag.guardFirst=nil,nil
     watchedSwitch.diag.bodyState,watchedSwitch.diag.stockState,watchedSwitch.diag.floorState=nil,nil,nil
     watchedSwitch.diag.nativeTarget,watchedSwitch.diag.pinEpoch,watchedSwitch.diag.targetConflict=nil,nil,nil
     refreshing=true
     local ok,err=pcall(padOpenWake.refreshBody,periodic,diagnostic)
+    watchedSwitch.ink.settlePair()
     refreshing=nil
     if not ok then padOpenWake.routePaintFailed(err);return end
     call(AT.UpdateVisibleRouteModeLease,periodic==true and mapRoute or nil,padOpenWake.stockChartProof)
@@ -9095,6 +9188,12 @@ local function pulseRoute()
         and watchedSwitch.ink.holdHeading(painted,statusQuest) then return end
     if not selectionPrepared and not repaintWorld and not headingFrozen then
         local ok,cached=pcall(fastMinimap)
+        if AT.routeInkPair then
+            if ok and cached and mapRoute and mapRoute.path==AT.routeInkPair.path then
+                pcall(AT.RenderWorldQuestRoute,routeStatus,statusQuest,mapRoute)
+            end
+            watchedSwitch.ink.settlePair()
+        end
         if not ok and watchedSwitch.ink.plan then watchedSwitch.ink.abort() end
         if ok and cached then pcall(padOpenWake.meterCoexistence);return end
     end
@@ -10200,6 +10299,7 @@ local function hookMap()
             if not rawequal(self,map) or not rawequal(map,WorldMapFrame) then return end
             call(AT.InvalidateStitchedQuestClickLease,map)
             call(AT.InvalidateStockRouteReturn,map)
+            call(AT.ParkClosedRouteBank,map)
             if rawequal(padOpenWake.stitchedHideMap,map) then
                 pcall(AT.ClearClippedStitchedPin)
                 call(AT.ClearVisibleRouteModeLease)

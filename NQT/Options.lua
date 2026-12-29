@@ -22,7 +22,7 @@ local function raidMarkerIcon(id)
     end
     return ""
 end
-local poisonPreviewButton
+local poisonPreviewButton,dispelChoice
 local function controlY(y) return -73+math.floor(y*1.18) end
 
 -- Scale the lettering, not the layout or mouse targets.
@@ -93,6 +93,10 @@ local function refreshPanel()
     if warlockStoneButton then
         local key=AT.GetSmartBuffWarlockStone and AT.GetSmartBuffWarlockStone() or "off"
         warlockStoneButton:SetText("Weapon stone: "..(stoneNames[key] or "Off"))
+    end
+    if dispelChoice then
+        local active=AT.GetSmartDebuffLeft and AT.GetSmartDebuffLeft()
+        dispelChoice:SetText("Combat left-click: "..(active or "Unavailable"))
     end
     if poisonPreviewButton then poisonPreviewButton:SetText(AT.IsSmartDebuffPreview and AT.IsSmartDebuffPreview() and "Done Moving" or "Preview / Move") end
     if buffScaleText and AT.GetSmartBuffAppearance then
@@ -757,7 +761,7 @@ local function buildPanel()
     }
     local classPages,classTabs={},{}
     local water=AT.HasShamanDispelControls and AT.HasShamanDispelControls()
-    local classContentHeights={water and 688 or 636,515,255,255,610}
+    local classContentHeights={water and 708 or 656,515,255,255,610}
     local function showClassPage(which)
         pageHeights[6](classContentHeights[which])
         for i,page in ipairs(classPages) do
@@ -872,20 +876,22 @@ local function buildPanel()
     setupButton(smartBuff,"Add",59,400,-259,function()savePetNames(true)end)
     setupButton(smartBuff,"Save list",91,468,-259,function()savePetNames(false)end)
 
-    card(smartBuff,-430,water and 188 or 136,"Friendly dispels")
+    card(smartBuff,-430,water and 208 or 156,"Friendly dispels")
     option(smartBuff,"smartBuffDruidDebuff","Smart Debuff",-347,
-            "Click a named alert outside combat to cast on that ally. In combat, select a friendly target. Hover the icon for the spell and Shift-click option. Set up before combat.",19,250)
+            "A gold glow marks a removable effect. Left-click a named alert outside combat. Set your combat spell here before combat and select a friendly target in combat.",19,250)
     setupButton(smartBuff,"- Size",65,291,-345,function()if AT.SetSmartDebuffSize then AT.SetSmartDebuffSize(AT.GetSmartDebuffSize()-8) end end,false,"Shrink the dispel icon by 8 pixels.")
     setupButton(smartBuff,"+ Size",65,361,-345,function()if AT.SetSmartDebuffSize then AT.SetSmartDebuffSize(AT.GetSmartDebuffSize()+8) end end,false,"Enlarge the dispel icon by 8 pixels.")
     poisonPreviewButton=setupButton(smartBuff,"Preview / Move",120,431,-345,function()if AT.SetSmartDebuffPreview then AT.SetSmartDebuffPreview(not AT.IsSmartDebuffPreview());refreshPanel() end end,false,
         "Drag the dispel icon in preview, then click Done Moving. Leave combat to move or resize.")
-    makeText(smartBuff,"GameFontHighlightSmall",-378,"Click a named alert outside combat. In combat, target an ally and click the icon." )
-    makeText(smartBuff,"GameFontHighlightSmall",-401,"Hover for controls. Shift-click uses a second dispel if learned.")
-
+    makeText(smartBuff,"GameFontHighlightSmall",-378,"Gold glow means a dispel is needed. Set your combat spell here.")
+    dispelChoice=setupButton(smartBuff,"Combat left-click",532,19,-398,function()
+        if AT.CycleSmartDebuffLeft then AT.CycleSmartDebuffLeft() end
+        refreshPanel()
+    end,false,"Click to cycle learned spells before combat. A different effect can still light the icon. Use your spellbook for an unarmed spell in combat.")
     if water then
-        option(smartBuff,"smartDebuffWaterTotems","Shaman cleansing totems (requires Smart Debuff)",-422,
-            "Right-click Smart Debuff for Poison Cleansing Totem. Shift-right-click for Disease Cleansing Totem. Each replaces your Water Totem. Set up before combat.",19,520)
-        makeText(smartBuff,"GameFontHighlightSmall",-448,"Right-click for poison, Shift-right-click for disease. Replaces your Water Totem.")
+        option(smartBuff,"smartDebuffWaterTotems","Shaman cleansing totems (requires Smart Debuff)",-442,
+            "Adds learned cleansing totems to the left-click choices. Selecting one keeps it on left-click even outside combat.",19,520)
+        makeText(smartBuff,"GameFontHighlightSmall",-468,"A selected totem replaces your Water Totem. Named alerts are reminders.")
     end
 
     card(hunter,-43,174,"Hunter tools")
@@ -969,7 +975,7 @@ local function buildPanel()
         "Requires Thorns. Include nearby party members (your own subgroup in a raid) in Thorns reminders and Smart Buff. Uncheck to remind and cast Thorns only on yourself.",403,155)
     setupButton(druid,"Smart Debuff settings",172,19,-65,function()showClassPage(1)end,false,
         "Open the shared dispel controls below Pet health.")
-    makeText(druid,"GameFontHighlightSmall",-94,"In combat with both learned, Shift-click to remove curses.")
+    makeText(druid,"GameFontHighlightSmall",-94,"Choose Remove Curse or your poison spell for left-click before combat.")
     setupButton(druid,"Place Smart Buff macro",172,19,-119,placeSmartBuff)
     setupButton(druid,"Smart Buff settings",145,205,-119,function()showClassPage(1)end,false,
         "Open the shared Smart Buff options to turn on reminders and the macro.")
