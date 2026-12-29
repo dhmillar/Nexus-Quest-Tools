@@ -1,14 +1,35 @@
-diff --git a/NQT/Core.lua b/NQT/Core.lua
---- a/NQT/Core.lua
-+++ b/NQT/Core.lua
-@@ -89,6 +89,7 @@
-     smartDebuffSize = 56,
-     smartShiftBear = true,
-     smartShiftCat = false,
-+    smartShiftTravel = false,
-     gathererEnabled = false,
-     groupEscortConfirm = true,
-     gathererStyle = "arrow",
+diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
+--- a/NQT/Gatherer.lua
++++ b/NQT/Gatherer.lua
+@@ -1075,7 +1075,7 @@
+         if related==true then return "quest",blocked end
+         if not hasCursor and not ok then return nil end
+     end
+-    if kind=="loot" and AT.db.gathererLootables==true then return kind,blocked end
++    if kind=="loot" and AT.db.gathererLootables==true then return kind,blocked,true end
+     return nil,nil,nil,not hasCursor
+ end
+ local function plateAccess(p,explicit)
+@@ -2149,12 +2149,15 @@
+         and current(r,true,true) then
+         k=classify(SOFT)
+         if k and not current(r,true,true) then k=nil end
+-    elseif noCursor and r.direct and r.alias==SOFT and r.nativeToken
+-        and (learnedGathering.herb or learnedGathering.ore) then
+-        local token,epoch=r.nativeToken,world.unitEpoch
++    elseif noCursor and r.direct and r.alias==SOFT and (r.nativeToken or r.eventToken)
++        and (learnedGathering.herb or learnedGathering.ore or AT.db.gathererLootables==true) then
++        -- A detached receipt may already have a unique, verified ADD while
++        -- the stock mixin has no token yet. Reprove both mappings as usual.
++        local token,epoch=r.nativeToken or r.eventToken,world.unitEpoch
+         if world.cursorBinding(r,token,epoch) then
+             local category,_,cursor=classify(token)
+-            if cursor==true and (category=="herb" or category=="ore")
++            if cursor==true and (category=="herb" or category=="ore"
++                or category=="loot" and AT.db.gathererLootables==true)
+                 and world.cursorBinding(r,token,epoch) then k=category end
+         end
+     end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -16,308 +37,123 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2483
-+## Version: 1.5.2484
+-## Version: 1.5.2484
++## Version: 1.5.2485
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Options.lua b/NQT/Options.lua
---- a/NQT/Options.lua
-+++ b/NQT/Options.lua
-@@ -597,6 +597,14 @@
-                 refreshPanel()
-                 return
-             end
-+            if key=="smartShiftTravel" then
-+                if AT.SetSmartShiftTravel then
-+                    local _,why=AT.SetSmartShiftTravel(self:GetChecked() and true or false)
-+                    if why and AT.Say then AT.Say(why) end
-+                end
-+                refreshPanel()
-+                return
-+            end
-             if key=="smartShiftBear" or key=="smartShiftCat" then
-                 if AT.SetSmartShiftPreference then
-                     local choose=self:GetChecked() and key or (key=="smartShiftBear" and "smartShiftCat" or "smartShiftBear")
-@@ -617,6 +625,14 @@
-             local was=AT.db[key]
-             local checked=self:GetChecked() and true or false
-             if key=="enabled" then setGlobalEnabled(checked) else AT.db[key]=checked end
-+            if key=="xpMeter" then
-+                if AT.RefreshPlayerXPBar then
-+                    local shown,why=AT.RefreshPlayerXPBar()
-+                    if checked and not shown and AT.Say then AT.Say(why or "Enable NQT to show the XP bar.") end
-+                elseif checked and AT.Say then AT.Say("XP bar module unavailable.") end
-+                refreshPanel()
-+                return
-+            end
-             if key=="groupEscortConfirm" then
-                 if AT.RefreshEscortConfirm then AT.RefreshEscortConfirm() end
-                 refreshPanel();return
-@@ -664,7 +680,14 @@
-         if check.SetHitRectInsets and text.GetStringWidth then
-             check:SetHitRectInsets(0, -(width and width-30 or 5+text:GetStringWidth()), 0, 0)
-         end
--        AT.AttachSettingsTooltip(check, label, hint)
-+        if key=="xpMeter" then
-+            AT.AttachSettingsTooltip(check,function()
-+                local why=AT.db.xpMeter and AT.GetXPMeterStatus and AT.GetXPMeterStatus()
-+                return why and (label.." - "..why) or label
-+            end,hint)
-+        else
-+            AT.AttachSettingsTooltip(check, label, hint)
-+        end
-         checks[key] = check
-     end
-     local function characterCard(top,bottom,label)
-@@ -926,13 +949,15 @@
-         "Prefer Bear (Dire Bear when learned). Falls back to Cat until learned.",19)
-     option(druid,"smartShiftCat","Cat priority",-264,
-         "Prefer Cat. Falls back to Bear until learned.",291)
-+    option(druid,"smartShiftTravel","Travel Priority",-300,
-+        "Prefer learned Travel Form outdoors out of combat. Off keeps Bear or Cat priority. Aquatic still comes first when swimming.",291,220)
-     setupButton(druid,"Place Smart Shift macro",180,19,-300,function()
-         if not AT.PickupSmartShiftMacro then return end
-         local ok,why=AT.PickupSmartShiftMacro()
-         if not ok and why and AT.Say then AT.Say(why) end
-     end,false,"Drag the native Smart Shift macro to your action bar. Its tooltip/icon follows the next eligible cast.")
-     makeText(druid,"GameFontHighlightSmall",-333,"Water: Aquatic ↔ preferred. Combat: Bear ↔ Cat.")
--    makeText(druid,"GameFontHighlightSmall",-354,"Out of combat: Travel; press again to return to your preferred form.")
-+    makeText(druid,"GameFontHighlightSmall",-354,"Travel Priority: outdoors out of combat. Press again to return.")
- 
-     option(nameplates, "vendorIcons", "Vendor Icons", -12, "Show service icons for vendors and trainers with usable nameplates. Includes fixed-size NPC names and subtitles where WoW provides editable nameplates. The quest marker is untouched.")
-     option(nameplates, "friendlyNames", "Friendly Names", -109,
-@@ -1081,7 +1106,7 @@
-         end,false,"Set the shape of the Kill-to-Level Counter. Position, size and calibrated XP are retained.")
-     end
-     option(general,"xpMeter","Replace XP Bar",-329,
--        "Show a double-size XP bar with ready quest XP, rested XP and session pace. Drag to move or right-click to lock. Disable Wowdee's XP bar first. Off by default.",310,220)
-+        "Show a double-size XP bar with ready quest XP, rested XP and session pace. Drag to move or right-click to lock. If Wowdee's XP bar is visible, turn it off first. Off by default.",310,220)
-     option(general,"groupEscortConfirm","Confirm group escort quests",-291,
-         "Ask Yes or No before starting escort or group-event quests from the normal quest Accept button. Uncataloged group offers are also confirmed. On by default.",310,250)
-     option(general,"dungeonFinderTools","Enable LFG Filters",-257,
-diff --git a/NQT/PlayerXPBar.lua b/NQT/PlayerXPBar.lua
---- a/NQT/PlayerXPBar.lua
-+++ b/NQT/PlayerXPBar.lua
-@@ -559,21 +559,48 @@
-     local level=number(read(UnitLevel,"player"))
-     local cap=number(read(UnitXPMax,"player"))
-     local xp=number(read(UnitXP,"player"))
--    local maxLevel=number(read(GetMaxPlayerLevel))
-+    if not level or level<=0 then return nil,"Waiting for readable player level." end
-+    local known,capReader=member(ordinaryTable(GameRulesUtil),"IsPlayerAtEffectiveMaxLevel")
-+    local atCap=read(capReader)
-+    if known and capReader==nil then
-+        local maxLevel=number(read(GetMaxPlayerLevel))
-+        if maxLevel and maxLevel>0 then atCap=level>=maxLevel end
-+    end
-+    local disabled=read(IsXPUserDisabled)
-+    if atCap==true then return nil,"XP bar hidden at maximum level." end
-+    if disabled==true then return nil,"XP gain is disabled." end
-+    if atCap~=false or disabled~=false or not cap or cap<=0 or not xp or xp<0 or xp>=cap then
-+        return nil,"Waiting for readable player XP."
-+    end
-     local other=_G["WowdeeXPBar"]
--    if not ordinary(other) or other and (not accessible(other) or read(other.IsVisible,other)~=false)
--        or not level or not maxLevel or level>=maxLevel or not cap or cap<=0 or not xp or xp<0 or xp>=cap
--        or read(IsXPUserDisabled)==true then return end
-+    if ordinary(other) and other and accessible(other) and read(other.IsVisible,other)==true then
-+        local opacity=number(read(other.GetEffectiveAlpha,other))
-+        if not opacity or opacity>0 then
-+            return nil,"Wowdee's XP bar is visible. Turn off its XP bar, then recheck Replace XP Bar."
-+        end
-+    end
-+    -- A missing, hidden or already transparent stock bar needs no mask.
-+    -- Only adopt an ordinary visible Experience slot after our own paint succeeds.
-     local bar,parent,index=playerBar()
--    if not bar or not writable(bar) then return end
-     local lease=meter.mask
-     if lease and (lease.bar~=bar or lease.container~=parent) then
-         releaseMeter()
--        if meter.mask then return end
-+        if meter.mask then return nil,"Waiting to restore the previous XP bar." end
-         lease=nil
-     end
--    if lease and alpha(bar)~=0 then meter.mask=nil;return end
--    if not lease and (read(InCombatLockdown)~=false or alpha(bar)~=1) then return end
-+    local mask=false
-+    if bar then
-+        local opacity=alpha(bar)
-+        if lease and opacity~=0 then
-+            if opacity then meter.mask=nil end
-+            return nil,"The stock XP bar changed. Waiting for its next update."
-+        end
-+        if not lease and opacity~=0 then
-+            if read(InCombatLockdown)~=false then return nil,"XP replacement will retry after combat." end
-+            if opacity~=1 or not writable(bar) then return nil,"The visible stock XP bar cannot be safely replaced." end
-+            mask=true
-+        end
-+    end
-     local width=number(read(UIParent.GetWidth,UIParent))
-     if not width or width<100 then return end
-     local w=math_min(840,width-24)
-@@ -627,7 +654,7 @@
-     labels.progress:SetWidth(w-right-14)
-     f:Show()
-     if read(f.IsVisible,f)~=true or (number(read(f.GetEffectiveAlpha,f)) or 0)<=0 then return end
--    if not lease then
-+    if mask and bar then
-         meter.mask={bar=bar,container=parent,index=index,original=1}
-         if not writeAlpha(bar,0) then return end
-     end
-@@ -635,7 +662,11 @@
- end
- 
- local meterEvents={"QUEST_LOG_UPDATE","QUEST_WATCH_UPDATE","UPDATE_EXHAUSTION","UI_SCALE_CHANGED","DISPLAY_SIZE_CHANGED","ENABLE_XP_GAIN","DISABLE_XP_GAIN"}
-+function AT.GetXPMeterStatus()
-+    return meter.reason
-+end
- function AT.RefreshPlayerXPBar()
-+    meter.reason=nil
-     local db = AT.db
-     local wanted = not not (db and db.enabled ~= false and db.playerXPPercent)
-     local replace=db and db.enabled~=false and db.xpMeter==true or false
-@@ -651,12 +682,17 @@
-         local edit=EditModeManagerFrame
-         local editing=edit and read(edit.IsEditModeActive,edit)
-         if not edit or editing==false then
--            local ok,painted=pcall(paintMeter)
--            if ok and painted then return end
-+            local ok,painted,reason=pcall(paintMeter)
-+            if ok and painted then return true end
-+            releaseMeter()
-+            watchRecovery()
-+            meter.reason=ok and reason or "XP bar could not be displayed. Check the interface layout."
-+            return false,meter.reason
-         end
-         releaseMeter()
-         watchRecovery()
--        return
-+        meter.reason="Exit Edit Mode to show the XP bar."
-+        return false,meter.reason
-     elseif meter.frame or meter.mask then
-         releaseMeter()
-         meter.dirty,meter.session=true,nil
-diff --git a/NQT/SmartBuff.lua b/NQT/SmartBuff.lua
---- a/NQT/SmartBuff.lua
-+++ b/NQT/SmartBuff.lua
-@@ -2445,7 +2445,8 @@
-         local _,_,_,id=call(GetShapeshiftFormInfo,i)
-         if type(id)~="number" or id<=0 or id%1~=0 then return nil,"Shapeshift forms are still loading." end
-         local key=shiftIDs[id]
--        if key then
-+        -- Keep native stance indices intact even when Travel is opted out.
-+        if key and (key~="travel" or AT.db and safe(AT.db.smartShiftTravel)==true) then
-             local name=spellName(id)
-             if type(name)~="string" or name=="" or #name>160 or name:find("[%c%[%];/|!]") then
-                 return nil,"A learned form's spell name is not ready."
-@@ -2555,12 +2556,20 @@
-     end
-     return AT.SyncSmartShiftAction(command,false)
- end
-+local function shiftPreferenceChanged()
-+    if call(InCombatLockdown)~=false then return true,"Smart Shift preference saved. The macro will update when combat ends." end
-+    local ok,why=AT.RefreshSmartShift()
-+    return true,ok==false and why or nil
-+end
- function AT.SetSmartShiftPreference(key)
-     if not AT.db or not ordinary(key) or key~="bear" and key~="cat" then return false,"Choose Bear or Cat." end
-     normalizeShiftPreference(key)
--    if call(InCombatLockdown)~=false then return true,"Smart Shift preference saved. The macro will update when combat ends." end
--    local ok,why=AT.RefreshSmartShift()
--    return true,ok==false and why or nil
-+    return shiftPreferenceChanged()
-+end
-+function AT.SetSmartShiftTravel(enabled)
-+    if not AT.db or not ordinary(enabled) or type(enabled)~="boolean" then return false end
-+    AT.db.smartShiftTravel=enabled
-+    return shiftPreferenceChanged()
- end
- function AT.PickupSmartShiftMacro()
-     if not AT.db or AT.db.enabled==false then return false,"Enable NQT first." end
-diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -4905,7 +4905,7 @@
-         and not (pad or m or ownCanvas) and snapshot.path.current71542Graph==true
-     lines.revoked,lines.revealed,lines.guard=nil,nil,nil
-     lines.leading=nil
--    local clippedStrokes
-+    local clippedStrokes,outsidePort
-     local watchClipped=stitch and not (pad or m or ownCanvas or flight) and port and waypoint and status=="routed"
-         and walk and #snapshot.path.waypoints<=128 and snapshot.selected and snapshot.selected.map==id
-         and finite(stitch.version) and stitch.version>=7 and type(port.GetRect)=="function" and type(canvas.GetRect)=="function"
-@@ -5345,10 +5345,30 @@
-             if p then return p[1],p[2],p[3] end
-         end
-         local a,b,edge=at(first)
-+        -- A stock ScrollFrame already clips its child continuously during pan.
-+        -- Keep bounded, verified same-chart runs on that child between paints.
-+        -- Custom canvases and larger paths retain software viewport clipping.
-+        local nativeBounds
-+        if viewBounds~=stockChartInk.full and not (pad or m or stitch or ownCanvas or child or layered or flight)
-+            and path.current71542Graph==true and last-first<=64 and snapshot.selected and snapshot.selected.map==id
-+            and measurable(port) and measurable(canvas) and rawequal(port.Child,canvas)
-+            and stockChartInk.receipt(port.IsProtected,port,false)
-+            and stockChartInk.receipt(call(frameMember,port,"GetScrollChild"),port,canvas)
-+            and stockChartInk.receipt(canvas.GetParent,canvas,port) then
-+            nativeBounds=stockChartInk.full
-+            for i=first,last do
-+                if path.waypoints[i].map~=id then nativeBounds=nil;break end
-+            end
-+            if nativeBounds then outsidePort=true end
-+        end
-         local headX,headY,tailX,tailY
-         local function flush()
-             if headX then
--                if line(used+1,w,h,headX,headY,tailX,tailY,turnIn,artScale,waypoint,nil,path) then
-+                if line(used+1,w,h,headX,headY,tailX,tailY,turnIn,artScale,waypoint,nativeBounds,path) then
-+                    if outsidePort then
-+                        local x1,y1,x2,y2=clip(headX,headY,tailX,tailY)
-+                        if x1 and math.abs(x1-x2)+math.abs(y1-y2)>=.00001 then outsidePort=nil end
+diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
+--- a/NQT/PartyProgress.lua
++++ b/NQT/PartyProgress.lua
+@@ -1508,7 +1508,7 @@
+     -- observed, ordinary baseline and already queued permitted messages
+     -- can survive a temporary restriction with the exact same party.
+     -- Do not read quest progress or originate messages while paused.
+-    local function pause(logEvent)
++    local function pause(logEvent,bagEvent)
+         diagnostic.flow="paused"
+         local live=rosterIdentity()
+         if not partySession() or not active or not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char) then reset();return end
+@@ -1568,6 +1568,31 @@
+                         and not accepting[qid] and not departed[qid] and next(state.rows or {}) then
+                         paused.ids[qid]=state
+                         paused.count=paused.count+1
 +                    end
-                     used=used+1
-                     clippedStrokes=nil
-                 elseif watchClipped and used==0 then
-@@ -5412,7 +5432,7 @@
-             -- The existing stock commit rechecks this after the final rectangle read.
-             stockWitness=window.current
++                end
++            end
++        end
++        -- A bag notification is a narrower wake than a player log change.
++        -- Keep only previously held, incomplete item owners. Never consult
++        -- the quest API during a restriction, even on a bag-event storm.
++        if (bagEvent or scanPending and scanPending.logWake) and (paused==true or not paused.items and not paused.playerLog)
++            and sameProof(sessionProof) then
++            local now=call(GetTime)
++            if number(now) and paused then
++                if paused==true then paused={at=now,proof=sessionProof,ids={},count=0} end
++                local items,count={},0
++                paused.items=items
++                for qid,state in pairs(prior) do
++                    if count>=32 then break end
++                    if not state.completed and not state.inertProof and not accepting[qid] and not departed[qid] then
++                        for _,old in pairs(state.rows or {}) do
++                            if old.kind=="item" and old.heldSample and old.completed==false and old.label
++                                and number(old.observedCount) and old.observedCount>=0 and old.observedCount<old.total then
++                                items[qid]=state
++                                count=count+1
++                                break
++                            end
++                        end
+                     end
+                 end
+             end
+@@ -2629,6 +2654,42 @@
+             queue,sendPending=resume,pending
          end
--        if used>0 then
-+        if used>0 and not outsidePort then
-             text=(path.transitLeg and "WALK TO TRANSIT  |  DOTTED = NEXT TERRAIN POINT" or path.caveLayered and "MULTI-LEVEL WALK  |  DOTTED = NEXT TERRAIN POINT" or path.gromgolApproach and "ZEPPELIN APPROACH ONLY  |  TOWER WALK NOT VERIFIED"
-                 or path.freewindApproach and "LIFT APPROACH ONLY  |  PLATFORM NOT VERIFIED" or snapshot.caveStaging and "CAVE STAGING POINT ONLY" or waypoint and "WALK TO WAYPOINT" or guide and "WALK TO QUEST START" or path.verifiedTurnInApproach and "WALK TO VERIFIED TURN-IN" or path.observedApproach and "WALK TO OBSERVED QUEST AREA" or status=="road" and "ROAD-AWARE WALK" or "WALKING ROUTE")
-             if path.swApproach or path.current71542Approach then
-@@ -5713,7 +5733,7 @@
-     elseif flight then stockChartInk.tint(2,.62,.88,1)
-     elseif waypoint then stockChartInk.tint(3,.40,.75,1)
-     elseif turnIn then stockChartInk.tint(4,.42,1,.38) else stockChartInk.tint(5,1,.85,.30) end
--    worldRouteDisplay=used>0 and ((bearing and "direct bearing only (" or "walking path (")..(pad and "OpenMap controller" or m and "MapWise" or stitch and "OpenMap" or "Blizzard")..")")
-+    worldRouteDisplay=used>0 and not outsidePort and ((bearing and "direct bearing only (" or "walking path (")..(pad and "OpenMap controller" or m and "MapWise" or stitch and "OpenMap" or "Blizzard")..")")
-         or walk and "path outside view or projection unavailable"
-         or pad and pad.caveLabel and "cave staging (OpenMap controller)"
-         or flight and "travel advice only"
-@@ -5729,7 +5749,7 @@
-         and rawequal(map,returnLease.old.map) and rawequal(snapshot.path,returnLease.old.path)) then
-         stockChartInk.returnLease=nil
      end
--    if used>0 and waypoint and walk and status=="routed" and not (pad or m or stitch or ownCanvas or flight) then
-+    if used>0 and not outsidePort and waypoint and walk and status=="routed" and not (pad or m or stitch or ownCanvas or flight) then
-         local record=stockChartInk.paint or {}
-         if record.path~=snapshot.path then
-             record.character,record.settings=AT.char,AT.db
-@@ -5813,12 +5833,12 @@
-     stockChartInk.retire(used)
-     if walk and not mute then pcall(stockChartInk.localInk,overlay,canvas,lines,used,snapshot.path) end
-     if used>0 and pad and pad.commitNativeItemPaint then call(pad.commitNativeItemPaint) end
--    if used>0 and kind=="selected" and nav==quest and (quest==4290 or quest==3881)
-+    if used>0 and not outsidePort and kind=="selected" and nav==quest and (quest==4290 or quest==3881)
-         and status=="routed" and walk and id==1449 and not (turnIn or guide or flight or pad or m or stitch or ownCanvas
-             or chartInk or modeInk or recoveryUsed or snapshot.caveStaging or snapshot.metricWitness) then
-         call(AT.RecordStockItemWatchPrior,snapshot,map,canvas)
-     end
--    if used>0 and (kind=="nearby" or kind=="hud") and nav==quest and status=="routed" and walk
-+    if used>0 and not outsidePort and (kind=="nearby" or kind=="hud") and nav==quest and status=="routed" and walk
-         and not (turnIn or guide or flight or pad or m or stitch or ownCanvas or chartInk or modeInk
-             or recoveryUsed or snapshot.caveStaging or snapshot.zeppelinStop or snapshot.metricWitness)
-         and ordinaryStockNil(OpenMapAPI) and ordinaryStockNil(OpenMap) and ordinaryStockNil(MapWiseAPI)
++    -- A same-party roster wake can be the only event after chat reopens.
++    -- It normally skips the full quest scan. Reconcile exact item rows
++    -- only, without consuming unrelated kill or exploration transitions.
++    local function resumeItems(ticket,live)
++        for qid,state in pairs(ticket.items) do
++            local function current()
++                return active and not paused and ticket.proof==sessionProof and sameProof(ticket.proof)
++                    and live==rosterKey and partyChat() and rosterIdentity()==live and partyChat()
++                    and prior[qid]==state and not state.completed and not state.inertProof
++                    and not accepting[qid] and not departed[qid]
++                    and rawequal(AT.db,sessionSettings) and rawequal(AT.char,sessionChar)
++            end
++            if not ticket.ids[qid] and current() and eq(call(Q.IsOnQuest,qid),true) and current() then
++                local rows=call(Q.GetQuestObjectives,qid)
++                if is(rows,"table") and current() then
++                    for i=1,math.min(#rows,32) do
++                        local old,row=state.rows[i],field(rows,i)
++                        if old and old.kind=="item" and old.heldSample and number(old.observedCount)
++                            and old.observedCount>=0 and old.observedCount<old.total and finalCredit(old,row)
++                            and field(row,"numFulfilled")==old.total then
++                            local ready=observedReady(qid,current)
++                            if not current() or not eq(call(Q.IsOnQuest,qid),true) or not current()
++                                or state.rows[i]~=old or not finalCredit(old,row) then break end
++                            if state.readyKnown==false and (eq(ready,true) or eq(ready,1)) then
++                                state.completed,state.readyKnown=true,true
++                                announceFinal(qid,state,true,rows)
++                                break
++                            end
++                            old.completed,old.observedCount=true,old.total
++                            objectiveCompleteMessage(qid,state,old.kind,old.total,old.label,i)
++                        end
++                    end
++                end
++            end
++        end
++    end
+     local function onEvent(_,event,a,b)
+         if event=="PARTY_MEMBER_ENABLE" or event=="UNIT_CONNECTION" or event=="UNIT_NAME_UPDATE" then
+             if coldAudience and (event~="UNIT_CONNECTION" or eq(b,true))
+@@ -2669,7 +2730,7 @@
+         if active and (not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char)) then reset() end
+         if type(partyChat())~="function" then
+             if event=="PLAYER_ENTERING_WORLD" then reset();return end
+-            pause(event=="QUEST_LOG_UPDATE" or event=="UNIT_QUEST_LOG_CHANGED")
++            pause(event=="QUEST_LOG_UPDATE" or event=="UNIT_QUEST_LOG_CHANGED",event=="BAG_UPDATE_DELAYED")
+             if unknownPause then
+                 if event=="GROUP_ROSTER_UPDATE" then reset();return end
+                 local qid=event=="QUEST_ACCEPTED" and (id(b) and b or a) or a
+@@ -2789,6 +2850,9 @@
+             if type(live)=="string" and live==rosterKey and resumed.proof==sessionProof then
+                 local now=call(GetTime)
+                 if number(now) and now>=resumed.at and now-resumed.at<=120 then
++                    if event=="GROUP_ROSTER_UPDATE" and resumed.items and not resumed.playerLog then
++                        resumeItems(resumed,live)
++                    end
+                     for qid,state in pairs(resumed.ids) do
+                         if not active or paused or live~=rosterKey or not sameProof(resumed.proof)
+                             or rosterIdentity()~=live or not partyChat() then return end
+@@ -2994,7 +3058,7 @@
+             if type(partyChat())=="function" then
+                 if rosterIdentity()~=rosterKey then reset();return end
+                 scan()
+-            else pause(ticket.playerLog) end
++            else pause(ticket.playerLog,ticket.logWake) end
+         end) and scanPending==ticket then
+             scanPending=nil
+             -- Rejected/inline registration cannot strand the current
