@@ -1,21 +1,3 @@
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -13859,9 +13859,12 @@
-                 -- None of these records create a start, route or pickup.
-                 if fieldPoints.top10Eligible and d and plausible then
-                     p.top10Catalog=p.top10Catalog or {}
-+                    -- Eight common fields fit one Lua 5.1 hash size class.
-+                    -- Reserve additional slots only for actual tier or repeat evidence.
-                     p.top10Catalog[q]={id=q,name=d[9],min=minLevel,level=qLevel,top10Eligible=true,
--                        locked=not not (pendingChain or fieldPoints.darrowshirePending or fieldPoints.hordeAttunementPending or fieldPoints.signedTraceForecastPending),held=h~=nil,offered=liveOffer==true,
--                        randomTierAssigned=fieldPoints.randomTierAssigned,currentRepeatXP=fieldPoints.chenCurrentRepeatXP}
-+                        locked=not not (pendingChain or fieldPoints.darrowshirePending or fieldPoints.hordeAttunementPending or fieldPoints.signedTraceForecastPending),held=h~=nil,offered=liveOffer==true}
-+                    if fieldPoints.randomTierAssigned~=nil then p.top10Catalog[q].randomTierAssigned=fieldPoints.randomTierAssigned end
-+                    if fieldPoints.chenCurrentRepeatXP~=nil then p.top10Catalog[q].currentRepeatXP=fieldPoints.chenCurrentRepeatXP end
-                     if fieldPoints.zinMalorPending~=nil then
-                         p.top10Catalog[q].locked=not not fieldPoints.zinMalorPending
-                         p.top10Catalog[q].zinMalorReceipt=true
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -23,8 +5,37 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2511
-+## Version: 1.5.2512
+-## Version: 1.5.2512
++## Version: 1.5.2513
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
+--- a/NQT/PartyProgress.lua
++++ b/NQT/PartyProgress.lua
+@@ -86,10 +86,14 @@
+ 
+ -- Some native tooltip rows report their progress in the displayed columns.
+ -- Only accept an unambiguous integer current/total on a typed quest objective.
+-local function objective(line)
++local function objective(line,countsOnly)
+     local current,total=field(line,"numFulfilled"),field(line,"numRequired")
++    -- Numeric sync packets never consume a description. Only skip text
++    -- after validating the counts, preserving the ambiguous-row fallback.
++    local counted=number(current) and number(total) and total>0 and current<=total
++    if countsOnly and counted then return current,total end
+     local desc=plain(field(line,"leftText")) or plain(field(line,"text"))
+-    if number(current) and number(total) and total>0 and current<=total then
++    if counted then
+         return current,total,desc
+     end
+     local right=plain(field(line,"rightText"))
+@@ -459,7 +463,7 @@
+     local first,counts,partial,needs=nil,nil,#objectives>12,false
+     for i=1,math.min(#objectives,12) do
+         local entry=objectives[i]
+-        local current,total=objective(entry)
++        local current,total=objective(entry,true)
+         if eq(field(entry,"finished"),false) then needs=true end
+         if number(current) and number(total) and current%1==0 and total%1==0 and total<=100000 then
+             local part=i.."/"..current.."/"..total..","
