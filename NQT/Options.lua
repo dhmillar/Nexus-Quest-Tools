@@ -1367,6 +1367,42 @@ local function roleAssigned()
         return roleValue(key)
     end
 end
+-- The stock solo listing preferences are separate from party assignments.
+-- Never infer a manual choice from the payload-free LFG_LIST_ROLE_UPDATE.
+local function finderChoice(api,reader)
+    local rows=miniRead(roleRead(api,reader))
+    local tank,healer,dps=roleRead(rows,"tank"),roleRead(rows,"healer"),roleRead(rows,"dps")
+    if type(tank)~="boolean" or type(healer)~="boolean" or type(dps)~="boolean" then return end
+    if tank and (healer or dps) or healer and dps then return "MULTI" end
+    return tank and "TANK" or healer and "HEALER" or dps and "DAMAGER" or "NONE"
+end
+local function finderChoices()
+    local api=roleRead(_G,"C_LFGListRoles")
+    return finderChoice(api,"GetRoles"),finderChoice(api,"GetSavedRoles")
+end
+local function syncFinderChoice(owner,key,startup)
+    if not key or not AT.db or AT.db.enabled~=true or not rawequal(owner,AT.char)
+        or AT.GetPreferredRole()~=key or miniRead(InCombatLockdown)~=false or not roleIdentityOpen() then return end
+    local api=roleRead(_G,"C_LFGListRoles")
+    local setter=roleRead(api,"SetRoles")
+    if type(setter)~="function" or miniRead(issecurevariable,_G,"C_LFGListRoles")~=true
+        or miniRead(issecurevariable,api,"SetRoles")~=true then return end
+    local active,saved=finderChoices()
+    if not active or not saved or (active==key and saved==key)
+        or startup and (active=="MULTI" or saved=="MULTI") then return end
+    local ok,tank,healer,dps=pcall(UnitGetAvailableRoles,"player")
+    if not ok or not rolePublic(tank) or not rolePublic(healer) or not rolePublic(dps)
+        or type(tank)~="boolean" or type(healer)~="boolean" or type(dps)~="boolean"
+        or (key=="TANK" and tank~=true) or (key=="HEALER" and healer~=true)
+        or (key=="DAMAGER" and dps~=true) then return end
+    if miniRead(roleRead(C_LFGList,"HasActiveEntryInfo"))~=false or miniRead(HasLFGRestrictions)~=false
+        or miniRead(InCombatLockdown)~=false or not rawequal(api,C_LFGListRoles)
+        or not rawequal(setter,roleRead(api,"SetRoles")) or not rawequal(owner,AT.char)
+        or AT.GetPreferredRole()~=key or AT.db.enabled~=true then return end
+    if miniRead(setter,{tank=key=="TANK",healer=key=="HEALER",dps=key=="DAMAGER"},true)~=true then return end
+    local current,stored=finderChoices()
+    return current==key and stored==key
+end
 -- Only the player's settings click can request an assignment. Mirror the
 -- stock self-menu eligibility and let the restricted API decide permission.
 local function requestSelfRole(key)
@@ -1394,7 +1430,7 @@ function preferredRole.build(card)
     local pending
     local statusLine=shellText(card,"",13,-80,13,{.78,.72,.61})
     preferredRole.card=card
-    shellText(card,"To apply again, click your role. You can also right-click your portrait and use Set Role.",13,-103,12,{.78,.72,.61})
+    local help=shellText(card,"",13,-103,12,{.78,.72,.61})
     local function draw()
         local key=AT.GetPreferredRole()
         for k,control in pairs(buttons) do
@@ -1405,9 +1441,20 @@ function preferredRole.build(card)
         if key and miniRead(IsInGroup)==true and miniRead(InCombatLockdown)==false then
             assigned=roleAssigned()
         end
-        local suffix=assigned and ("   Group: "..(roleKeys[assigned] or "Unassigned")) or ""
-        statusLine:SetText(key and ("Saved for this character: "..roleKeys[key]..suffix)
+        local suffix=assigned and ("    Group: "..(roleKeys[assigned] or "Unassigned")) or ""
+        local finder=""
+        if key and AT.db.enabled==true and miniRead(InCombatLockdown)==false then
+            local active,saved=finderChoices()
+            local label=active and saved and active==saved and (roleKeys[active] or (active=="MULTI" and "Multiple" or "None"))
+            finder="    Finder: "..(label or "Unconfirmed")
+        end
+        statusLine:SetText(key and ("Preferred: "..roleKeys[key]..finder..suffix)
             or "Choose your role for this character.")
+        if assigned and assigned~=key and key then
+            help:SetText("Click "..roleKeys[key].." to request it again, or use Set Role on your portrait.")
+        else
+            help:SetText("Click to set one Finder role. Your group may assign you a different role.")
+        end
     end
     local function save(owner,key)
         if not miniPlain(owner) or type(owner)~="table" or not rawequal(owner,AT.char)
@@ -1416,6 +1463,7 @@ function preferredRole.build(card)
             owner.preferredRole=key
             preferredRole.refreshBadge()
         end
+        syncFinderChoice(owner,key,false)
         if card:IsVisible() then draw() end
     end
     local function selected(context,key)
@@ -1449,7 +1497,6 @@ function preferredRole.build(card)
         for key in pairs(roleKeys) do install(key) end
         if observed.TANK and observed.HEALER and observed.DAMAGER then
             card:UnregisterEvent("ADDON_LOADED")
-            card:UnregisterEvent("PLAYER_REGEN_ENABLED")
         end
     end
     for i,key in ipairs({"TANK","HEALER","DAMAGER"}) do
@@ -1458,15 +1505,16 @@ function preferredRole.build(card)
             save(AT.char,key)
             if AT.db and AT.db.enabled==true then requestSelfRole(key) end
             draw()
-        end,false,"Save your preference and request this role for yourself in an eligible group. Reapply with a click if the group resets it. No automatic changes or signups.")
+        end,false,"Save one preferred Finder role and request it in an eligible group. Click again to reapply. This does not sign you up.")
     end
     card:HookScript("OnShow",draw)
     card:SetScript("OnEvent",function(_,event,changed,source,old,new)
         if event~="ADDON_LOADED" and card:IsVisible() and type(IsInGroup)=="function" then draw() end
+        if event=="LFG_LIST_ROLE_UPDATE" or event=="PLAYER_ROLES_ASSIGNED" or event=="PLAYER_REGEN_DISABLED" then return end
         if event=="ADDON_LOADED" then
             if type(issecretvalue)=="function" and not issecretvalue(changed) and changed=="Blizzard_UnitPopupShared" then connect() end
         elseif event=="PLAYER_REGEN_ENABLED" then
-            connect()
+            if not (observed.TANK and observed.HEALER and observed.DAMAGER) then connect() end
             preferredRole.refreshBadge()
         elseif event=="ROLE_CHANGED_INFORM" then
             local receipt=pending
@@ -1481,10 +1529,11 @@ function preferredRole.build(card)
             if rolePublic(player) and changed==player and roleAssigned()==receipt.key then save(receipt.owner,receipt.key) end
         else pending=nil end
     end)
-    for _,event in ipairs({"ADDON_LOADED","PLAYER_REGEN_ENABLED","ROLE_CHANGED_INFORM","PLAYER_ENTERING_WORLD","GROUP_ROSTER_UPDATE"}) do
+    for _,event in ipairs({"ADDON_LOADED","PLAYER_REGEN_ENABLED","ROLE_CHANGED_INFORM","PLAYER_ENTERING_WORLD","GROUP_ROSTER_UPDATE","PLAYER_ROLES_ASSIGNED","LFG_LIST_ROLE_UPDATE","PLAYER_REGEN_DISABLED"}) do
         pcall(card.RegisterEvent,card,event)
     end
     connect()
+    syncFinderChoice(AT.char,AT.GetPreferredRole(),true)
     draw()
 end
 

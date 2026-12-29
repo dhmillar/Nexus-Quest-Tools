@@ -2710,14 +2710,15 @@ end
 -- signed layered chain is still positively owned and situated. This
 -- receipt cannot authorize a new solve or any other floor/destination.
 markerGap.ownerIdentityFields={"objectiveId","itemID","itemId","npcID","npcId","creatureID","creatureId","monsterID","objectID","objectId","gameObjectID","gameObjectId","id","ID"}
-function markerGap.rows(log,q,prior,multi)
+function markerGap.rows(log,q,prior,multi,sampled)
     if not (clean(log) and type(log)=="table") then return end
     local read,ready,complete=rawget(log,"GetQuestObjectives"),rawget(log,"ReadyForTurnIn"),rawget(log,"IsComplete")
     if not (clean(read) and type(read)=="function" and clean(ready) and type(ready)=="function"
         and clean(complete) and type(complete)=="function") then return end
     local r,c=call(ready,q),call(complete,q)
     if r~=false or c~=false then return end
-    local rows=call(read,q)
+    local rows=sampled
+    if rows==nil then rows=call(read,q) end
     if not (clean(rows) and type(rows)=="table" and #rows>=1 and #rows<=32)
         or prior and #prior~=#rows then return end
     local out=not prior and {} or nil
@@ -3973,11 +3974,32 @@ function AT.CaptureCommittedLayeredRouteInk(path,quest,source,goal,owner,ownerCu
     local prior={x=pose.x,y=pose.y,z=pose.z,index=pose.index,fraction=pose.fraction,at=call(GetTime)}
     local private={D=ctx.D,nodes=nodes,pathIndex=index,progress=prior}
     local cachedIndex=g.index
-    local function sameRows()
+    local titleReader=log.GetTitleForQuestID
+    local capturedTitle=not pin and call(titleReader,quest)
+    local function sameRows(pending)
+        if pending then
+            if pin or witnessed~="current" or recorded or not clean(capturedTitle)
+                or type(capturedTitle)~="string" or capturedTitle=="" or log.GetTitleForQuestID~=titleReader
+                or call(titleReader,quest)~=capturedTitle or log.GetQuestObjectives~=readRows
+                or log.ReadyForTurnIn~=ready or log.IsComplete~=complete then return false end
+            if pending=="chart" and (source~="nearby" or not markerGap.native(ctx)) then return false end
+            -- The same refresh may lack both the selected ID and the
+            -- objective list. The owner check still requires an active
+            -- tracked quest with this exact watched ID. Sample once here
+            -- so an opaque or failed read cannot become an empty result.
+            local ok,rows=pcall(readRows,quest)
+            if not ok or not clean(rows) then return false end
+            if rows==nil then
+                return (#rowsReceipt==1 and unfinished==1 or pending=="chart" and unfinished>0 and sourcesCurrent())
+                    and call(ready,quest)==false and call(complete,quest)==false
+            end
+            return (pending=="tracking" or pending=="chart") and type(rows)=="table"
+                and markerGap.rows(log,quest,rowsReceipt,true,rows)==rowsReceipt
+        end
         return pin or log.GetQuestObjectives==readRows and log.ReadyForTurnIn==ready and log.IsComplete==complete
             and markerGap.rows(log,quest,rowsReceipt,true)==rowsReceipt
     end
-    local function current()
+    local function current(pending)
         local V,B=call(GetBuildInfo)
         if not (V==version and B==build and ctx.D==terrain
             and ctx.nodes==nodes and ctx.pathIndex==index
@@ -3991,10 +4013,10 @@ function AT.CaptureCommittedLayeredRouteInk(path,quest,source,goal,owner,ownerCu
             and (pin or log.GetNextWaypoint==general and log.GetNextWaypointForMap==scoped and log.IsOnQuest==held
                 and call(held,quest)==true and call(AT.IsQuestTurnInNavigation,quest)==false
                 and call(AT.IsCompletedNativeQuestObjectivePoint,quest,map,u,v)==false)
-            and call(ownerCurrent)==true and sameRows()) then return false end
+            and call(ownerCurrent,pending)==true and sameRows(pending)) then return false end
         local m=marker()
         if recorded and (not associated or not sourcesCurrent()) then return false end
-        if m~="current" and not (m=="empty"
+        if m~="current" and not (not pending and m=="empty"
             and (recorded or unfinished==1 or associated and sourcesCurrent())) then return false end
         if ctx.transitReader then
             local ok,a,b=pcall(ctx.transitReader,quest,source)
@@ -4002,10 +4024,11 @@ function AT.CaptureCommittedLayeredRouteInk(path,quest,source,goal,owner,ownerCu
         end
         local q=node(ctx.D,last.i,last.j,last.layer)
         return q and q.id==last.id and q.x==last.x and q.y==last.y and q.z==last.z
-            and not q.r.blocked and terrainCurrent(ctx) and call(ownerCurrent)==true
+            and not q.r.blocked and terrainCurrent(ctx) and call(ownerCurrent,pending)==true
     end
-    return function(commit,expectedIndex,expectedFraction)
-        if not current() then return end
+    return function(commit,expectedIndex,expectedFraction,pending)
+        if pending and (commit or pending~="rows" and pending~="tracking" and pending~="chart") then return end
+        if not current(pending) then return end
         local D,x,y,z,w,side,raw,chart,origin,gap=sample()
         local chartMissing=false
         if not D and gap then
@@ -4066,7 +4089,7 @@ function AT.CaptureCommittedLayeredRouteInk(path,quest,source,goal,owner,ownerCu
         if not p or p.index<cachedIndex or p.index>=#nodes then return end
         local r=p.index-cachedIndex+1
         if r<1 or r>=#points or not finite(p.fraction) or p.fraction<0 or p.fraction>1 then return end
-        if not current() then return end
+        if not current(pending) then return end
         local X,Y,Z,W=call(ctx.bodyReader,"player")
         local chartOK,rawNow=pcall(ctx.chartReader,"player")
         if X~=x or Y~=y or Z~=z or W~=w or not chartOK or not clean(rawNow) or rawNow~=raw
@@ -4074,7 +4097,7 @@ function AT.CaptureCommittedLayeredRouteInk(path,quest,source,goal,owner,ownerCu
         if chartMissing then
             if not chartMatches(call(mapsInfo,map))
                 or not chartMatches(call(hit,parent,parentPoint.x,parentPoint.y))
-                or call(ownerCurrent)~=true then return end
+                or call(ownerCurrent,pending)~=true then return end
             -- Native parent hit and owner callbacks can re-enter client
             -- state. Do not stage any ink from a pose that was current
             -- only before those final positive chart reads.

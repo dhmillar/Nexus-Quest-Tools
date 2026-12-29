@@ -4256,7 +4256,7 @@ function AT.CapturePersistentDryDisplayInk(path,quest,from,goal)
     local zoneInk=AT.CheckCommittedZoneInk
     local provider,chartProvider,xyProvider=AT.GetBundledWalkingAPI,AT.GetRetainedDryChartInkAPI,AT.GetRetainedDryWalkAPI
     local maps,atlas=C_Map,AT.NQTDB
-    return function(candidate,id,pose,target)
+    return function(candidate,id,pose,target,holdPlacement)
         if not (candidate==path and id==quest and goodPlace(pose) and pose.map==saved.map
             and goodPlace(target) and exactDryRetryGoal(target,goal)
             and rawequal(points,path.waypoints) and rawequal(costs,path.cumulativeYards) and yards==path.yards
@@ -4266,8 +4266,18 @@ function AT.CapturePersistentDryDisplayInk(path,quest,from,goal)
             and rawequal(AT.GetBundledWalkingAPI,provider) and rawequal(AT.GetRetainedDryChartInkAPI,chartProvider)
             and rawequal(AT.CheckCommittedZoneInk,zoneInk)
             and rawequal(AT.GetRetainedDryWalkAPI,xyProvider) and walkingFaction(saved.api)==saved.faction) then return end
-        if waypoint and (not rawequal(saved.nativeOwner,nativeRoutingOwner)
-            or safe(maps.HasUserWaypoint)~=true or not exactDryRetryGoal(rawNativeWaypoint(),goal)) then return end
+        if waypoint then
+            if not rawequal(saved.nativeOwner,nativeRoutingOwner) or safe(maps.HasUserWaypoint)~=true then return end
+            if holdPlacement then
+                -- Read-only existing paint. This placement must have been
+                -- witnessed on its synchronous USER_WAYPOINT_UPDATED.
+                local pin,chart,fault,absent=rawNativeWaypoint()
+                if pin or chart or fault or not absent or nativeEventGuard or nativePendingOwner
+                    or not nativeRoutingOwner or not rawequal(nativeRoutingOwner.placement,holdPlacement)
+                    or nativeRoutingOwner.epoch~=epoch or nativePinPlacementRevision~=epoch
+                    or not exactDryRetryGoal(holdPlacement,goal) then return end
+            elseif not exactDryRetryGoal(rawNativeWaypoint(),goal) then return end
+        end
         return saved
     end
 end

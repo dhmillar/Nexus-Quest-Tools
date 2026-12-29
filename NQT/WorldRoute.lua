@@ -1448,7 +1448,7 @@ function stockChartInk.stagePair(t,path)
 end
 
 function AT.HideWorldQuestRoute(reason)
-    if lines then lines.parked,lines.walkQuest=nil,nil end
+    if lines then lines.parked,lines.walkQuest,lines.pendingSuffix=nil,nil,nil end
     if AT.routeInkPair then AT.routeInkPair.revoked=true end
     if lines then
         if lines.walkPath then
@@ -4750,7 +4750,10 @@ function stockChartInk.viewportPair(map,id,port,host,w,h,path,previous)
     if pm or cm then
         -- Only an existing compatible walking bank can request this second
         -- sample. Never mix old scroll bounds with a new canvas or vice versa.
-        if not ((path==lines.walkPath or previous==lines.walkPath) and not lines.revoked
+        local pair=AT.routeInkPair
+        local suffix=pair and path and pair.path==path and not pair.revoked and not pair.published
+            and (path==lines.pendingSuffix or previous==lines.walkPath or previous and previous==lines.pendingSuffix)
+        if not ((path==lines.walkPath or previous==lines.walkPath or suffix) and not lines.revoked
             and map==lines.mapHost and id==lines.chart and host==lines.canvasHost
             and measurable(map) and measurable(port) and measurable(host)
             and permitsMeasurement(port,"IsAnchoringSecret",false)
@@ -4765,13 +4768,14 @@ function stockChartInk.viewportPair(map,id,port,host,w,h,path,previous)
         cl,cb,cw,ch,cm=stockChartInk.rectResult(pcall(cr,host))
         if cm==nil then return end
         if pm or cm then
-            if stitch or mapWise or controller or not rawequal(map,WorldMapFrame)
+            if mapWise or controller or not rawequal(map,WorldMapFrame)
                 or not rawequal(port.Child,host) or call(host.GetParent,host)~=port
                 or call(port.GetParent,port)~=map then return end
-            if pm and cm and path==lines.walkPath and AT.routeInkPair
+            if pm and cm and (path==lines.walkPath or suffix) and pair
                 and stockChartInk.emptyLayout(port) and stockChartInk.emptyLayout(host) then
                 return nil,nil,nil,nil,nil,nil,nil,true
             end
+            if stitch then return end
             local x,y,a,c,s=stockChartInk.edgeRect(port)
             local u,v,d,e,z=stockChartInk.edgeRect(host)
             if not x or not u or d~=w or e~=h
@@ -4830,12 +4834,21 @@ end
 
 -- A failed dispatch cannot revoke a still-current, untouched world bank.
 -- An interrupted bank edit, changed view, or lost authority cannot use it.
-function AT.HasCommittedWorldPaint(snapshot,quest)
+function AT.HasCommittedWorldPaint(snapshot,quest,layoutPair,holdOnly)
     local bank,map,host,layer=lines,WorldMapFrame,canvas,overlay
     local path=snapshot and snapshot.path
-    if not (path and path.current71542Graph and not path.caveLayered and snapshot.quest==quest
+    local prior=bank and bank.walkPath
+    -- The solver may already own the exact remaining suffix while both
+    -- physical banks still show the predecessor. Never authorize a new
+    -- projection from the predecessor or reuse this for error recovery.
+    local joining=layoutPair and path and layoutPair==AT.routeInkPair and prior and prior~=path
+        and not layoutPair.revoked and layoutPair.path==path and layoutPair.quest==quest
+        and bank.walkQuest==quest and (snapshot.previousInkPath==prior or bank.pendingSuffix==path
+            or bank.pendingSuffix and snapshot.previousInkPath==bank.pendingSuffix)
+    if not (path and (path.current71542Graph and not path.caveLayered
+            or holdOnly and path.caveLayered and bank and bank.walkQuest==quest) and snapshot.quest==quest
         and bank and not bank.revoked and not bank.sliding and not bank.sizing and not bank.combatCanvas
-        and bank.walkPath==path and bank.mapHost==map and bank.canvasHost==host
+        and (prior==path or joining) and bank.mapHost==map and bank.canvasHost==host
         and measurable(map) and measurable(host) and call(map.IsVisible,map)==true
         and call(map.GetCanvas,map)==host and call(map.GetMapID,map)==bank.chart
         and call(host.GetWidth,host)==bank.chartW and call(host.GetHeight,host)==bank.chartH
@@ -4848,6 +4861,8 @@ function AT.HasCommittedWorldPaint(snapshot,quest)
             or call(api.Showing)~="stitched" or call(api.IsStitched)~=true then return false end
         local u,v,z=call(api.GetView)
         if not (finite(u) and finite(v) and finite(z) and u==basis.u and v==basis.v and z==basis.zoom) then return false end
+    elseif holdOnly and path.caveLayered then
+        if bank.layerArt==nil or displayedArt(map)~=bank.layerArt or not stockChartInk.stockReopen() then return false end
     elseif bank.artID==nil or displayedArt(map)~=bank.artID or not stockChartInk.stockReopen() then return false end
     local visible=false
     for _,r in ipairs(bank) do
@@ -4859,8 +4874,11 @@ function AT.HasCommittedWorldPaint(snapshot,quest)
             visible=true
         end
     end
-    return visible and call(AT.ReadCommittedPaintOwner,path,quest,snapshot.selected)==quest
-        and lines==bank and not bank.revoked and bank.walkPath==path and overlay==layer and canvas==host
+    -- A hold-only caller checks its own signed player and target receipt.
+    -- This returns surface identity only. It never stages or shows art.
+    return visible and (holdOnly and bank.walkQuest==quest or call(AT.ReadCommittedPaintOwner,path,quest,snapshot.selected)==quest)
+        and lines==bank and not bank.revoked and bank.walkPath==prior and overlay==layer and canvas==host
+        and (not joining or layoutPair==AT.routeInkPair and not layoutPair.revoked and not layoutPair.published)
 end
 
 function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
@@ -5293,9 +5311,12 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                 -- Atlas geometry may have rebuilt without a new canvas or map ID.
                 -- Keep the solved route; reproject it when the viewport is ready.
                 if emptyLayout and finite(ps) and ps>0 and finite(cs) and cs>0
-                    and call(AT.HasCommittedWorldPaint,snapshot,quest)==true
                     and rawequal(port.Child,canvas) and call(canvas.GetParent,canvas)==port
-                    and call(port.GetParent,port)==map then return end
+                    and call(port.GetParent,port)==map
+                    and call(AT.HasCommittedWorldPaint,snapshot,quest,AT.routeInkPair)==true then
+                    lines.pendingSuffix=snapshot.path~=lines.walkPath and snapshot.path or nil
+                    return
+                end
                 suspendWorldProjection("world-map viewport geometry unavailable")
                 return
             end
@@ -6271,6 +6292,9 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     lines.parked=nil
     lines.combatCanvas=ownCanvas~=nil
     lines.walkQuest=walk and quest or nil
+    lines.layerArt=nil
+    if walk and layered and not (pad or m or stitch or ownCanvas) then lines.layerArt=displayedArt(map) end
+    lines.pendingSuffix=nil
     lines.walkPath=walk and snapshot.path or nil
     lines.stitchedView=walk and stitch and points and points.stitchedBasis or nil
     lines.chart,lines.mapHost,lines.canvasHost,lines.artID,lines.chartW,lines.chartH=id,map,canvas,stockArt,w,h

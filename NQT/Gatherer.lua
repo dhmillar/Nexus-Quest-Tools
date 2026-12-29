@@ -1881,20 +1881,48 @@ function world.focus()
     end
     local g,valid=(cold and coldAliasFingerprint or fingerprint)(alias)
     if not valid or not g or world.await and world.await~=g then return end
-    if read(UnitIsInInteractRange,alias)~=true then return end
+    -- Distance governs interaction, not whether a directly exposed
+    -- gathering node can be marked. No proxy or cold alias gains range.
+    local near=read(UnitIsInInteractRange,alias)
+    if near~=true and (near~=false or alias~=SOFT or cold or world.block) then return end
     local api=C_NamePlate
     local get=skillField(api,"GetNamePlateForUnit")
     if type(get)~="function" then return end
     local p,mapped=inquiry(api,get,alias)
     local combat=read(InCombatLockdown)
     if not mapped or type(combat)~="boolean" then return end
-    return {alias=alias,guid=g,cold=cold,api=api,get=get,direct=p,epoch=world.epoch,combat=combat}
+    return {near=near,alias=alias,guid=g,cold=cold,api=api,get=get,direct=p,epoch=world.epoch,combat=combat}
 end
 function world.join(r,u,plate)
     return not world.block and pendingReadable(u) and read(UnitIsGameObject,u)==true
         and pendingObject(u)==r.guid and pendingObject(r.alias)==r.guid
-        and read(UnitIsUnit,r.alias,u)==true and read(UnitIsInInteractRange,u)==true
+        and read(UnitIsUnit,r.alias,u)==true and read(UnitIsInInteractRange,u)==r.near
         and inquiry(r.api,r.get,u)==plate
+end
+-- A nil soft plate is never identity evidence. Bind only the visible native
+-- base of a fresh ADD while its public token and current soft object agree.
+function world.bindFar(u,e)
+    if world.busy or world.block or world.removed or not inWorld or not enabled() or not e.cursor or not e.guid or not e.positive
+        or pendingObject(SOFT)~=e.guid or read(UnitIsInInteractRange,SOFT)~=false then return end
+    local r=world.focus()
+    if not r or r.direct or r.near or r.guid~=e.guid or read(canaccessvalue,u)~=true then return end
+    local p=inquiry(r.api,r.get,u)
+    if not p then return end
+    local good,alpha,detached=host(p)
+    if good and alpha>0 and not detached and nativeTokenOf(p)==u and nativeCenter(p,true)
+        and world.join(r,u,p) and r.epoch==world.epoch and world.units[u]==e then
+        local kind,_,cursor=classify(SOFT)
+        if cursor and (kind=="herb" or kind=="ore") and r.epoch==world.epoch then
+            e.farPlate,e.farAPI,e.farReader,e.farKind=p,r.api,r.get,kind
+        end
+    end
+end
+function world.farBinding(r,u,e,p)
+    local bucket=world.lookup[r.guid]
+    return bucket and next(bucket)==u and bucket[u]==e and not next(bucket,u)
+        and e and e.farPlate==p and rawequal(e.farAPI,r.api) and rawequal(e.farReader,r.get)
+        and ordinary(SetUnitCursorTexture) and rawequal(e.cursor,SetUnitCursorTexture)
+        and read(canaccessvalue,u)==true and nativeCenter(p,true)
 end
 function world.lookupHost(r)
     local p=r.direct
@@ -1909,6 +1937,20 @@ function world.lookupHost(r)
     local same=removed and removed.guid==r.guid
     local requireJoin=not p or r.cold or same
     if r.alias~=SOFT and requireJoin then return end
+    if not r.near then
+        if r.cold or p and not token then return end
+        if not p then
+            if removed then return end
+            local bucket=world.lookup[r.guid]
+            if not bucket then return end
+            token=next(bucket)
+            if not token or not bucket[token].farPlate then return end
+        end
+        -- A returning far node must use the same direct soft host and
+        -- address. The join and fresh admitted ADD below still apply.
+        if same and (not removed.trusted or removed.alias~=SOFT or removed.direct~=p
+            or removed.plate~=p or removed.token~=token or removed.hadToken~=token) then return end
+    end
     if not p and not same then
         local before=last or removed
         if before and before.alias==SOFT and (before.direct and before.guid==r.guid
@@ -1923,6 +1965,7 @@ function world.lookupHost(r)
             if not q or r.direct and q~=r.direct or not host(q) then return end
             local native,known=nativeTokenOf(q)
             if not known or native and native~=u or not world.join(r,u,q) then return end
+            if not r.near and not r.direct and (native~=u or not world.farBinding(r,u,e,q)) then return end
             if unit and unit~=u then r.ambiguous=true;return end
             p,unit,entry=q,u,e
         end
@@ -1936,11 +1979,13 @@ function world.lookupHost(r)
     if r.ambiguous or not p or requireJoin and not unit then return end
     local good,alpha,detached=host(p)
     if not good or (alpha==0 and (r.combat or r.alias~=SOFT)) then return end
+    if not r.near and (alpha==0 or detached or not unit or unit~=token or entry.guid~=r.guid) then return end
     token,ok=nativeTokenOf(p)
     if not ok or token and unit and token~=unit then return end
     if same then
         if not entry or entry.epoch<=removed.epoch or not rawequal(removed.api,r.api)
             or not rawequal(removed.get,r.get) then return end
+        if not r.near and (entry.positive~=true or not entry.admitted or world.units[unit]~=entry) then return end
         if p~=removed.plate then
             -- A new plate must still own the fresh ADD address. The join
             -- above rechecks the current object, both GUIDs and both ranges.
@@ -1963,7 +2008,7 @@ end
 function world.valid(r)
     if not r or r.epoch~=world.epoch or not enabled() or not inWorld or read(InCombatLockdown)~=r.combat then return false end
     local g,ok=(r.cold and coldAliasFingerprint or fingerprint)(r.alias)
-    if not ok or g~=r.guid or read(UnitIsInInteractRange,r.alias)~=true then return false end
+    if not ok or g~=r.guid or read(UnitIsInInteractRange,r.alias)~=r.near then return false end
     if r.alias=="mouseover" and (read(UnitExists,SOFT)~=false or read(UnitIsGameObject,SOFT)~=false) then return false end
     local p,known=inquiry(r.api,r.get,r.alias)
     if not known or p~=r.direct then return false end
@@ -1971,6 +2016,8 @@ function world.valid(r)
     if not good or detached~=r.detached or alpha==0 and (r.screen or r.alias~=SOFT) then return false end
     local token,tokenOK=nativeTokenOf(r.plate)
     if not tokenOK or token~=r.token or not exactToken(r.api,r.get,r.plate,r.alias,g,token) then return false end
+    if not r.near and (alpha==0 or not token or token~=r.unit or r.entry.guid~=g) then return false end
+    if not r.near and not r.direct and not world.farBinding(r,r.unit,r.entry,r.plate) then return false end
     if r.unit and (world.units[r.unit]~=r.entry or not world.join(r,r.unit,r.plate)) then return false end
     if r.aliasCursor and (not ordinary(SetUnitCursorTexture) or not rawequal(r.aliasCursor,SetUnitCursorTexture)
         or read(canaccessvalue,token)~=true) then return false end
@@ -1981,6 +2028,14 @@ function world.valid(r)
     return nativeCenter(r.plate,r.screen or alpha==0) and r.epoch==world.epoch
 end
 function world.category(r)
+    if not r.near then
+        -- Require current native gathering art on the direct alias itself.
+        -- No fallback to names, ADD-only art, loot or quest indicators.
+        local kind,_,cursor=classify(SOFT)
+        if cursor and (kind=="herb" or kind=="ore") and (r.direct or r.entry.farKind==kind)
+            and eligibleKind(kind) and world.valid(r) then return kind end
+        return
+    end
     local prior=world.last
     local transfer=prior and prior.proxy and not r.proxy and r.unit and prior.unit==r.unit
         and prior.plate==r.plate and prior.guid==r.guid and r.entry==prior.entry
@@ -2180,6 +2235,7 @@ function world.change(u,add)
     local awaitingGUID
     if add then
         awaitingGUID=world.add(u)
+        if world.units[u] and not awaitingGUID and not active then pcall(world.bindFar,u,world.units[u]) end
         if not world.units[u] and not active then return false end
     else world.forget(u) end
     world.epoch=world.epoch+1

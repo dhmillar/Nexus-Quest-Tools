@@ -2503,6 +2503,23 @@ function watchedSwitch.ink.pairVisible(r)
     return true
 end
 
+function watchedSwitch.ink.visibleBodies(pool,count,visible)
+    local ink=watchedSwitch.ink
+    for i=1,count do
+        local r=pool[i]
+        if not (r and r.nqtShown and ink.movable(r,frame) and visible(r)
+            and finite(r.nqtX) and finite(r.nqtY) and finite(r.nqtEndX) and finite(r.nqtEndY)
+            and (r.nqtX~=r.nqtEndX or r.nqtY~=r.nqtEndY)) then return false end
+        if r.GetThickness then
+            local width=call(r.GetThickness,r)
+            if not finite(width) or math.abs(width-1.65)>.0001 then return false end
+        end
+        ink.endpoint(r,r.GetStartPoint,"CENTER",frame,r.nqtX,r.nqtY)
+        ink.endpoint(r,r.GetEndPoint,"CENTER",frame,r.nqtEndX,r.nqtEndY)
+    end
+    return true
+end
+
 function watchedSwitch.ink.preparePair(path,pool,count)
     local ink=watchedSwitch.ink
     local ticket={path=path,host=frame,prior=lines,free=ink.spare,quest=scopeQuest}
@@ -2517,18 +2534,7 @@ function watchedSwitch.ink.preparePair(path,pool,count)
     function ticket.ready()
         if not ticket.visible(frame) then return false end
         if not current() or not ink.receipt(frame.GetParent,frame,Minimap) or not ink.receipt(frame.IsVisible,frame,true) then return false end
-        for i=1,count do
-            local r=pool[i]
-            if not (r and r.nqtShown and ink.movable(r,frame) and ticket.visible(r)
-                and finite(r.nqtX) and finite(r.nqtY) and finite(r.nqtEndX) and finite(r.nqtEndY)
-                and (r.nqtX~=r.nqtEndX or r.nqtY~=r.nqtEndY)) then return false end
-            if r.GetThickness then
-                local width=call(r.GetThickness,r)
-                if not finite(width) or math.abs(width-1.65)>.0001 then return false end
-            end
-            ink.endpoint(r,r.GetStartPoint,"CENTER",frame,r.nqtX,r.nqtY)
-            ink.endpoint(r,r.GetEndPoint,"CENTER",frame,r.nqtEndX,r.nqtEndY)
-        end
+        if not ink.visibleBodies(pool,count,ticket.visible) then return false end
         return current()
     end
     AT.routeInkPair=ticket
@@ -4992,7 +4998,9 @@ function watchedSwitch.ink.capture(p,d)
         t.caveDisplayLease,t.fixedLiftPin,t.fixedLiftMute=call(AT.CapturePersistentCaveDisplayInk,d.path,d.quest,selectionSource,d.selected)
         if (t.source=="waypoint" or t.source=="nearby" or t.source=="selected" or t.source=="hud" or t.source=="order" or t.source=="watched") and ordinary(t.headingShape) then
             local pin=scopeWaypoint and t.source=="waypoint" and t.quest==-1
-            local function owner()
+            local super=t.stock and t.stock.GetSuperTrackedQuestID
+            local tracking=t.stock and t.stock.IsSuperTrackingQuest
+            local function owner(pending)
                 if not (AT.char==t.character and AT.db==t.settings and AT.GetWalkingNavigationID==t.nav
                     and scopeQuest==t.quest and selectionSource==t.source and not (scopeGuide or scopeTurnIn)
                     and C_Map==t.maps and C_QuestLog==t.log and C_SuperTrack==t.stock
@@ -5001,6 +5009,13 @@ function watchedSwitch.ink.capture(p,d)
                         and call(t.held,t.quest)==true and call(AT.IsQuestTurnInNavigation,t.quest)==false)) then return false end
                 local ok,q,kind=pcall(t.nav)
                 if not ok or not ordinary(q) or not ordinary(kind) then return false end
+                if pending=="tracking" then
+                    if t.source~="selected" or q~=t.quest or kind~="watched" or not t.stock
+                        or t.stock.GetSuperTrackedQuestID~=super or t.stock.IsSuperTrackingQuest~=tracking
+                        or call(tracking)~=true then return false end
+                    local read,id=pcall(super)
+                    return read and ordinary(id) and id==nil and call(tracking)==true
+                end
                 if q==t.quest and kind==t.source then
                     -- A normal measured census may replace its rank object
                     -- without replacing the actual same quest. Bind the
@@ -5291,7 +5306,11 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap)
         or call(IsInInstance)~=false or call(IsSwimming)~=false or call(IsFlying)~=false
         or call(IsFalling)~=false or call(UnitOnTaxi,"player")~=false
         or call(UnitInVehicle,"player")~=false or call(UnitIsDeadOrGhost,"player")~=false then return watchedSwitch.diag.reject("atomic-owner-travel") end
-    if scopeWaypoint then
+    if scopeWaypoint and d.holdPlacement then
+        if not (d.committedDry and t.source=="waypoint" and not d.blankXY and not chartGap
+            and type(t.displayLease)=="function" and call(t.displayLease,path,t.quest,d.origin,goal,d.holdPlacement)
+            and call(AT.IsPublishedWaypointFloorCurrent,path,p.map)~=false) then return false end
+    elseif scopeWaypoint then
         local pin,owner,chart=call(t.rawPin)
         local _,epoch=call(AT.GetSignedOverviewPinEpoch)
         watchedSwitch.diag.targetNative("pin-unproved",pin,epoch,t.epoch)
@@ -5396,7 +5415,7 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap)
             and call(AT.IsCavePathCurrent,nextPath)==true or false
     end
     if call(IsIndoors)~=false or path.current71542Graph~=true then return watchedSwitch.diag.reject("atomic-dry-mode") end
-    local published=not forwardGap and not d.dualGap and not chartGap and call(AT.CheckPublishedDryWalk,path,t.quest,d.origin)==true
+    local published=not d.holdPlacement and not forwardGap and not d.dualGap and not chartGap and call(AT.CheckPublishedDryWalk,path,t.quest,d.origin)==true
     local replacement=not forwardGap and not published and not chartGap and not scopeWaypoint and not d.blankXY and not d.markerGap
         and (d.atomicPending or d.path and d.path~=path)
         and type(t.replacementInk)=="function" and call(t.replacementInk,d.origin,goal)==true
@@ -5447,6 +5466,13 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap)
     local pinUV=scopeWaypoint and not published and not chartGap and retainedXY and cleanBlank
         and watchedSwitch.ink.pinUV(t,path,d,goal)
     local function displayValid()
+        if d.holdPlacement then
+            if inverseGap or forwardGap then return false end
+            local function prior(candidate,id,pose,target)
+                return t.displayLease(candidate,id,pose,target,d.holdPlacement)
+            end
+            return call(AT.CheckPersistentDryDisplayInk,path,t.quest,d.origin,goal,prior)==true
+        end
         if inverseGap and forwardGap then
             if type(x)~="number" then return false end
             return watchedSwitch.ink.pairedBody(p,t,d,path,goal,x,y,z,w)
@@ -5881,7 +5907,7 @@ function watchedSwitch.ink.readCommittedCamera(t)
         return w,h,yards,shape,rotating,facing,scale,xlim,ylim,mask
     end
 
-function watchedSwitch.ink.layeredOwnerGap(p,quest,checkOnly)
+function watchedSwitch.ink.layeredOwnerGap(p,quest,checkOnly,pending)
     local t=p and p.atomicInk
     local snap=p and p.snapshot
     local path=snap and snap.path
@@ -5893,7 +5919,7 @@ function watchedSwitch.ink.layeredOwnerGap(p,quest,checkOnly)
             and AT.char==t.character and AT.db==t.settings and AT.db.enabled~=false and AT.db.showQuestRoute~=false
             and frame==t.frame and Minimap==t.host and C_Map==t.maps and C_QuestLog==t.log and C_SuperTrack==t.stock
             and AT.GetWalkingNavigationID==t.nav and AT.GetCaveWorldReaders==t.reader and AT.NQTDB==t.atlas
-            and routeFaction()==t.side and call(t.layeredOwnerCurrent)==true
+            and routeFaction()==t.side and call(t.layeredOwnerCurrent,pending)==true
             and ordinary(GetMinimapShape) and rawequal(GetMinimapShape,t.headingShape)
             and rawequal(GetPlayerFacing,t.facing) and rawequal(Minimap.GetWidth,t.headingWidth)
             and rawequal(Minimap.GetHeight,t.headingHeight) and rawequal(C_Minimap and C_Minimap.GetViewRadius,t.headingRadius)
@@ -5916,7 +5942,7 @@ function watchedSwitch.ink.layeredOwnerGap(p,quest,checkOnly)
         local a,b,c,d,e,f=camera()
         return a==W and b==H and c==R and d==shape and e==rotating and f==facing
     end
-    local origin,seg,fraction=call(t.layeredNearbyGap,false)
+    local origin,seg,fraction=call(t.layeredNearbyGap,false,nil,nil,pending)
     if not (finite(W) and origin and origin.map==p.map and frac(origin.x,origin.y) and finite(seg) and finite(fraction)
         and scope() and cameraCurrent()) then return false end
     if checkOnly then return true end
@@ -7376,6 +7402,36 @@ end
 watchedSwitch.handleAutoChartHold=padOpenWake.handleAutoChartHold
 function watchedSwitch.clearAutoChartHold() padOpenWake.autoChartHold=nil end
 
+-- A hold preserves only previously painted regions. It cannot issue
+-- coordinates, distance, arrival, solver ownership or an action.
+function watchedSwitch.ink.pendingPaint(p,quest,pending)
+    local ink=watchedSwitch.ink
+    if not (p and p==painted and p==ink.committed and p.snapshot and p.snapshot.path==ink.livePath
+        and p.snapshot.quest==quest and scopeQuest==quest and p.atomicInk and not ink.retiring
+        and not ink.plan and not AT.routeInkPair and AT.HasMinimapRouteBank()
+        and ink.pairVisible(frame) and call(frame.IsVisible,frame)==true) then return false end
+    local map=WorldMapFrame
+    if not ordinary(map) or not map or not ink.receipt(frame.GetParent,frame,Minimap)
+        or call(ink.visibleBodies,lines,lines.used,ink.pairVisible)~=true then return false end
+    if call(map.IsShown,map)~=false and call(AT.HasCommittedWorldPaint,p.snapshot,quest,nil,true)~=true then return false end
+    if pending=="pin" then
+        local owner,epoch=call(AT.GetSignedOverviewPinEpoch)
+        local t=p.atomicInk
+        if not (scopeWaypoint and quest==-1 and finite(epoch) and epoch==t.epoch and ordinary(owner)
+            and type(owner)=="table" and owner.epoch==epoch and worldRetreadPoint(owner.placement)
+            and rawequal(owner.owner,AT.char) and rawequal(owner.maps,C_Map)
+            and rawequal(owner.get,t.get) and rawequal(owner.has,t.has) and call(t.has)==true) then return false end
+        local d=ink.blankChartData(p,quest,false,true)
+        if not d then return false end
+        d.holdPlacement=owner.placement
+        if not ink.current(p,d,false) then return false end
+    elseif not ink.layeredOwnerGap(p,quest,true,pending) then return false end
+    if p~=painted or p~=ink.committed or map~=WorldMapFrame or scopeQuest~=quest then return false end
+    watchedSwitch.frozenInk=true
+    mapRoute,travelDetail,routeStatus=nil,nil,"loading"
+    return true
+end
+
 local function draw(diagnostic)
     watchedSwitch.emptyCredit=nil
     if watchedSwitch.pending and not watchedSwitch.fresh(watchedSwitch.pending) then watchedSwitch.pending=nil end
@@ -7430,6 +7486,9 @@ local function draw(diagnostic)
     if not navOK then quest,origin=nil,nil end
     local old,oldSource,oldPaint,oldPose=scopeQuest,selectionSource,painted,newFocusPose
     local retainedData
+    if navOK and oldPaint and oldPaint.atomicInk and oldPaint.atomicInk.layeredNearbyGap
+        and old==quest and oldSource=="selected" and origin=="watched"
+        and watchedSwitch.ink.pendingPaint(oldPaint,quest,"tracking") then return nil,nil,nil,nil,nil,true end
     if uncertain and old and watchedSwitch.ink.committed then
         local bank=watchedSwitch.ink
         local p=bank.committed
@@ -7444,7 +7503,15 @@ local function draw(diagnostic)
         local t=p.atomicInk
         if t and t.quest==old and t.source==oldSource and C_Map==t.maps and t.best==t.maps.GetBestMapForUnit then
             local ok,raw=pcall(t.best,"player")
-            if ok and ordinary(raw) and raw==nil then call(AT.GetAutomaticChartGapRouteOwner) end
+            if ok and ordinary(raw) and raw==nil then
+                call(AT.GetAutomaticChartGapRouteOwner)
+                -- A layered mini-only redraw cannot publish an ordinary
+                -- world route while the nearby owner has no chart.
+                -- Keep the committed pair until both can advance.
+                if t.layeredNearbyGap and watchedSwitch.ink.pendingPaint(p,old,"chart") then
+                    return nil,nil,nil,nil,nil,true
+                end
+            end
         end
         if watchedSwitch.ink.layeredOwnerGap(p,old) then return end
         local held,visual=watchedSwitch.ink.dryCommittedPaint(p,old,false,true)
@@ -7540,6 +7607,12 @@ local function draw(diagnostic)
     local ok,d,reason,gapMap,pausedChart,observedTaxi,observedSeat
     if retainedData then ok,d=true,retainedData
     else ok,d,reason,gapMap,pausedChart,observedTaxi,observedSeat=pcall(data,quest,diagnostic) end
+    if ok and (not d or not d.path) and waypoint and old==quest and oldSource==origin
+        and (reason=="loading" or reason=="objective_missing" or d and (d.reason=="loading" or d.reason=="objective_missing"))
+        and watchedSwitch.ink.pendingPaint(oldPaint,quest,"pin") then return nil,nil,nil,nil,nil,true end
+    if ok and (not d or not d.path) and oldPaint and oldPaint.atomicInk and oldPaint.atomicInk.layeredNearbyGap
+        and old==quest and oldSource==origin and not waypoint
+        and watchedSwitch.ink.pendingPaint(oldPaint,quest,"rows") then return nil,nil,nil,nil,nil,true end
     if not ok and ordinary(d) and old==quest and oldSource==origin
         and watchedSwitch.ink.tryCommitted(quest) then return end
     if ok and d and replacementMap and d.path and (not d.selected or d.selected.map~=replacementMap
@@ -8250,7 +8323,7 @@ function padOpenWake.refreshBody(periodic,diagnostic)
     local perf=call(AT.PerfBegin)
     distanceSource,drawFailure,watchedSwitch.travelCardDraw,watchedSwitch.frozenInk=nil,nil,nil,nil
     watchedSwitch.displayGap=nil
-    local ok,err,blockedOwner,blockedEpoch,blockedPin,gapVisual = pcall(draw,diagnostic)
+    local ok,err,blockedOwner,blockedEpoch,blockedPin,gapVisual,holdPair = pcall(draw,diagnostic)
     gapVisual=gapVisual or watchedSwitch.displayGap
     watchedSwitch.displayGap=nil
     if watchedSwitch.ink.plan then watchedSwitch.ink.abort() end
@@ -8311,7 +8384,7 @@ function padOpenWake.refreshBody(periodic,diagnostic)
         if idle then pcall(AT.UpdatePinnedFerryCard,routeStatus,statusQuest,idle)
         else pcall(AT.UpdatePinnedFerryCard,routeStatus,statusQuest,nil,cardDraw) end
     end
-    if AT.RenderWorldQuestRoute then
+    if AT.RenderWorldQuestRoute and not (ok and holdPair) then
         local visual=mapRoute
         if not visual and ok and not headingBlocked and watchedSwitch.frozenInk and gapVisual
             and routeStatus=="routed" and gapVisual.quest==statusQuest then visual=gapVisual end
