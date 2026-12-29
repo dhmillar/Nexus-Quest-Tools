@@ -5,288 +5,732 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2497
-+## Version: 1.5.2498
+-## Version: 1.5.2498
++## Version: 1.5.2499
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Options.lua b/NQT/Options.lua
---- a/NQT/Options.lua
-+++ b/NQT/Options.lua
-@@ -551,7 +551,7 @@
-         "Quest tracking, drops, and party progress.","Instance maps, the live minimap, and boss markers.",
-         "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor and friendly player nameplates.","Item locks and gear item levels.","Find solo players in WoW Forever\'s Group Finder.","Choose nearby gathering-object markers."}
-     local pages,tabs,containers,pageLayouts,pageHeights={},{},{},{},{}
--    local contentHeights={520,623,390,405,340,515,545,220,235,720}
-+    local contentHeights={615,623,390,405,340,515,545,220,235,720}
-     local function showPage(which)
-         for i,container in ipairs(containers) do
-             container:SetShown(i==which)
-@@ -625,11 +625,11 @@
-             local was=AT.db[key]
-             local checked=self:GetChecked() and true or false
-             if key=="enabled" then setGlobalEnabled(checked) else AT.db[key]=checked end
--            if key=="xpMeter" then
-+            if key=="xpMeter" or key=="xpMeterInvert" then
-                 if AT.RefreshPlayerXPBar then
-                     local shown,why=AT.RefreshPlayerXPBar()
--                    if checked and not shown and AT.Say then AT.Say(why or "Enable NQT to show the XP bar.") end
--                elseif checked and AT.Say then AT.Say("XP bar module unavailable.") end
-+                    if key=="xpMeter" and checked and not shown and AT.Say then AT.Say(why or "Enable NQT to show the XP bar.") end
-+                elseif key=="xpMeter" and checked and AT.Say then AT.Say("XP bar module unavailable.") end
-                 refreshPanel()
-                 return
-             end
-@@ -996,7 +996,7 @@
-         slider:SetScript("OnValueChanged",function(_,v)
-             v=normalize and normalize(v) or math.floor(v+.5)
-             formatValue(v)
--            if AT.db[key]==v then return end
-+            if (not issecretvalue or not issecretvalue(AT.db[key])) and AT.db[key]==v then return end
-             AT.db[key]=v
-             local apply=refresh or AT.RefreshFriendlyDisplay
-             if apply then apply() end
-@@ -1107,6 +1107,20 @@
+diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
+--- a/NQT/PartyProgress.lua
++++ b/NQT/PartyProgress.lua
+@@ -2218,7 +2218,7 @@
+     local function publishWatch(qid,state,guard)
+         if guard() and not prior[qid] and not departed[qid] and not accepting[qid] and eq(call(Q.IsOnQuest,qid),true) and guard() and not prior[qid] and not departed[qid] and not accepting[qid] then prior[qid]=state end
      end
-     option(general,"xpMeter","Replace XP Bar",-329,
-         "Show a double-size XP bar with ready quest XP, rested XP and session pace. Drag to move or right-click to lock. If Wowdee's XP bar is visible, turn it off first. Off by default.",310,220)
-+    option(general,"xpMeterInvert","Invert Text Position",-374,
-+        "Put level progress and XP pace directly below the bar so the fill can sit against the top edge.",310,240)
-+    local function xpSlider(key,title,y,x,lo,hi,default,suffix,help)
-+        local function normalize(v)
-+            if issecretvalue and issecretvalue(v) then return default end
-+            if type(v)~="number" or v~=v or v==math.huge or v==-math.huge then return default end
-+            return math.min(hi,math.max(lo,math.floor(v+.5)))
+-    local function observe(qid,allow,title,requireHeld,guard,scopeWake,resume,logProgress,baselineOnly)
++    local function observe(qid,allow,title,requireHeld,guard,scopeWake,resume,logProgress,baselineOnly,finalWake)
+         if not partyChat() then pause();return false end
+         if not id(qid) or departed[qid] or guard and (prior[qid] or accepting[qid]) then return end
+         local quiet=accepting[qid]
+@@ -2237,6 +2237,7 @@
+         local state=prior[qid]
+         -- An acceptance row cannot authorize later timer or full-log
+         -- credit through an unknown held result or a different reader.
++        if state and state.confirmingReady then return end
+         local accepted=state and state.acceptedReader
+         if accepted and (not eq(held,true) or not rawequal(accepted.log,C_QuestLog)
+             or not rawequal(accepted.heldRead,Q.IsOnQuest)
+@@ -2285,6 +2286,54 @@
+         if guard and state then return end -- a newer native event already owns this quest
+         if not state then state={rows={}};if not guard then prior[qid]=state end end
+         state.title=title or state.title
++        -- A quiet acceptance timer can see the last kill before the
++        -- native progress event. Do not consume an already proven held
++        -- incomplete baseline on that silent read. A paid turn-in still
++        -- follows the normal independent event path.
++        if newComplete and not allow and quiet and not quiet.progress and not quiet.quietOnly
++            and quiet.heldRows and eq(held,true) and type(rosterKey)=="string" and quiet.roster==rosterKey
++            and quiet.rowProof==sessionProof and sameProof(sessionProof) and acceptedCurrent(quiet) then
++            for i,old in pairs(quiet.heldRows) do
++                if old==state.rows[i] and old.heldSample and old.completed==false and old.label
++                    and number(old.observedCount) and old.observedCount<old.total then
++                    local now=call(GetTime)
++                    if number(now) and prior[qid]==state and accepting[qid]==quiet and not departed[qid] then
++                        state.quietReady=now
++                        return
++                    end
++                end
++            end
 +        end
-+        local function apply() if AT.RefreshPlayerXPBar then AT.RefreshPlayerXPBar() end end
-+        sizeSlider(key,title,y,lo,hi,1,default,suffix,help,apply,x,220,general,nil,normalize)
-+    end
-+    xpSlider("xpMeterWidth","XP bar width",-374,19,320,1600,840," px","Set the fill width before scaling. The meter fits the screen.")
-+    xpSlider("xpMeterHeight","XP bar height",-418,19,12,64,28," px","Set the fill height independently of the text.")
-+    xpSlider("xpMeterScale","XP bar scale",-418,314,50,200,100,"%","Scale the entire meter, including both text lines.")
-     option(general,"groupEscortConfirm","Confirm group escort quests",-291,
-         "Ask Yes or No before starting escort or group-event quests from the normal quest Accept button. Uncataloged group offers are also confirmed. On by default.",310,250)
-     option(general,"dungeonFinderTools","Enable LFG Filters",-257,
++        local confirmed
++        if state.quietReady then
++            -- Only an actual scoped or player-log wake can confirm this
++            -- transition. Unrelated scans, timers and metadata cannot.
++            if not (scopeWake or logProgress or finalWake) then return end
++            local at=state.quietReady
++            if newComplete then
++                local now=call(GetTime)
++                if allow and not quiet and not state.inertProof and eq(held,true)
++                    and number(now) and now>=at and now-at<=2 and sameProof(sessionProof)
++                    and partyChat() and rosterIdentity()==rosterKey and partyChat() then
++                    state.confirmingReady=true
++                    local list=call(Q.GetQuestObjectives,qid)
++                    state.confirmingReady=nil
++                    if is(list,"table") then
++                        for i,old in pairs(state.rows) do
++                            if old.heldSample and number(old.observedCount) and old.observedCount<old.total
++                                and finalCredit(old,field(list,i)) then confirmed=list;break end
++                        end
++                    end
++                end
++                if not partyChat() then pause();return false end
++                if prior[qid]~=state or departed[qid] or accepting[qid] or state.completed then return end
++                allow=confirmed and eq(call(Q.IsOnQuest,qid),true) and sameProof(sessionProof)
++                    and rosterIdentity()==rosterKey and partyChat() and prior[qid]==state and not departed[qid]
++                    and not state.completed
++                if not allow and number(now) and now>=at and now-at<=2 then return end
++            elseif not incomplete then return end
++            state.quietReady=nil
++        end
+         if complete then state.completed,state.readyKnown=true,true
+         elseif incomplete then
+             state.readyKnown=false
+@@ -2308,7 +2357,7 @@
+                 quiet.baselineProof=proof
+             end
+         end
+-        if allow and newComplete then announceFinal(qid,state,held) end
++        if allow and newComplete then announceFinal(qid,state,held,confirmed) end
+         -- Quest-wide readiness and native objective credit are independent.
+         -- A first Ready cannot authorize a whole-quest notice, but the same
+         -- event can finish a previously witnessed held objective.
+@@ -2564,7 +2613,7 @@
+         if watchReading==ticket then watchReading=nil end
+         if complete and current() then watchDirty=nil end
+     end
+-    local function activeQuestScan(allow,logProgress)
++    local function activeQuestScan(allow,logProgress,finalWake)
+         if not Q then return end
+         if not partyChat() then pause();return end
+         local count=call(Q.GetNumQuestLogEntries)
+@@ -2575,7 +2624,7 @@
+             local qid=field(row,"questID")
+             if field(row,"isHeader")==false and id(qid) then
+                 seen[qid]=true
+-                if observe(qid,allow,cleanChatText(field(row,"title")),nil,nil,nil,nil,logProgress)==false then return end
++                if observe(qid,allow,cleanChatText(field(row,"title")),nil,nil,nil,nil,logProgress,nil,finalWake)==false then return end
+             end
+         end
+         discoverWatched(seen)
+@@ -2588,7 +2637,7 @@
+                 if not partyChat() then pause();return end
+                 local held=call(Q.IsOnQuest,qid)
+                 if eq(held,true) then
+-                    if observe(qid,allow,nil,nil,nil,nil,nil,logProgress)==false then return end
++                    if observe(qid,allow,nil,nil,nil,nil,nil,logProgress,nil,finalWake)==false then return end
+                 elseif not departed[qid] then
+                     -- A full log publication may precede QUEST_REMOVED.
+                     -- Withdraw this quest's pending rows only on an explicit
+@@ -3118,12 +3167,13 @@
+             return
+         elseif (event=="QUEST_WATCH_UPDATE" or event=="QUEST_AUTOCOMPLETE" or event=="QUEST_LOG_CRITERIA_UPDATE")
+             and id(a) and eq(call(Q.IsOnQuest,a),true) then
+-            observe(a,true,nil,true,nil,event~="QUEST_AUTOCOMPLETE")
++            observe(a,true,nil,true,nil,event~="QUEST_AUTOCOMPLETE",nil,nil,nil,true)
+             sendNext()
+         end
+         local logWake=event=="QUEST_LOG_UPDATE" or event=="UNIT_QUEST_LOG_CHANGED" or event=="BAG_UPDATE_DELAYED"
+         local playerLog=event=="QUEST_LOG_UPDATE" or event=="UNIT_QUEST_LOG_CHANGED"
+         if scanPending then
++            if event=="QUEST_COMPLETE" then scanPending.finalWake=true end
+             if playerLog then scanPending.playerLog=true end
+             if logWake then scanPending.logWake=true end
+             -- An exact criteria-only wake must not authorize unrelated
+@@ -3150,9 +3200,10 @@
+         local ticket=announcementTicket(.2)
+         ticket.logWake=logWake
+         ticket.playerLog=playerLog
++        ticket.finalWake=event=="QUEST_COMPLETE"
+         if event=="QUEST_LOG_CRITERIA_UPDATE" then ticket.criteria={[a]=true};ticket.criteriaCount=1 end
+         local function scan()
+-            if not ticket.criteria then activeQuestScan(true,ticket.logWake);return end
++            if not ticket.criteria then activeQuestScan(true,ticket.logWake,ticket.finalWake);return end
+             for qid in pairs(ticket.criteria) do
+                 if observe(qid,true,nil,true)==false then return end
+             end
 diff --git a/NQT/PlayerXPBar.lua b/NQT/PlayerXPBar.lua
 --- a/NQT/PlayerXPBar.lua
 +++ b/NQT/PlayerXPBar.lua
-@@ -419,6 +419,7 @@
-     for _,container in ipairs(ordinaryTable(manager.barContainers)) do
-         if accessible(container) then
-             after(container,"ApplyPendingBarToShow")
-+            after(container,"UpdateDividers")
-             local bar=ordinaryTable(container.bars)[idx]
-             if accessible(bar) then
-                 if writable(bar) then watchVisibility(bar) end
-@@ -428,13 +429,82 @@
-         end
-     end
- end
-+-- The Experience widget, container border and pooled divider frames are
-+-- siblings. Never dim the container itself (its fades and next bar are shared).
-+local function ownsXP(r)
-+    local c,b=r.container,r.bar
-+    return accessible(c) and accessible(b) and rawequal(ordinaryTable(c.bars)[r.index],b)
-+        and rawequal(read(c.GetShownBar,c),b) and rawequal(read(b.GetParent,b),c)
-+        and read(b.IsVisible,b)==true
-+end
-+local function restoreArt(r,keep)
-+    local complete=true
-+    for region,original in pairs(r.art) do
-+        if not (keep and keep[region]) then
-+            local a=accessible(region) and alpha(region)
-+            if a and (a~=0 or accessible(r.container) and rawequal(read(region.GetParent,region),r.container)
-+                and writeAlpha(region,original)) then
-+                r.art[region]=nil
-+            else
-+                complete=false
+@@ -601,8 +601,12 @@
+         self.age=0
+         local s=meter.session
+         if s and s.owner==AT.char then
+-            self.pace=pace(s.level,s.xp,s.cap)
+-            labels.rate:SetText(self.pace)
++            local current=pace(s.level,s.xp,s.cap)
++            if current~=self.pace then
++                self.pace=current
++                labels.rate:SetText(current)
++                if labels.reflow then labels.reflow() end
 +            end
-+        end
-+    end
-+    return complete
-+end
-+local function maskArt(r)
-+    local c=r.container
-+    local known,border=member(c,"BarFrameTexture")
-+    local available,pool=member(c,"HorizontalDividersPool")
-+    if not known or not available or not ownsXP(r) then return false end
-+    local active={}
-+    if border~=nil then
-+        if not accessible(border) then return false end
-+        active[border]=true
-+    end
-+    if pool~=nil then
-+        if type(pool)~="table" then return false end
-+        local ok,enumerate=member(pool,"EnumerateActive")
-+        if not ok or type(enumerate)~="function" then return false end
-+        local count=0
-+        for tick in enumerate(pool) do
-+            count=count+1
-+            if count>128 or not accessible(tick) or read(pool.IsActive,pool,tick)~=true then return false end
-+            active[tick]=true
-+        end
-+    end
-+    if not restoreArt(r,active) then return false end
-+    for region in pairs(active) do
-+        if not rawequal(read(region.GetParent,region),c) then return false end
-+        local a=alpha(region)
-+        if not a then return false end
-+        if a~=0 then
-+            r.art[region]=nil
-+            if read(InCombatLockdown)~=false or not writable(region) or not ownsXP(r) then return false end
-+            if rawequal(region,border) then
-+                local ok,current=member(c,"BarFrameTexture")
-+                if not ok or not rawequal(current,region) then return false end
-+            else
-+                local ok,current=member(c,"HorizontalDividersPool")
-+                if not ok or not rawequal(current,pool) or read(pool.IsActive,pool,region)~=true then return false end
-+            end
-+            r.art[region]=a
-+            if not writeAlpha(region,0) then return false end
-+        end
-+    end
-+    return ownsXP(r) and alpha(r.bar)==0
-+end
- local function releaseMeter()
-     local r=meter.mask
--    if r and accessible(r.container) and accessible(r.bar) then
--        local current=alpha(r.bar)
--        if current and current~=0 then meter.mask=nil
--        elseif current==0 and rawequal(ordinaryTable(r.container.bars)[r.index],r.bar)
--            and rawequal(read(r.bar.GetParent,r.bar),r.container) and writeAlpha(r.bar,r.original) then meter.mask=nil end
-+    if r then
-+        local restored=restoreArt(r)
-+        if accessible(r.container) and accessible(r.bar) then
-+            local current=alpha(r.bar)
-+            if current and current~=0 then r.original=nil
-+            elseif current==0 and r.original and rawequal(ordinaryTable(r.container.bars)[r.index],r.bar)
-+                and rawequal(read(r.bar.GetParent,r.bar),r.container) and writeAlpha(r.bar,r.original) then r.original=nil end
-+        end
-+        if restored and not r.original then meter.mask=nil end
-     end
-     if meter.frame then meter.frame:Hide() end
- end
-@@ -598,7 +668,7 @@
-     local bar,parent,index
-     if allowMask or meter.mask then bar,parent,index=playerBar() end
-     local lease=meter.mask
--    if lease and (lease.bar~=bar or lease.container~=parent) then
-+    if lease and (not allowMask or not lease.original or lease.bar~=bar or lease.container~=parent) then
-         releaseMeter()
-         if meter.mask then return nil,"Waiting to restore the previous XP bar." end
-         lease=nil
-@@ -607,7 +677,6 @@
-     if bar then
-         local opacity=alpha(bar)
-         if lease and opacity~=0 then
--            if opacity then meter.mask=nil end
-             return nil,"The stock XP bar changed. Waiting for its next update."
          end
-         if allowMask and not lease and opacity~=0 then
-@@ -618,21 +687,48 @@
-     end
-     local width=number(read(UIParent.GetWidth,UIParent))
-     if not width or width<100 then return end
--    local w=math_min(840,width-24)
-+    local db=AT.db
-+    local function setting(key,lo,hi,default)
-+        return math_min(hi,math_max(lo,math_floor((number(db[key]) or default)+.5)))
-+    end
-+    local requested=setting("xpMeterWidth",320,1600,840)
-+    local height=setting("xpMeterHeight",12,64,28)
-+    local scale=setting("xpMeterScale",50,200,100)/100
-+    local available=number(read(UIParent.GetHeight,UIParent))
-+    if available and available>0 then scale=math_min(scale,(available-4)/(height+64)) end
-+    if scale<=0 then return end
-+    local w=math_min(requested*scale,width-24)
-+    local fill=height*scale
-+    local inverted=ordinary(db.xpMeterInvert) and db.xpMeterInvert==true
-+    local gap=math_max(1,2*scale)
-+    local textSize=math_max(8,math_floor(math_min(24*scale,w/25)))
-+    local inner=w-2*gap
+     end)
+     return f
+@@ -706,27 +710,61 @@
      if not meter.frame then meter.frame=buildMeter() end
      local f=meter.frame
      local labels=meter.labels
--    if f.width~=w or f.settings~=AT.db then
--        local textSize=math_max(12,math_floor(24*w/840))
--        f:SetSize(w,44+2*textSize)
--        position(f)
--        f.width,f.settings=w,AT.db
--        for _,label in ipairs({labels.progress,labels.rate}) do
--            local font=label:GetFont()
--            label:SetFont(font,textSize,"OUTLINE")
--        end
--        labels.progress:SetPoint("BOTTOMLEFT",f,"BOTTOMLEFT",4,34)
--        labels.rate:SetPoint("BOTTOMRIGHT",f,"BOTTOMRIGHT",-4,42+textSize)
-+    local function layout(size)
-+        local line=size+gap*2
-+        local block=2*(line+gap)
-+        local offset=inverted and block or 0
-+        if f.width~=w or f.settings~=db or labels.fill~=fill or labels.size~=size
-+            or labels.offset~=offset or labels.gap~=gap then
-+            f:SetSize(w,fill+block)
-+            if not f.dragDB then position(f) end
-+            f.width,f.settings=w,db
-+            labels.fill,labels.size,labels.offset,labels.gap=fill,size,offset,gap
-+            for _,label in ipairs({labels.progress,labels.rate}) do
-+                local font=label:GetFont()
-+                label:SetFont(font,size,"OUTLINE")
-+                label:SetWidth(inner)
-+                label:ClearAllPoints()
-+            end
-+            local left=inverted and "TOPLEFT" or "BOTTOMLEFT"
-+            local right=inverted and "TOPRIGHT" or "BOTTOMRIGHT"
-+            local direction=inverted and -1 or 1
-+            labels.progress:SetPoint(left,f,left,gap,direction*(fill+gap))
-+            labels.rate:SetPoint(right,f,right,-gap,direction*(fill+line+2*gap))
+-    local function layout(size)
+-        local line=size+gap*2
+-        local block=2*(line+gap)
++    -- Measure the actual strings in UI units. Use one common size, keeping
++    -- the complete pace text at the opposite edge of the same baseline.
++    local function layout()
++        local left,right=labels.progress,labels.rate
++        local size=textSize
++        local function measure(label)
++            local font=label:GetFont()
++            label:SetFont(font,size,"OUTLINE")
++            return number(read(label.GetUnboundedStringWidth,label))
 +        end
-+        return offset
++        local a,b=measure(left),measure(right)
++        local reserve=math_max(6,4*gap)+4
++        local function pairFits()
++            return a and b and a>0 and (b>0 or f.pace=="") and a+b+reserve<=inner
++        end
++        if not pairFits() and a and b and a>0 and b>0 then
++            size=math_max(8,math_min(size,math_floor(size*(inner-reserve)/(a+b))))
++            a,b=measure(left),measure(right)
++            -- Font hinting can round individual glyphs up at the new size.
++            if not pairFits() and size>8 then
++                size=size-1
++                a,b=measure(left),measure(right)
++            end
++        end
++        local shared=pairFits()
++        if not shared then
++            local longest=math_max(a or 0,b or 0)
++            if longest>inner then
++                size=math_max(8,math_floor(size*(inner-2)/longest))
++                a,b=measure(left),measure(right)
++            end
++        end
++        local function fit(label,span)
++            label:SetWidth(shared and span+2 or inner)
++            label:SetWordWrap(not shared)
++            if label.SetNonSpaceWrap then label:SetNonSpaceWrap(not shared) end
++            return math_max(size+gap*2,number(read(label.GetStringHeight,label)) or 0)
++        end
++        local first,second=fit(left,a or 0),fit(right,b or 0)
++        local step=shared and 0 or first+gap
++        local block=gap+math_max(first,step+second)
+         local offset=inverted and block or 0
+-        if f.width~=w or f.settings~=db or labels.fill~=fill or labels.size~=size
+-            or labels.offset~=offset or labels.gap~=gap then
++        if f.width~=w or f.settings~=db or labels.fill~=fill or labels.block~=block
++            or labels.offset~=offset or labels.gap~=gap or labels.step~=step then
+             f:SetSize(w,fill+block)
+             if not f.dragDB then position(f) end
+             f.width,f.settings=w,db
+-            labels.fill,labels.size,labels.offset,labels.gap=fill,size,offset,gap
+-            for _,label in ipairs({labels.progress,labels.rate}) do
+-                local font=label:GetFont()
+-                label:SetFont(font,size,"OUTLINE")
+-                label:SetWidth(inner)
+-                label:ClearAllPoints()
+-            end
+-            local left=inverted and "TOPLEFT" or "BOTTOMLEFT"
+-            local right=inverted and "TOPRIGHT" or "BOTTOMRIGHT"
+-            local direction=inverted and -1 or 1
+-            labels.progress:SetPoint(left,f,left,gap,direction*(fill+gap))
+-            labels.rate:SetPoint(right,f,right,-gap,direction*(fill+line+2*gap))
++            labels.fill,labels.block,labels.offset,labels.gap,labels.step=fill,block,offset,gap,step
++            left:ClearAllPoints()
++            right:ClearAllPoints()
++            local start=inverted and "TOPLEFT" or "BOTTOMLEFT"
++            local finish=inverted and "TOPRIGHT" or "BOTTOMRIGHT"
++            local y=inverted and -1 or 1
++            left:SetPoint(start,f,start,gap,y*(fill+gap))
++            right:SetPoint(finish,f,finish,-gap,y*(fill+gap+step))
+         end
+         return offset
      end
-     if meter.dirty or meter.owner~=AT.char or meter.level~=level then
-         meter.dirty=false
-@@ -648,10 +744,6 @@
-     end
-     local length=w
-     local boundary=length*xp/cap
--    strip(f.edge,0,w,28,0)
--    strip(f.current,0,boundary,28,0)
--    strip(f.ready,boundary,length*math_min(cap-xp,meter.reward or 0)/cap,28,0)
--    strip(f.rest,boundary,length*math_min(cap-xp,rested)/cap,8,20)
-     f.pace=pace(level,xp,cap)
-     f.title=("Level %d  -  %d / %d XP"):format(level,xp,cap)
-     f.detail=reserve and ("Rested %d XP"):format(rested) or "Rested XP unavailable"
-@@ -664,14 +756,23 @@
+@@ -756,14 +794,15 @@
      end
      labels.progress:SetText(summary)
      labels.rate:SetText(f.pace)
--    labels.rate:SetWidth(w-8)
--    labels.progress:SetWidth(w-8)
-+    local offset=layout(textSize)
-+    local longest=math_max(number(read(labels.progress.GetUnboundedStringWidth,labels.progress)) or 0,
-+        number(read(labels.rate.GetUnboundedStringWidth,labels.rate)) or 0)
-+    if longest>inner then offset=layout(math_max(8,math_floor(textSize*(inner-2)/longest))) end
-+    strip(f.edge,0,w,fill,offset)
-+    strip(f.current,0,boundary,fill,offset)
-+    strip(f.ready,boundary,length*math_min(cap-xp,meter.reward or 0)/cap,fill,offset)
-+    strip(f.rest,boundary,length*math_min(cap-xp,rested)/cap,fill*2/7,offset+fill*5/7)
+-    local offset=layout(textSize)
+-    local longest=math_max(number(read(labels.progress.GetUnboundedStringWidth,labels.progress)) or 0,
+-        number(read(labels.rate.GetUnboundedStringWidth,labels.rate)) or 0)
+-    if longest>inner then offset=layout(math_max(8,math_floor(textSize*(inner-2)/longest))) end
+-    strip(f.edge,0,w,fill,offset)
+-    strip(f.current,0,boundary,fill,offset)
+-    strip(f.ready,boundary,length*math_min(cap-xp,meter.reward or 0)/cap,fill,offset)
+-    strip(f.rest,boundary,length*math_min(cap-xp,rested)/cap,fill*2/7,offset+fill*5/7)
++    local function reflow()
++        local offset=layout()
++        strip(f.edge,0,w,fill,offset)
++        strip(f.current,0,boundary,fill,offset)
++        strip(f.ready,boundary,length*math_min(cap-xp,meter.reward or 0)/cap,fill,offset)
++        strip(f.rest,boundary,length*math_min(cap-xp,rested)/cap,fill*2/7,offset+fill*5/7)
++    end
++    labels.reflow=reflow
++    reflow()
      f:Show()
      if read(f.IsVisible,f)~=true or (number(read(f.GetEffectiveAlpha,f)) or 0)<=0 then return end
      if mask and bar then
--        meter.mask={bar=bar,container=parent,index=index,original=1}
-+        local receipt={bar=bar,container=parent,index=index,original=1,art={}}
-+        if not ownsXP(receipt) or alpha(bar)~=1 then return end
-+        meter.mask=receipt
-         if not writeAlpha(bar,0) then return end
-     end
-+    if meter.mask and not maskArt(meter.mask) then return nil,"Waiting for accessible stock XP artwork." end
-     return true
+diff --git a/NQT/QuestHUD.lua b/NQT/QuestHUD.lua
+--- a/NQT/QuestHUD.lua
++++ b/NQT/QuestHUD.lua
+@@ -8973,8 +8973,12 @@
+         or uses(AT.ForeverProvidedQuestUses) or uses(AT.ForeverInstructedQuestUses) or false
  end
  
-@@ -734,6 +835,7 @@
-     -- manager hook and the XP event, with no second notification.
-     for _, container in ipairs(ordinaryTable(accessible(manager) and manager.barContainers)) do
-         after(container,"ApplyPendingBarToShow")
-+            after(container,"UpdateDividers")
++lifecycle.completedScope={}
++function lifecycle.readyToTurnIn(row)
++    return row.complete and not row.partyOnly
++end
+ local zoneMenuLayout={buttonFromTop=35,buttonHeight=20,gap=3,bottom=3}
+-local function arrangeZonesMenu(theme,offset,allZones,itemCount)
++local function arrangeZonesMenu(theme,offset,allZones,itemCount,readyCount)
+     local menu=hud.zoneMenu
+     menu:SetShown(popupOpen)
+     if not popupOpen then
+@@ -9019,8 +9023,8 @@
+     for _,bucket in pairs(model.dungeons) do
+         allDungeonCount=allDungeonCount+ownedCount(bucket,seenDungeons)
      end
-     local bar, layer, native = xpTarget(manager)
-     -- Keep the native visibility hooks armed, but don't sample XP until
+-    local counts={ownedCount(model.currentDungeon or model.currentOutdoor),model.total,allDungeonCount,ownedCount(model.classQuests)}
+-    local choices={not selectedDungeon and not viewedZone,allZones,selectedDungeon==ALL_DUNGEONS,not selectedDungeon and viewedZone==CLASS_QUESTS}
++    local counts={ownedCount(model.currentDungeon or model.currentOutdoor),model.total,allDungeonCount,ownedCount(model.classQuests),readyCount}
++    local choices={not selectedDungeon and not viewedZone,allZones,selectedDungeon==ALL_DUNGEONS,not selectedDungeon and viewedZone==CLASS_QUESTS,not selectedDungeon and viewedZone==lifecycle.completedScope}
+     for i,option in ipairs(hud.scopeRows) do
+         option:ClearAllPoints()
+         option:SetPoint("TOPLEFT",menu,"TOPLEFT",6,-6-(i-1)*step)
+@@ -9791,13 +9795,14 @@
+             for questID,entry in pairs(dungeon.rows) do selected.rows[questID]=entry end
+         end
+     end
+-    local function readyToTurnIn(row) return row.complete and not row.partyOnly end
++    local completedView=not selectedDungeon and viewedZone==lifecycle.completedScope
+     local classView=not selectedDungeon and viewedZone==CLASS_QUESTS
+     if classView then selected=model.classQuests end
+     local itemView=not selectedDungeon and viewedZone==QUEST_ITEMS
+-    local itemRows,itemCount={},0
++    local itemRows,itemCount,readyCount={},0,0
+     if itemView or popupOpen then
+         for qid,row in pairs(model.rows) do
++            if popupOpen and lifecycle.readyToTurnIn(row) then readyCount=readyCount+1 end
+             if questHasBagItem(row) then itemRows[qid]={row=row,kind="unassigned"};itemCount=itemCount+1 end
+         end
+     end
+@@ -9839,13 +9844,13 @@
+     hud.count:SetPoint("TOPRIGHT",hud.body,"TOPRIGHT",-13,-82+contentShift)
+     hud.zoneProgress:ClearAllPoints()
+     hud.zoneProgress:SetPoint("TOPLEFT",hud.body,"TOPLEFT",13,-82+contentShift)
+-    local progressZone=not classView and not selectedDungeon and (id(viewedZone) and viewedZone or not model.currentDungeon and model.current)
++    local progressZone=not completedView and not classView and not selectedDungeon and (id(viewedZone) and viewedZone or not model.currentDungeon and model.current)
+     local zoneLog=freshZoneLog or model.zoneProgressLog
+     local done,total=call(AT.GetZoneQuestProgress,progressZone,zoneLog,freshZoneLog~=nil)
+     if freshZoneLog and not freshZoneLog.guid and model.zoneProgressLog==freshZoneLog then
+         model.zoneProgressLog=nil
+     end
+-    hud.zoneProgress:SetText(not classView and is(done,"number") and is(total,"number") and ("%d/%d Zone Quests"):format(done,total) or "")
++    hud.zoneProgress:SetText(not completedView and not classView and is(done,"number") and is(total,"number") and ("%d/%d Zone Quests"):format(done,total) or "")
+     color(hud.searchBack,a.map and .10 or .045,a.map and .065 or .055,a.map and .035 or .065,.94)
+     for _,control in ipairs({hud.palette,hud.collapse,hud.smaller,hud.larger,hud.zoneButton,hud.guideButton,hud.tab}) do
+         applyTypography(control.label,a,10,"GameFontHighlightSmall")
+@@ -9880,7 +9885,16 @@
+     hud.scroll:SetPoint("TOPLEFT",hud.body,"TOPLEFT",13,-102+contentShift)
+     hud.scroll:SetPoint("BOTTOMRIGHT",hud.body,"BOTTOMRIGHT",-13,15)
+     local entries={}
+-    if classView then
++    if completedView then
++        -- One held log row per ID regardless of zone, class, tracking
++        -- order or a party member still working on this quest.
++        local index=searching and questSearchIndex(model)
++        for qid,row in pairs(model.rows) do
++            if lifecycle.readyToTurnIn(row) and (not index or index[qid] and matchesSearch(index[qid])) then
++                entries[#entries+1]={row=row,kind="unassigned"}
++            end
++        end
++    elseif classView then
+         -- The dedicated filter never imports an unrelated quest (including
+         -- ordered and automatically selected quests); class rows are added
+         -- from the owned-log bucket below.
+@@ -9903,24 +9917,28 @@
+             entries[#entries+1]=e
+         end
+     end
+-    if automaticTurnIn and not classView then
++    if automaticTurnIn and not classView and not completedView then
+         entries[#entries+1]={row=model.rows[automaticTurnIn],kind="unassigned"}
+     end
+-    local orderRows,orderOwned
+-    orderRows,entries,orderOwned=lifecycle.partitionTrackingOrder(model,entries,classView)
+-    -- Promote all owned class quests to a single always-visible section,
+-    -- independent of geographic, dungeon, item and search filters. Keep
+-    -- explicit tracking order first and never render the same quest twice.
+-    local classRows,ordered,remaining={},{},{}
+-    for _,e in ipairs(orderRows) do if e.row then ordered[e.row.id]=true end end
+-    local recentRows=lifecycle.partitionRecent(model,ordered,classView,searching or itemView or selectedDungeon or id(viewedZone),entries)
+-    for qid,e in pairs(model.classQuests.rows) do
+-        if not ordered[qid] then classRows[#classRows+1]=e end
+-    end
+-    for _,e in ipairs(entries) do
+-        if not ordered[e.row.id] and not model.classQuests.rows[e.row.id] then remaining[#remaining+1]=e;ordered[e.row.id]=true end
+-    end
+-    entries=remaining
++    local orderRows,orderOwned,classRows,recentRows={},0,{},{}
++    if completedView then
++        lifecycle.priorityRoster=nil
++    else
++        orderRows,entries,orderOwned=lifecycle.partitionTrackingOrder(model,entries,classView)
++        -- Promote all owned class quests to a single always-visible section,
++        -- independent of geographic, dungeon, item and search filters. Keep
++        -- explicit tracking order first and never render the same quest twice.
++        local ordered,remaining={},{}
++        for _,e in ipairs(orderRows) do if e.row then ordered[e.row.id]=true end end
++        recentRows=lifecycle.partitionRecent(model,ordered,classView,searching or itemView or selectedDungeon or id(viewedZone),entries)
++        for qid,e in pairs(model.classQuests.rows) do
++            if not ordered[qid] then classRows[#classRows+1]=e end
++        end
++        for _,e in ipairs(entries) do
++            if not ordered[e.row.id] and not model.classQuests.rows[e.row.id] then remaining[#remaining+1]=e;ordered[e.row.id]=true end
++        end
++        entries=remaining
++    end
+     local function compareEntries(a,b)
+         local qa,qb=a.row,b.row
+         local pa,pb=questSortPriority(qa,activeID),questSortPriority(qb,activeID)
+@@ -9934,8 +9952,8 @@
+         if a.row.complete~=b.row.complete then return not a.row.complete end
+         return compareEntries(a,b)
+     end)
+-    hud.shownZone=not allZones and selected and selected.key
+-    hud.zoneName:SetText(classView and "Class Quests" or searching and "Search Results" or allZones and "All Zones" or (selected and selected.name or "Finding your zone"))
++    hud.shownZone=not completedView and not allZones and selected and selected.key
++    hud.zoneName:SetText(completedView and "Completed" or classView and "Class Quests" or searching and "Search Results" or allZones and "All Zones" or (selected and selected.name or "Finding your zone"))
+     local groupWord=(selectedDungeon or currentDungeonView) and "dungeon" or "zone"
+     local progress,completed={},{}
+     local owned=orderOwned+#recentRows+#classRows
+@@ -9943,7 +9961,7 @@
+         -- Completed means this character can turn it in, even if a party
+         -- member is still working on it. Never show a party row twice.
+         local row=e.row
+-        local target=readyToTurnIn(row) and completed
++        local target=lifecycle.readyToTurnIn(row) and completed
+             or (not row.complete or row.partyPending) and progress
+         if target then
+             target[#target+1]=e
+@@ -9953,7 +9971,8 @@
+     local outdoorPending=#progress+#completed==0 and not (searching or selectedDungeon or viewedZone or currentDungeonView)
+         and selected and selected==model.currentOutdoor and currentZone==model.current
+         and model.outdoorLogPendingOwner and rawequal(model.outdoorLogPendingOwner,AT.char)
+-    hud.empty:SetText(classView and "No active class quests." or searching and "No matching quests."
++    hud.empty:SetText(completedView and (searching and "No matching completed quests." or "No quests ready to turn in.")
++        or classView and "No active class quests." or searching and "No matching quests."
+         or (namedDungeonPending or outdoorPending) and "Waiting for quest log data."
+         or ("No quests" .. (itemView and " with quest items in your bags." or allZones and "." or (" for this " .. groupWord .. "."))))
+     hud.empty:SetShown(#orderRows+#recentRows+#classRows+#progress+#completed==0)
+@@ -10044,7 +10063,11 @@
+         end
+     end
+     drawTree("progress","In Progress",progress)
+-    drawTree("completed","Completed",completed)
++    if completedView then
++        for _,entry in ipairs(completed) do visual[#visual+1]=entry end
++    else
++        drawTree("completed","Completed",completed)
++    end
+     local paintRoster,rosterRevision
+     local feeView={maximum=0}
+     lifecycle.feeView=feeView
+@@ -10263,7 +10286,7 @@
+     end
+     setExtent(hud.scroll,hud.content,yOffset)
+     lifecycle.clockViewport()
+-    arrangeZonesMenu(a,offset,allZones,itemCount)
++    arrangeZonesMenu(a,offset,allZones,itemCount,readyCount)
+     if AT.SetRankQuestItemTargets then AT.SetRankQuestItemTargets(hud.rows,hud.scroll,verifiedQuestItem) end
+ end
+ local function browse(z)
+@@ -10812,7 +10835,7 @@
+     local instanceKey=insideDungeon and (dungeon or true)
+     if pos~=currentZone or instanceKey~=currentDungeon then
+         currentZone,currentDungeon=pos,instanceKey
+-        if viewedZone~=ALL_ZONES and viewedZone~=CLASS_QUESTS then viewedZone=nil end
++        if viewedZone~=ALL_ZONES and viewedZone~=CLASS_QUESTS and viewedZone~=lifecycle.completedScope then viewedZone=nil end
+         if selectedDungeon~=ALL_DUNGEONS then selectedDungeon,selectedDungeonOwner=nil,nil end
+         popupOpen=false
+         hud.zoneMenuScroll:SetVerticalScroll(0)
+@@ -10888,7 +10911,7 @@
+     end
+     local search=hud.search
+     AT.db.questHUDCollapsed=false
+-    if viewedZone==CLASS_QUESTS then viewedZone=nil end -- a deliberate bag-item lookup opens the global results
++    if viewedZone==CLASS_QUESTS or viewedZone==lifecycle.completedScope then viewedZone=nil end -- a deliberate bag-item lookup opens the global results
+     itemSearchQuestID,settingItemSearch,itemSearchCollapsed=targets,true,{}
+     search:SetText(title)
+     settingItemSearch=nil
+@@ -11112,7 +11135,10 @@
+     end
+     local resumeAuto=button(body,"",0,0,26,28,function(self)
+         hideAutoTip(self)
+-        if call(AT.ResumeNearestQuestTracking) then pushRefresh() end
++        if call(AT.ResumeNearestQuestTracking) then
++            if viewedZone==lifecycle.completedScope then browse(nil) end
++            pushRefresh()
++        end
+     end)
+     resumeAuto:ClearAllPoints()
+     resumeAuto:SetPoint("RIGHT",openSearch,"LEFT",-4,0)
+@@ -11349,6 +11375,12 @@
+         lifecycle.leaveGlobalTextSearch()
+         browse(CLASS_QUESTS)
+     end)
++    scope(5,"Completed",function()
++        if not popupOpen or call(AT.IsRankQuestItemLayoutLocked) then return end
++        itemSearchQuestID,itemSearchCollapsed=nil,nil
++        lifecycle.leaveGlobalTextSearch()
++        browse(lifecycle.completedScope)
++    end)
+     hud.zonesHeading=text(menuContent,"GameFontNormalSmall");hud.zonesHeading:SetText("ZONES")
+     hud.dungeonsHeading=text(menuContent,"GameFontNormalSmall");hud.dungeonsHeading:SetText("DUNGEONS")
+     hud.noZones=text(menuContent,"GameFontDisableSmall");hud.noZones:SetText("No other zones")
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -4953,6 +4953,7 @@
+             end
+         end
+     end
++    watchedSwitch.ink.bindAxes(p,t,d.path)
+ end
+ 
+ -- A nil planner owner is not itself a cancellation. The last positively
+@@ -4988,6 +4989,72 @@
+     return ordinary(version) and version==saved.nav and read and ordinary(xy) and xy==nil
+         and call(t.displayLease,path,-1,d.origin,goal)==saved
+ end
++-- A dry display may lose both conversion results while the independent
++-- player UV and measured world body are still live. Bind the stock zone's
++-- sampled axes to this commit. Never use these samples to build a path.
++function watchedSwitch.ink.bindAxes(p,t,path)
++    if not t.xyAt or not t.displayLease or t.micro or path.caveLayered or not p.minimapData then return end
++    local previous=watchedSwitch.ink.committed
++    local prior=previous and previous.atomicInk
++    local size=t.maps.GetMapWorldSize
++    if not ordinary(size) or type(size)~="function" then return end
++    local a
++    if prior and prior.zoneAxes and previous.map==p.map and prior.world==t.world
++        and prior.maps==t.maps and prior.forward==t.forward and prior.inverse==t.inverse
++        and prior.vector==t.vector and prior.info==t.info and prior.zoneSize==size
++        and previous.snapshot.path==path then
++        a=prior.zoneAxes
++    else
++        a=call(zoneChart,p.map,{})
++    end
++    local d=p.minimapData
++    if not (a and a[8]==t.world and a[9]==p.map and d and d.origin and d.origin.map==p.map
++        and finite(d.w) and finite(d.h) and math.abs(a[3])<=.05 and math.abs(a[6])<=.05
++        and math.abs(a[4]+d.w)<=.05 and math.abs(a[5]+d.h)<=.05) then return end
++    local dx,dy=d.origin.x-.25,d.origin.y-.25
++    if (a[1]+a[3]*dx+a[5]*dy-t.x)^2+(a[2]+a[4]*dx+a[6]*dy-t.y)^2<=.10^2 then
++        t.zoneAxes,t.zoneSize=a,size
++    end
++end
++
++function watchedSwitch.ink.pairedBody(p,t,d,path,goal,x,y,z,w)
++    local a=t.zoneAxes
++    if not (a and t.world==w and not d.ownerGap and not d.markerGap and not d.blankXY
++        and not d.blankChart and d.rawPlayerChart==p.map and watchedSwitch.ink.committed==p
++        and rawequal(t.zoneSize,t.maps.GetMapWorldSize)
++        and finite(p.map) and not (p.map>=1453 and p.map<=1458)) then return false end
++    local info=call(t.info,p.map)
++    if not ordinary(info) or type(info)~="table" then return false end
++    local id,kind,parent,flags=rawget(info,"mapID"),rawget(info,"mapType"),rawget(info,"parentMapID"),rawget(info,"flags")
++    if not (finite(id) and id==p.map and finite(kind) and kind==3 and finite(parent)
++        and parent==(w==0 and 1415 or 1414) and ordinary(flags) and (flags==nil or finite(flags)
++            and math.floor(flags/128)%2==0 and math.floor(flags/1048576)%2==0)) then return false end
++    local u,v=d.origin.x,d.origin.y
++    local dx,dy=u-.25,v-.25
++    if (a[1]+a[3]*dx+a[5]*dy-x)^2+(a[2]+a[4]*dx+a[6]*dy-y)^2>.10^2 then return false end
++    if not scopeWaypoint and (not t.markerReceipt or not rawequal(t.log.ReadyForTurnIn,t.xyReady)
++        or not rawequal(t.log.IsComplete,t.xyComplete)
++        or not watchedSwitch.ink.incomplete(false,t.xyComplete,t.quest,pcall(t.xyReady,t.quest))) then return false end
++    local saved=call(t.displayLease,path,t.quest,d.origin,goal)
++    if not saved or not saved.api or not ordinary(saved.nav) or type(saved.nav)~="string" then return false end
++    local nav=call(saved.api.NavVersion)
++    if not ordinary(nav) or nav~=saved.nav or saved.nav~=path.navVersion then return false end
++    local terrain=t.terrain
++    local read,safeEdge=call(t.reader,w)
++    local safe=call(safeEdge,x,y,x,y)
++    if not (terrain and terrain.cells==67 and terrain.navigationBuild==71542
++        and type(read)=="function" and type(safeEdge)=="function" and ordinary(safe) and safe==true) then return false end
++    local step=(1600/3)/terrain.cells
++    local mask,height=call(read,math.floor(x/step-terrain.tx*terrain.cells),math.floor(y/step-terrain.ty*terrain.cells))
++    if not (finite(mask) and mask>0 and finite(height) and math.abs(z-height)<=4) then return false end
++    local uv=call(t.position,p.map,"player")
++    if not ordinary(uv) or type(uv)~="table" and type(uv)~="userdata" then return false end
++    local U,V=call(uv.GetXY,uv)
++    return finite(U) and finite(V) and U==u and V==v and t.maps==C_Map
++        and rawequal(t.zoneSize,t.maps.GetMapWorldSize) and t.reader==AT.GetCaveWorldReaders
++        and call(t.displayLease,path,t.quest,d.origin,goal)==saved
++end
++
+ function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap)
+     local t=p and p.atomicInk
+     local old=p and p.snapshot
+@@ -5121,13 +5188,12 @@
+         return watchedSwitch.diag.reject("atomic-body-stock-projection")
+     end
+     if blankPosition and not cleanBlank then return watchedSwitch.diag.reject("atomic-stock-not-blank") end
+-    -- Map.GetMapPosFromWorldPos may return nothing. Only an existing
+-    -- display lease on the current chart can use the independent live
+-    -- player UV and its forward match to the measured body in that case.
++    -- Zero returns only. With both directions missing, the committed
++    -- display must also pass the independent pairedBody proof below.
+     local inverseGap=false
+     local function inverseReceipt(ok,...)
+         if not ok then return false end
+-        if not forwardGap and select("#",...)==0 and d.committedDry and d.atomicPending and not stationary
++        if select("#",...)==0 and d.committedDry and d.atomicPending and not stationary
+             and not blankPosition and not path.caveLayered and not d.markerGap
+             and (not chartGap and d.rawPlayerChart==p.map or chartGap and not t.micro and d.rawPlayerChart==nil)
+             and watchedSwitch.ink.committed==p and t.displayLease then inverseGap=true;return true end
+@@ -5208,8 +5274,15 @@
+     end
+     local pinUV=scopeWaypoint and not published and not chartGap and retainedXY and cleanBlank
+         and watchedSwitch.ink.pinUV(t,path,d,goal)
++    local function displayValid()
++        if inverseGap and forwardGap then
++            if type(x)~="number" then return false end
++            return watchedSwitch.ink.pairedBody(p,t,d,path,goal,x,y,z,w)
++        end
++        return call(AT.CheckPersistentDryDisplayInk,path,t.quest,d.origin,goal,t.displayLease,inverseGap,forwardGap)==true
++    end
+     local displayOnly=pinUV or not published and not chartGap and not d.blankXY and not dual and not chartInk
+-        and type(t.displayLease)=="function" and call(AT.CheckPersistentDryDisplayInk,path,t.quest,d.origin,goal,t.displayLease,inverseGap,forwardGap)==true
++        and type(t.displayLease)=="function" and displayValid()
+     if not published and not replacement and not dual and not chartInk and not displayOnly then return watchedSwitch.diag.reject("atomic-publication-receipt") end
+     if replacement then
+         local receipt=t.markerReceipt
+@@ -5275,7 +5348,7 @@
+                                 and call(watchedSwitch.ink.objectiveRows,t.log,q,receipt.rows)==receipt.rows) then return watchedSwitch.diag.reject("atomic-display-marker-rows") end
+                         end
+                         if pinUV and not watchedSwitch.ink.pinUV(t,path,d,goal)
+-                            or not pinUV and call(AT.CheckPersistentDryDisplayInk,path,q,d.origin,goal,t.displayLease,inverseGap,forwardGap)~=true then
++                            or not pinUV and not displayValid() then
+                             return watchedSwitch.diag.reject("atomic-display-receipt")
+                         end
+                         local body2,a,b,c,e=pcall(t.body,"player")
+diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -1502,7 +1502,49 @@
+ -- coordinate conversion changes. On a scene transition, compare only
+ -- two cached vertices against the same physical points. A mismatch
+ -- invalidates pixels only. The normal projection must earn them again.
+-function stockChartInk.directCurrent(chart,dst)
++-- A pan can require a new audit of already projected continent points
++-- while the native conversions return no values. Check the cached pair
++-- against independent stock UVs; this cannot create or repair a vertex.
++function stockChartInk.cachedContinent(chart,dst,snapshot)
++    if not (snapshot and snapshot.metricWitness and chart.root==dst and chart.dryOverview
++        and not (chart.zoneWorld or chart.rectUsed or chart.directAdded or lines.revoked)
++        and projectedMap==dst and rawequal(snapshot.path,projectedPath)
++        and lines.chart==dst and lines.canvasHost==canvas and lines.walkPath==snapshot.path
++        and lines.artID==chart.stockArt and lines.mapHost==WorldMapFrame
++        and chart.firstDirect and chart.lastDirect and chart.firstDirect.src==chart.lastDirect.src
++        and chart.boundRect and rawequal(chart.boundRect,chart.rect)
++        and rawequal(chart.boundInfo,chart.info) and rawequal(chart.boundPlayer,C_Map.GetPlayerMapPosition)) then return false end
++    local src=chart.firstDirect.src
++    local l,r,t,b=stockChartInk.rectangle(src,dst,chart)
++    if not l then return false end
++    local function matches(x,y,u,v)
++        return fraction(x,y) and fraction(u,v) and math.abs(l+x*(r-l)-u)<=1e-6 and math.abs(t+y*(b-t)-v)<=1e-6
++    end
++    local function empty(ok,...) return ok and select("#",...)==0 end
++    local function vacant(p)
++        if not matches(p.x,p.y,p.u,p.v) or p.world~=(dst==1414 and 1 or 0) then return false end
++        local at=call(chart.vector,p.wx,p.wy)
++        local from=call(chart.vector,p.x,p.y)
++        local to=call(chart.vector,p.u,p.v)
++        return at and from and to and empty(pcall(chart.stockForward,src,from))
++            and empty(pcall(chart.stockForward,dst,to))
++            and empty(pcall(chart.stockInverse,p.world,at,src))
++            and empty(pcall(chart.stockInverse,p.world,at,dst))
++    end
++    local function player(m)
++        local v=call(chart.boundPlayer,m,"player")
++        if v then return call(call(frameMember,v,"GetXY"),v) end
++    end
++    if not vacant(chart.firstDirect) or not vacant(chart.lastDirect) then return false end
++    local x,y=player(src)
++    local u,v=player(dst)
++    if not matches(x,y,u,v) then return false end
++    local left,right,top,bottom=stockChartInk.rectangle(src,dst,chart)
++    return left==l and right==r and top==t and bottom==b and rawequal(chart.boundPlayer,C_Map.GetPlayerMapPosition)
++        and call(snapshot.metricWitness)==true and stockChartInk.rectangleCurrent(dst,chart)==true
++end
++
++function stockChartInk.directCurrent(chart,dst,snapshot)
+     if not chart or chart.directChecking then return false end
+     if not chart.firstDirect then return true end
+     chart.directChecking=true
+@@ -1515,11 +1557,16 @@
+             and rawequal(chart.stockInverse,C_Map.GetMapPosFromWorldPos)
+             and rawequal(vector,CreateVector2D)
+     end
++    local blank=false
+     local function same(p,map,x,y)
+         local v=call(vector,x,y)
+         if not v then return false end
+-        local w,out=call(forward,map,v)
+-        if not finite(w) or w~=p.world or not out then return false end
++        local function result(ok,...)
++            if ok and p==chart.firstDirect and map==p.src and select("#",...)==0 then blank=true end
++            if ok then return ... end
++        end
++        local w,out=result(pcall(forward,map,v))
++        if not finite(w) or w~=p.world or not clean(out) or not out then return false end
+         local a,b=call(call(frameMember,out,"GetXY"),out)
+         return finite(a) and finite(b) and (a-p.wx)^2+(b-p.wy)^2<=.10^2
+     end
+@@ -1542,8 +1589,8 @@
+         end
+         return axes
+     end
+-    local ok=stable() and verified(chart.firstDirect)
+-        and (not chart.lastDirect or verified(chart.lastDirect))
++    local ok=stable() and (verified(chart.firstDirect)
++        and (not chart.lastDirect or verified(chart.lastDirect)) or blank and stockChartInk.cachedContinent(chart,dst,snapshot))
+         and map and rawequal(map,WorldMapFrame) and displayedArt(map)==chart.stockArt
+         and call(map.GetMapID,map)==dst and rawequal(call(map.GetCanvas,map),canvas)
+     if ok and chart.zoneBinding then ok=call(chart.zoneBinding)==true end
+@@ -1551,6 +1598,7 @@
+     ok=ok and stable() and rawequal(read,AT.GetSignedOverviewPinEpoch)
+         and finite(revision) and revision==latest and rawequal(owner,current)
+     chart.directChecking=nil
++    chart.checkAgain=ok and blank or nil
+     return ok
+ end
+ 
+@@ -5201,6 +5249,8 @@
+         end
+         if child or path~=projectedPath or id~=projectedMap or changed or points and points.dryOverview~=dryOverview or pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective or pad.cave or pad.nativeStage) then
+             projectedPath,projectedMap,points=path,id,{coldForward=path.coldForwardWaypoint==true,
++                boundRect=dryOverview and maps.GetMapRectOnMap,boundInfo=dryOverview and maps.GetMapInfo,
++                boundPlayer=dryOverview and maps.GetPlayerMapPosition,
+                 stockArt=stockArt,dryOverview=dryOverview,recoverPending=recoverPending==true,stockRoundTrip=stockRoundTrip,
+                 zoneWorld=zoneWorld,directVector=zoneWorld and CreateVector2D or nil,
+                 stockMaps=(stockRoundTrip or dryOverview or zoneWorld) and maps or nil,
+@@ -5767,7 +5817,7 @@
+             or points.directW~=w or points.directH~=h or points.directScale~=artScale or points.directFirst~=snapshot.segment
+             or points.directBounds[1]~=viewBounds[1] or points.directBounds[2]~=viewBounds[2]
+             or points.directBounds[3]~=viewBounds[3] or points.directBounds[4]~=viewBounds[4]) then
+-            if not stockChartInk.directCurrent(points,id) or points.zoneWorld and
++            if not stockChartInk.directCurrent(points,id,snapshot) or points.zoneWorld and
+                 (not measurable(canvas) or call(canvas.IsVisible,canvas)~=true
+                     or call(canvas.GetWidth,canvas)~=w or call(canvas.GetHeight,canvas)~=h
+                     or not rawequal(port,map.ScrollContainer) or port and
+@@ -5775,7 +5825,7 @@
+                 suspendWorldProjection("world-map projection changed")
+                 return
+             end
+-            points.directPending,points.directAdded,points.directBounds=points.directAdded,nil,viewBounds
++            points.directPending,points.directAdded,points.directBounds=points.directAdded or points.checkAgain,nil,viewBounds
+             points.directW,points.directH,points.directScale,points.directFirst=w,h,artScale,snapshot.segment
+         end
+         local c=points.rectUsed and points.basis
