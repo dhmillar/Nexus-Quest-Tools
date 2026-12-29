@@ -5,161 +5,59 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2505
-+## Version: 1.5.2506
+-## Version: 1.5.2506
++## Version: 1.5.2507
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
---- a/NQT/PartyProgress.lua
-+++ b/NQT/PartyProgress.lua
-@@ -1735,6 +1735,7 @@
-         return ("{rt%d} [%s] %s"):format(mark,clip(quest,85),detail)
-     end
-     local function paidCurrent(proof,maxAge)
-+        if proof and proof.logExit and (proof.source~=sessionProof or not sameProof(proof.source)) then return false end
-         local reader=GetTime
-         if not (proof and type(rosterKey)=="string" and proof.roster==rosterKey
-             and rawequal(proof.settings,AT.db) and rawequal(proof.character,AT.char)
-@@ -2266,6 +2267,7 @@
-         end
-         local held=call(Q.IsOnQuest,qid)
-         if eq(held,false) or requireHeld and not eq(held,true) then return end
-+        if removedProof[qid] and removedProof[qid].logExit then removedProof[qid]=nil end
-         -- A native held query can itself be followed by a new restriction.
-         -- Recheck before asking any native readiness/goal questions.
-         if not partyChat() then pause();return false end
-@@ -2374,6 +2376,7 @@
-         if complete then state.completed,state.readyKnown=true,true
-         elseif incomplete then
-             state.readyKnown=false
-+            state.exitSource=eq(held,true) and sessionProof or nil
-             -- QUEST_ACCEPTED may precede publication of the held quest.
-             -- The first later ordinary held + incomplete observation can
-             -- establish the same acceptance's baseline, never a first-ready
-@@ -2681,6 +2684,19 @@
-                     -- negative held result. Preserve independent paid/Ready.
-                     if eq(held,false) then
-                         local state=prior[qid]
-+                        -- A full log can drop a held quest before its reward
-+                        -- event arrives during chat lockdown. Keep only its
-+                        -- short-lived audience witness, never credit removal.
-+                        if state and state.exitSource and state.exitSource==sessionProof and state.readyKnown==false
-+                            and not state.completed and not state.inertProof
-+                            and not accepting[qid] and sameProof(sessionProof) then
-+                            local witness=knownPaidWitness(qid)
-+                            if witness and witness.source==sessionProof and not witness.finalText
-+                                and prior[qid]==state and not departed[qid] then
-+                                witness.logExit=true
-+                                rememberRemoved(qid,witness)
-+                            end
-+                        end
-                         local pending=retireQuest(qid,true)
-                         prior[qid]=nil
-                         if state and state.completed then
-@@ -3098,7 +3114,8 @@
-         if event=="QUEST_TURNED_IN" then
-             if id(a) and departed[a]~="turned-in" then
-                 clearObjectiveRetry(a)
--                local removed=paidCurrent(removedProof[a],10) and removedProof[a]
-+                local removed=removedProof[a]
-+                if removed and (removed.logExit or not paidCurrent(removed,10)) then removed=nil end
-                 local state=prior[a] or removed or {}
-                 if departed[a]~="removed-complete" and not state.completed and (not accepting[a] or state.readyKnown==false and acceptedCurrent(accepting[a])) then
-                     local entry=announceCompletion(a,state,"Quest complete!",true)
-diff --git a/NQT/Route.lua b/NQT/Route.lua
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -4353,16 +4353,16 @@
-     padOpenWake.meterReadout=readout
-     function readout.captionText(t)
-         if not ordinary(t) or type(t)~="string" or #t>80 then return end
-+        if not t:find("|",1,true) then return t end
-         return t:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
-     end
-+    -- Both predicates consume the same ordinary, stripped caption.
-     function readout.distanceText(t)
--        t=readout.captionText(t)
-         if not t then return false end
-         return t:match("^%s*~?%d[%d,.]*%s*[yY][dD][sS]?%s*$")~=nil
-             or t:match("^%s*~?%d[%d,.]*%s*[yY][aA][rR][dD][sS]?%s*$")~=nil
-     end
-     function readout.coordinateText(t)
--        t=readout.captionText(t)
-         if not t then return false end
-         -- A bounded comma/slash pair also covers integer coordinate
-         -- widgets. Unseparated pairs still require decimal precision.
-@@ -4391,8 +4391,25 @@
-         if not (finite(l) and finite(r) and finite(b) and finite(t) and r>l and t>b) then return end
-         return l*scale,r*scale,b*scale,t*scale
-     end
--    function readout.visible(f)
--        if not readout.readable(f) or call(f.IsVisible,f)~=true then return false end
-+    function readout.same(a,b)
-+        return a==b or finite(a) and finite(b) and math.abs(a-b)<.01
-+    end
-+    function readout.horizontal(x,y,left,right)
-+        return left and math.min(right,y)>math.max(left,x)
-+    end
-+    function readout.overlaps(row,left,right,bottom,top,dy,gap)
-+        return readout.horizontal(row.left,row.right,left,right)
-+            and row.top+gap>bottom+dy and row.bottom-gap<top+dy
-+    end
-+    function readout.visible(f,fontOnly)
-+        if not readout.readable(f) then return false end
-+        local shown=call(f.IsVisible,f)
-+        if not ordinary(shown) or shown~=true then return false end
-+        -- Text is the only regional obstacle. Skip alpha queries for artwork.
-+        if fontOnly then
-+            local kind=call(f.GetObjectType,f)
-+            if not ordinary(kind) or kind~="FontString" then return false end
-+        end
-         local a=call(f.GetEffectiveAlpha,f)
-         if not finite(a) then a=call(f.GetAlpha,f) end
-         return finite(a) and a>.05
-@@ -4430,9 +4447,7 @@
-             -- No census on every yard tick. A change in actual text extent,
-             -- anchor/scale, status-vs-numeric mode, or cue visibility must
-             -- invalidate immediately rather than overlap for a full tick.
--            local function same(a,b)
--                return a==b or finite(a) and finite(b) and math.abs(a-b)<.01
--            end
-+            local same=readout.same
-             if rawequal(meter.collisionHost,host) and old and finite(now)
-                 and finite(meter.collisionAt) and now>=meter.collisionAt and now-meter.collisionAt<.35
-                 and same(old.l,l) and same(old.r,r) and same(old.b,b) and same(old.t,t)
-@@ -4449,9 +4464,7 @@
-             local scanTop=finite(hostTop) and math.max(high+25*scale,hostTop) or high+64*scale
-             local visited,count,regions={},0,0
-             local rows={}
--            local function horizontal(x,y,left,right)
--                return left and math.min(right,y)>math.max(left,x)
--            end
-+            local horizontal=readout.horizontal
-             local function record(x,y,z,w,yards)
-                 if x and (horizontal(x,y,l,r) or horizontal(x,y,cl,cr))
-                     and w>=low-2*scale and z<=scanTop then
-@@ -4479,9 +4492,8 @@
-                     regions=regions+1
-                     local region
-                     if list then region=list[i] elseif i==1 then region=first elseif i==2 then region=second else region=third end
--                    if not rawequal(region,label) and not rawequal(region,cue) and visible(region)
--                        and call(region.GetObjectType,region)=="FontString" then
--                        local text=call(region.GetText,region)
-+                    if not rawequal(region,label) and not rawequal(region,cue) and visible(region,true) then
-+                        local text=captionText(call(region.GetText,region))
-                         local yards=distanceText(text)
-                         if yards or coordinateText(text) then
-                             local x,y,z,w=rect(region,root);record(x,y,z,w,yards==true)
-@@ -4513,10 +4525,7 @@
-             local parent=call(host.GetParent,host)
-             if readable(parent) and not rawequal(parent,UIParent) and not rawequal(parent,host) then scan(parent,1) end
-             local margin=2*scale
--            local function overlaps(row,left,right,bottom,top,dy,gap)
--                return horizontal(row.left,row.right,left,right)
--                    and row.top+gap>bottom+dy and row.bottom-gap<top+dy
--            end
-+            local overlaps=readout.overlaps
-             -- The monotonically increasing lift clears at least one more
-             -- finite row each time. Bound by the observed row count; never
-             -- suppress a status/cue or hide someone else's coordinates.
+diff --git a/NQT/Quests.lua b/NQT/Quests.lua
+--- a/NQT/Quests.lua
++++ b/NQT/Quests.lua
+@@ -20,9 +20,12 @@
+     return ordinary(v) and type(v) == t
+ end
+ 
++-- Keep table access inside pcall without capturing each quest row and key.
++local function readField(value, key) return value[key] end
++
+ local function field(value, key)
+     if not isType(value, "table") then return end
+-    local ok, result = pcall(function() return value[key] end)
++    local ok, result = pcall(readField, value, key)
+     if ok and ordinary(result) then return result end
+ end
+ 
+diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -38,11 +38,18 @@
+ local function frameMember(frame,key)
+     return frame[key]
+ end
++-- These checks compare only the first return, including IsProtected's
++-- primary flag. Discard unused results before checking the observed value.
++function stockChartInk.receipt(fn,object,value)
++    if type(fn)~="function" then return false end
++    local ok,result=pcall(fn,object)
++    return ok and clean(result) and rawequal(result,value)
++end
+ local function permitsMeasurement(frame,key,expected)
+     local ok,fn=pcall(frameMember,frame,key)
+     if not ok or not clean(fn) then return false end
+     if fn==nil then return true end -- Older clients may not expose this predicate.
+-    return call(fn,frame)==expected
++    return stockChartInk.receipt(fn,frame,expected)
+ end
+ local function measurable(frame)
+     if not clean(frame) then return false end
+@@ -741,10 +748,6 @@
+ -- Cached coordinates do not prove local visibility. Check just one retained
+ -- body per accepted projection. Never show a parent, defeat an ancestor fade,
+ -- or restore withdrawn art. A native callback can revoke the bank mid-write.
+-function stockChartInk.receipt(fn,object,value)
+-    local result=call(fn,object)
+-    return clean(result) and rawequal(result,value)
+-end
+ function stockChartInk.localInk(host,parent,bank,count,path)
+     if not (path and count>0 and host and parent and host==overlay and parent==canvas and bank==lines and bank.walkPath==path and not bank.revoked and not host.nqtDunemaulMuted) then return end
+     local index=(bank.nqtProbe or 0)%count+1
