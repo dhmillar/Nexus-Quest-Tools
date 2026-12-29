@@ -946,7 +946,9 @@ local function line(i,w,h,ax,ay,bx,by,turnIn,artScale,waypoint,bounds,path)
         region.nqtEndX,region.nqtEndY=c,d
     end
     if not path and not region.nqtShown then
+        local bank=lines
         glow:Show();region:Show();region.nqtShown=true
+        bank.drained=nil
     end
     return true
 end
@@ -1375,8 +1377,13 @@ function AT.HideWorldQuestRoute(reason)
     if not modeWake.serving then modeWake.clear() end
     clearStitchedWake()
     worldRouteDisplay=type(reason)=="string" and reason or "hidden"
+    -- Keep revoking ownership on every withdrawal. A closed map can still
+    -- receive route updates. Skip only already confirmed presentation work.
+    local repeated=lines and lines.revoked
     if overlay then
-        call(overlay.Hide,overlay)
+        if not repeated or not stockChartInk.receipt(overlay.IsShown,overlay,false) then
+            call(overlay.Hide,overlay)
+        end
         if overlay.nqtDunemaulMuted then
             overlay:SetAlpha(1)
             overlay.nqtDunemaulMuted=nil
@@ -1384,15 +1391,27 @@ function AT.HideWorldQuestRoute(reason)
     end
     if lines then
         lines.walkPath,lines.revoked,lines.guard=nil,true,nil
-        for _,line in ipairs(lines) do
-            if line.nqtShown then
-                call(line.Hide,line)
-                if line.autoTrackGlow then call(line.autoTrackGlow.Hide,line.autoTrackGlow) end
-                line.nqtShown=false
+        -- The flag belongs to this canvas pool. Every reveal, including a
+        -- clipped-view callback, invalidates it even during nested withdrawals.
+        if not repeated or not lines.drained then
+            local pool=lines
+            local stamp=pool.paintTick
+            for _,line in ipairs(pool) do
+                if line.nqtShown then
+                    call(line.Hide,line)
+                    if line.autoTrackGlow then call(line.autoTrackGlow.Hide,line.autoTrackGlow) end
+                    line.nqtShown=false
+                end
             end
+            if pool==lines and pool.paintTick==stamp and pool.revoked then pool.drained=true end
         end
     end
-    if legend then stockChartInk.resetCaption();call(legend.SetText,legend,"") end
+    if legend then
+        stockChartInk.resetCaption()
+        if not repeated or not stockChartInk.receipt(legend.GetText,legend,"") then
+            call(legend.SetText,legend,"")
+        end
+    end
 end
 
 -- A closed or replaced view can rebuild its chart without replacing the
@@ -5734,6 +5753,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         for i=1,used do
             local r=lines[i]
             if not r.nqtShown then
+                local bank=lines
+                bank.drained=nil
                 r.nqtShown=true -- include both parts in error cleanup
                 local shown=stockChartInk.reveal(r.autoTrackGlow) and stockChartInk.reveal(r)
                 local alpha=shown and call(r.GetAlpha,r)
@@ -5765,6 +5786,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                     lines[i],lines[slot]=previous,r
                     r=previous
                 end
+                bank.drained=nil
                 r.nqtShown,lines.revealed=true,true
             end
         end

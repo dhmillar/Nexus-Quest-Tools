@@ -2797,10 +2797,16 @@ do
                 and rawequal(settings,AT.db) and rawequal(character,AT.char) and transfer==ticket
         end
         transfer=ticket
+        -- An empty queue can still have a spacing timer for a previous
+        -- send. Carry only its absolute deadline, never a message or callback.
+        local pacing=sendPending
         local keep=number(at) and number(ticket.started) and at>=ticket.started
+            and (not pacing or number(pacing.started) and at>=pacing.started)
             and at-ticket.started<=ticket.delay and eligible() and scanPending==ticket
+            and sendPending==pacing and not queue[1] and not sendBlocked
         AT.RefreshRankQuestAnnouncements()
-        if not keep or not eligible() then return end
+        if not keep or not eligible() or sendPending or sendBlocked or queue[1] then return end
+        if pacing then sendBlocked=pacing.started+pacing.delay end
         local fresh,entries,earned=prior,queue,{}
         for q,state in pairs(fresh) do
             local before=old[q]
@@ -3025,7 +3031,7 @@ do
         end
         if event=="QUEST_LOG_CRITERIA_UPDATE" and not eq(call(Q.IsOnQuest,a),true) then return end
         if active and event=="PLAYER_ENTERING_WORLD" and eq(a,false) and eq(b,false)
-            and scanPending and scanPending.logWake and not resumed and not queue[1] and not sendPending and not sendBlocked then
+            and scanPending and scanPending.logWake and not resumed and not queue[1] and not sendBlocked then
             pendingLogEntry(scanPending)
             transfer=nil
             return
