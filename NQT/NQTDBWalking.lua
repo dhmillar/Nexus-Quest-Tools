@@ -428,8 +428,48 @@ local function component(D,x,y)
     local n=D.cells
     local key=floor(x/n)*D.ny+floor(y/n)+1
     local row=data[key]
-    if type(row)~="string" or #row%5~=0 then return end
+    if type(row)~="string" then return end
     local at=(x%n)*n+y%n
+    -- Indexed 67x67 component labels. Every 64 cells start a fresh run.
+    -- 72 offsets delimit 71 blocks, followed by runs and the original
+    -- three-digit labels. Small tiles and older packages still use RLE.
+    local tag=row:byte(1)
+    if tag==126 or tag==33 then
+        if n~=67 or #row<145 then return end
+        local width=tag==126 and 2 or 3
+        local block=floor(at/64)
+        local a,b,c,d=row:byte(2+block*2,5+block*2)
+        local h,l=row:byte(144,145)
+        if not (digits[a] and digits[b] and digits[c] and digits[d] and digits[h] and digits[l]) then return end
+        local left,right,total=digits[a]*64+digits[b],digits[c]*64+digits[d],digits[h]*64+digits[l]
+        local labels=146+total*width
+        if left>=right or right>total or right-left>64 or labels>#row or (#row-labels+1)%3~=0 then return end
+        local cell=at%64
+        local stop=digits[row:byte(146+(right-1)*width)]
+        if stop~=(block==70 and 8 or 63) then return end
+        while left<right-1 do
+            local mid=floor((left+right-1)/2)
+            local last=digits[row:byte(146+mid*width)]
+            if not last then return end
+            if last<cell then left=mid+1 else right=mid+1 end
+        end
+        local offset=147+left*width
+        local idx=digits[row:byte(offset)]
+        if not idx then return end
+        if width==3 then
+            local low=digits[row:byte(offset+1)]
+            if not low then return end
+            idx=idx*64+low
+        end
+        local p=labels+idx*3
+        if p+2>#row then return end
+        local u,v,w=row:byte(p,p+2)
+        if not (digits[u] and digits[v] and digits[w]) then return end
+        local id=digits[u]*4096+digits[v]*64+digits[w]
+        if id>0 then return id end
+        return
+    end
+    if #row%5~=0 then return end
     for i=1,#row,5 do
         local a,b,c,d,e=row:byte(i,i+4)
         a,b,c,d,e=digits[a],digits[b],digits[c],digits[d],digits[e]

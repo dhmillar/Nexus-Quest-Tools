@@ -26,6 +26,13 @@ local function scheduleRewardSettle(callback)
     if not armed then callback() end
 end
 local function number(n) return type(n)=="number" and n==n and n>=0 and n<1e12 end
+-- Subscribe to broadcast item data only while a reward surface owns it.
+local function rewardEvents(frame,wanted)
+    local method=frame.UnregisterEvent
+    if wanted then method=frame.RegisterEvent end
+    pcall(method,frame,"GET_ITEM_INFO_RECEIVED")
+    pcall(method,frame,"ITEM_DATA_LOAD_RESULT")
+end
 local function itemEventRelevant(c,itemID,success)
     -- Older provider/fixture coverage without the interest contract remains
     -- compatible. New comparisons identify unresolved exact reward/gear IDs.
@@ -550,8 +557,20 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
     end
     if d.RegisterEvent then
         for _,event in ipairs({"PLAYER_EQUIPMENT_CHANGED","PLAYER_TALENT_UPDATE","ACTIVE_TALENT_GROUP_CHANGED",
-            "PLAYER_SPECIALIZATION_CHANGED","GET_ITEM_INFO_RECEIVED","ITEM_DATA_LOAD_RESULT",
+            "PLAYER_SPECIALIZATION_CHANGED",
             "PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED"}) do pcall(d.RegisterEvent,d,event) end
+        d:SetScript("OnHide",function(self)
+            rewardEvents(self,false)
+            self.rewardQueued=nil
+            local c=self.rewardCoverageData
+            if c and (type(c.itemEventIDs)~="table" or c.itemEventUnknown or next(c.itemEventIDs)) then
+                self.rewardDirty=true
+            end
+        end)
+        d:SetScript("OnShow",function(self)
+            rewardEvents(self,true)
+            if self.rewardDirty and self.area then self:RefreshRewards();showRewardState(self) end
+        end)
         d:SetScript("OnEvent",function(self,event,itemID,success)
             local itemEvent=event=="GET_ITEM_INFO_RECEIVED" or event=="ITEM_DATA_LOAD_RESULT"
             if itemEvent and not itemEventRelevant(self.rewardCoverageData,itemID,success) then return end
@@ -788,9 +807,14 @@ function AT.CreateLevelGuideUpgradeReminder()
         f:SetSize(310,51+math.min(4,#items)*39);f:Show()
     end
     events:SetScript("OnEvent",function(_,event,itemID,success)
-        if event=="QUEST_FINISHED" or event=="PLAYER_ENTERING_WORLD" then opened=false;queued=nil;lastCoverage=nil;hide();return end
+        if event=="QUEST_FINISHED" or event=="PLAYER_ENTERING_WORLD" then
+            if opened then rewardEvents(events,false) end
+            opened=false;queued=nil;lastCoverage=nil;hide();return
+        end
         if event=="PLAYER_REGEN_DISABLED" then queued=nil;lastCoverage=nil;hide();return end
-        if event=="QUEST_DETAIL" or event=="QUEST_COMPLETE" or event=="QUEST_PROGRESS" then opened=true;queued=nil;hide();update()
+        if event=="QUEST_DETAIL" or event=="QUEST_COMPLETE" or event=="QUEST_PROGRESS" then
+            rewardEvents(events,true)
+            opened=true;queued=nil;hide();update()
         elseif opened and QuestFrame and safe(QuestFrame.IsVisible,QuestFrame)==true then
             if event=="GET_ITEM_INFO_RECEIVED" or event=="ITEM_DATA_LOAD_RESULT" then
                 if not itemEventRelevant(lastCoverage,itemID,success) then return end
@@ -808,8 +832,8 @@ function AT.CreateLevelGuideUpgradeReminder()
             end
         else queued=nil;hide() end
     end)
-    for _,event in ipairs({"QUEST_DETAIL","QUEST_COMPLETE","QUEST_PROGRESS","QUEST_FINISHED","GET_ITEM_INFO_RECEIVED",
-        "ITEM_DATA_LOAD_RESULT","PLAYER_EQUIPMENT_CHANGED","PLAYER_TALENT_UPDATE","ACTIVE_TALENT_GROUP_CHANGED",
+    for _,event in ipairs({"QUEST_DETAIL","QUEST_COMPLETE","QUEST_PROGRESS","QUEST_FINISHED",
+        "PLAYER_EQUIPMENT_CHANGED","PLAYER_TALENT_UPDATE","ACTIVE_TALENT_GROUP_CHANGED",
         "PLAYER_SPECIALIZATION_CHANGED","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","PLAYER_ENTERING_WORLD"}) do
         pcall(events.RegisterEvent,events,event)
     end

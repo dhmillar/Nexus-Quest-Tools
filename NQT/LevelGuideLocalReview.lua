@@ -634,7 +634,6 @@ function AT.CreateLevelGuideLocalReview(parent,theme)
         self:PaintList();self:PaintDetail();self:PaintMap()
     end
     if p.RegisterEvent then
-        for _,e in ipairs({"GET_ITEM_INFO_RECEIVED","ITEM_DATA_LOAD_RESULT"}) do pcall(p.RegisterEvent,p,e) end
         p:SetScript("OnEvent",function(self,_,i,success)
             if paintingRewards or not id(i) or not shownRewardIDs[i] or not requested[i]
                 or not self:IsVisible() or not matches(self.snapshot) then return end
@@ -642,8 +641,14 @@ function AT.CreateLevelGuideLocalReview(parent,theme)
             else queueRewardRetry() end
         end)
     end
-    p:SetScript("OnShow",function(self) if matches(self.snapshot) then self:PaintDetail() end end)
+    p:SetScript("OnShow",function(self)
+        pcall(self.RegisterEvent,self,"GET_ITEM_INFO_RECEIVED")
+        pcall(self.RegisterEvent,self,"ITEM_DATA_LOAD_RESULT")
+        if matches(self.snapshot) then self:PaintDetail() end
+    end)
     p:SetScript("OnHide",function(self)
+        pcall(self.UnregisterEvent,self,"GET_ITEM_INFO_RECEIVED")
+        pcall(self.UnregisterEvent,self,"ITEM_DATA_LOAD_RESULT")
         resetRequests()
         for _,f in ipairs(self.rewardSlots) do closeTooltip(f) end
     end)

@@ -34249,7 +34249,15 @@ local function buildWindow()
         if self.guideEventsActive==want then return end
         self.guideEventsActive=want
         for _,e in ipairs(guideEvents) do
-            pcall(want and self.RegisterEvent or self.UnregisterEvent,self,e)
+            if want and e=="UNIT_AURA" and type(self.RegisterUnitEvent)=="function" then
+                local registered=safe(self.RegisterUnitEvent,self,e,"player")
+                local observed=safe(self.IsEventRegistered,self,e)
+                if not plain(registered) or registered~=true or not plain(observed) or observed~=true then
+                    self.guideEventsActive=nil -- retry on the next ordinary settings sync
+                end
+            else
+                pcall(want and self.RegisterEvent or self.UnregisterEvent,self,e)
+            end
         end
     end
     w:SetLevelGuideEvents(not (AT.db and AT.db.enabled==false))

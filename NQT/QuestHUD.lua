@@ -9478,8 +9478,14 @@ function lifecycle.eventReceipt(watcher,event,wanted,retries)
     if retry and retry.want==wanted then
         if not now or retry.at and retry.started and now>=retry.started and now<retry.at then return false end
     end
-    local method=wanted and watcher.RegisterEvent or watcher.UnregisterEvent
-    lifecycle.accepted(method,watcher,event)
+    -- Only this player's auras can wake the stock tracker mirror.
+    -- Keep the normal registration audit and existing event-side unit guard.
+    if wanted and event=="UNIT_AURA" and is(watcher.RegisterUnitEvent,"function") then
+        lifecycle.accepted(watcher.RegisterUnitEvent,watcher,event,"player")
+    else
+        local method=wanted and watcher.RegisterEvent or watcher.UnregisterEvent
+        lifecycle.accepted(method,watcher,event)
+    end
     if lifecycle.eventState(watcher,event)==wanted then retries[event]=nil;return true end
     retries[event]={want=wanted,started=now,at=now and now+.5}
     return false
