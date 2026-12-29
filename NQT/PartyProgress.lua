@@ -2254,7 +2254,15 @@ do
             local pending,transition,late=false,false,nil
             for i=1,32 do
                 local slot=ticket.slots[i]
-                if slot then
+                local sibling=not slot and ticket.attempt<=2 and ticket.siblings and ticket.siblings[i]
+                if sibling and sibling.heldBefore and not sibling.advanced and sibling.count>=0
+                    and state.rows[i]==sibling.row and sibling.row.heldSample
+                    and sibling.row.observedCount==sibling.count and sibling.row.label==sibling.label
+                    and finalCredit(sibling.row,field(list,i)) then
+                    if not current() then finish();return end
+                    sibling.row.completed=true;transition=true
+                    objectiveCompleteMessage(qid,state,sibling.row.kind,sibling.row.total,sibling.label,i)
+                elseif slot then
                 if not current() then finish();return end
                 local row=field(list,i)
                 local previous=state.rows[i]
@@ -2646,6 +2654,14 @@ do
                 if (not changed or slot.advanced or finalTransition and slot.heldBefore)
                     and rows[i]==slot.row and slot.row.completed==false and slot.row.earlyWakeCount~=slot.count then
                     retryObjective(qid,state,i,slot.row,slot.label,slot.count)
+                    -- A partial publication can precede another row's credit.
+                    -- Share only this already armed read. Do not consume a
+                    -- sibling's future wake or schedule another confirmation.
+                    local ticket=objectiveRetries[qid]
+                    if slot.advanced and slot.heldBefore and not finalTransition and ticket
+                        and ticket.state==state and ticket.slots[i] and ticket.slots[i].row==slot.row then
+                        ticket.siblings=earlyRows
+                    end
                 end
             end
         end
