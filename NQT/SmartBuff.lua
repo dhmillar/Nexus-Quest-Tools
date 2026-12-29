@@ -2445,7 +2445,8 @@ local function shiftForms()
         local _,_,_,id=call(GetShapeshiftFormInfo,i)
         if type(id)~="number" or id<=0 or id%1~=0 then return nil,"Shapeshift forms are still loading." end
         local key=shiftIDs[id]
-        if key then
+        -- Keep native stance indices intact even when Travel is opted out.
+        if key and (key~="travel" or AT.db and safe(AT.db.smartShiftTravel)==true) then
             local name=spellName(id)
             if type(name)~="string" or name=="" or #name>160 or name:find("[%c%[%];/|!]") then
                 return nil,"A learned form's spell name is not ready."
@@ -2555,12 +2556,20 @@ function AT.RefreshSmartShift()
     end
     return AT.SyncSmartShiftAction(command,false)
 end
-function AT.SetSmartShiftPreference(key)
-    if not AT.db or not ordinary(key) or key~="bear" and key~="cat" then return false,"Choose Bear or Cat." end
-    normalizeShiftPreference(key)
+local function shiftPreferenceChanged()
     if call(InCombatLockdown)~=false then return true,"Smart Shift preference saved. The macro will update when combat ends." end
     local ok,why=AT.RefreshSmartShift()
     return true,ok==false and why or nil
+end
+function AT.SetSmartShiftPreference(key)
+    if not AT.db or not ordinary(key) or key~="bear" and key~="cat" then return false,"Choose Bear or Cat." end
+    normalizeShiftPreference(key)
+    return shiftPreferenceChanged()
+end
+function AT.SetSmartShiftTravel(enabled)
+    if not AT.db or not ordinary(enabled) or type(enabled)~="boolean" then return false end
+    AT.db.smartShiftTravel=enabled
+    return shiftPreferenceChanged()
 end
 function AT.PickupSmartShiftMacro()
     if not AT.db or AT.db.enabled==false then return false,"Enable NQT first." end

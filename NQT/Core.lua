@@ -89,6 +89,7 @@ local defaults = {
     smartDebuffSize = 56,
     smartShiftBear = true,
     smartShiftCat = false,
+    smartShiftTravel = false,
     gathererEnabled = false,
     groupEscortConfirm = true,
     gathererStyle = "arrow",

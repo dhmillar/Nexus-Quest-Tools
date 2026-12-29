@@ -559,21 +559,48 @@ local function paintMeter()
     local level=number(read(UnitLevel,"player"))
     local cap=number(read(UnitXPMax,"player"))
     local xp=number(read(UnitXP,"player"))
-    local maxLevel=number(read(GetMaxPlayerLevel))
+    if not level or level<=0 then return nil,"Waiting for readable player level." end
+    local known,capReader=member(ordinaryTable(GameRulesUtil),"IsPlayerAtEffectiveMaxLevel")
+    local atCap=read(capReader)
+    if known and capReader==nil then
+        local maxLevel=number(read(GetMaxPlayerLevel))
+        if maxLevel and maxLevel>0 then atCap=level>=maxLevel end
+    end
+    local disabled=read(IsXPUserDisabled)
+    if atCap==true then return nil,"XP bar hidden at maximum level." end
+    if disabled==true then return nil,"XP gain is disabled." end
+    if atCap~=false or disabled~=false or not cap or cap<=0 or not xp or xp<0 or xp>=cap then
+        return nil,"Waiting for readable player XP."
+    end
     local other=_G["WowdeeXPBar"]
-    if not ordinary(other) or other and (not accessible(other) or read(other.IsVisible,other)~=false)
-        or not level or not maxLevel or level>=maxLevel or not cap or cap<=0 or not xp or xp<0 or xp>=cap
-        or read(IsXPUserDisabled)==true then return end
+    if ordinary(other) and other and accessible(other) and read(other.IsVisible,other)==true then
+        local opacity=number(read(other.GetEffectiveAlpha,other))
+        if not opacity or opacity>0 then
+            return nil,"Wowdee's XP bar is visible. Turn off its XP bar, then recheck Replace XP Bar."
+        end
+    end
+    -- A missing, hidden or already transparent stock bar needs no mask.
+    -- Only adopt an ordinary visible Experience slot after our own paint succeeds.
     local bar,parent,index=playerBar()
-    if not bar or not writable(bar) then return end
     local lease=meter.mask
     if lease and (lease.bar~=bar or lease.container~=parent) then
         releaseMeter()
-        if meter.mask then return end
+        if meter.mask then return nil,"Waiting to restore the previous XP bar." end
         lease=nil
     end
-    if lease and alpha(bar)~=0 then meter.mask=nil;return end
-    if not lease and (read(InCombatLockdown)~=false or alpha(bar)~=1) then return end
+    local mask=false
+    if bar then
+        local opacity=alpha(bar)
+        if lease and opacity~=0 then
+            if opacity then meter.mask=nil end
+            return nil,"The stock XP bar changed. Waiting for its next update."
+        end
+        if not lease and opacity~=0 then
+            if read(InCombatLockdown)~=false then return nil,"XP replacement will retry after combat." end
+            if opacity~=1 or not writable(bar) then return nil,"The visible stock XP bar cannot be safely replaced." end
+            mask=true
+        end
+    end
     local width=number(read(UIParent.GetWidth,UIParent))
     if not width or width<100 then return end
     local w=math_min(840,width-24)
@@ -627,7 +654,7 @@ local function paintMeter()
     labels.progress:SetWidth(w-right-14)
     f:Show()
     if read(f.IsVisible,f)~=true or (number(read(f.GetEffectiveAlpha,f)) or 0)<=0 then return end
-    if not lease then
+    if mask and bar then
         meter.mask={bar=bar,container=parent,index=index,original=1}
         if not writeAlpha(bar,0) then return end
     end
@@ -635,7 +662,11 @@ local function paintMeter()
 end
 
 local meterEvents={"QUEST_LOG_UPDATE","QUEST_WATCH_UPDATE","UPDATE_EXHAUSTION","UI_SCALE_CHANGED","DISPLAY_SIZE_CHANGED","ENABLE_XP_GAIN","DISABLE_XP_GAIN"}
+function AT.GetXPMeterStatus()
+    return meter.reason
+end
 function AT.RefreshPlayerXPBar()
+    meter.reason=nil
     local db = AT.db
     local wanted = not not (db and db.enabled ~= false and db.playerXPPercent)
     local replace=db and db.enabled~=false and db.xpMeter==true or false
@@ -651,12 +682,17 @@ function AT.RefreshPlayerXPBar()
         local edit=EditModeManagerFrame
         local editing=edit and read(edit.IsEditModeActive,edit)
         if not edit or editing==false then
-            local ok,painted=pcall(paintMeter)
-            if ok and painted then return end
+            local ok,painted,reason=pcall(paintMeter)
+            if ok and painted then return true end
+            releaseMeter()
+            watchRecovery()
+            meter.reason=ok and reason or "XP bar could not be displayed. Check the interface layout."
+            return false,meter.reason
         end
         releaseMeter()
         watchRecovery()
-        return
+        meter.reason="Exit Edit Mode to show the XP bar."
+        return false,meter.reason
     elseif meter.frame or meter.mask then
         releaseMeter()
         meter.dirty,meter.session=true,nil

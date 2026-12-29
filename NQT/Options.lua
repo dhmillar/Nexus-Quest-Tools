@@ -597,6 +597,14 @@ local function buildPanel()
                 refreshPanel()
                 return
             end
+            if key=="smartShiftTravel" then
+                if AT.SetSmartShiftTravel then
+                    local _,why=AT.SetSmartShiftTravel(self:GetChecked() and true or false)
+                    if why and AT.Say then AT.Say(why) end
+                end
+                refreshPanel()
+                return
+            end
             if key=="smartShiftBear" or key=="smartShiftCat" then
                 if AT.SetSmartShiftPreference then
                     local choose=self:GetChecked() and key or (key=="smartShiftBear" and "smartShiftCat" or "smartShiftBear")
@@ -617,6 +625,14 @@ local function buildPanel()
             local was=AT.db[key]
             local checked=self:GetChecked() and true or false
             if key=="enabled" then setGlobalEnabled(checked) else AT.db[key]=checked end
+            if key=="xpMeter" then
+                if AT.RefreshPlayerXPBar then
+                    local shown,why=AT.RefreshPlayerXPBar()
+                    if checked and not shown and AT.Say then AT.Say(why or "Enable NQT to show the XP bar.") end
+                elseif checked and AT.Say then AT.Say("XP bar module unavailable.") end
+                refreshPanel()
+                return
+            end
             if key=="groupEscortConfirm" then
                 if AT.RefreshEscortConfirm then AT.RefreshEscortConfirm() end
                 refreshPanel();return
@@ -664,7 +680,14 @@ local function buildPanel()
         if check.SetHitRectInsets and text.GetStringWidth then
             check:SetHitRectInsets(0, -(width and width-30 or 5+text:GetStringWidth()), 0, 0)
         end
-        AT.AttachSettingsTooltip(check, label, hint)
+        if key=="xpMeter" then
+            AT.AttachSettingsTooltip(check,function()
+                local why=AT.db.xpMeter and AT.GetXPMeterStatus and AT.GetXPMeterStatus()
+                return why and (label.." - "..why) or label
+            end,hint)
+        else
+            AT.AttachSettingsTooltip(check, label, hint)
+        end
         checks[key] = check
     end
     local function characterCard(top,bottom,label)
@@ -926,13 +949,15 @@ local function buildPanel()
         "Prefer Bear (Dire Bear when learned). Falls back to Cat until learned.",19)
     option(druid,"smartShiftCat","Cat priority",-264,
         "Prefer Cat. Falls back to Bear until learned.",291)
+    option(druid,"smartShiftTravel","Travel Priority",-300,
+        "Prefer learned Travel Form outdoors out of combat. Off keeps Bear or Cat priority. Aquatic still comes first when swimming.",291,220)
     setupButton(druid,"Place Smart Shift macro",180,19,-300,function()
         if not AT.PickupSmartShiftMacro then return end
         local ok,why=AT.PickupSmartShiftMacro()
         if not ok and why and AT.Say then AT.Say(why) end
     end,false,"Drag the native Smart Shift macro to your action bar. Its tooltip/icon follows the next eligible cast.")
     makeText(druid,"GameFontHighlightSmall",-333,"Water: Aquatic ↔ preferred. Combat: Bear ↔ Cat.")
-    makeText(druid,"GameFontHighlightSmall",-354,"Out of combat: Travel; press again to return to your preferred form.")
+    makeText(druid,"GameFontHighlightSmall",-354,"Travel Priority: outdoors out of combat. Press again to return.")
 
     option(nameplates, "vendorIcons", "Vendor Icons", -12, "Show service icons for vendors and trainers with usable nameplates. Includes fixed-size NPC names and subtitles where WoW provides editable nameplates. The quest marker is untouched.")
     option(nameplates, "friendlyNames", "Friendly Names", -109,
@@ -1081,7 +1106,7 @@ local function buildPanel()
         end,false,"Set the shape of the Kill-to-Level Counter. Position, size and calibrated XP are retained.")
     end
     option(general,"xpMeter","Replace XP Bar",-329,
-        "Show a double-size XP bar with ready quest XP, rested XP and session pace. Drag to move or right-click to lock. Disable Wowdee's XP bar first. Off by default.",310,220)
+        "Show a double-size XP bar with ready quest XP, rested XP and session pace. Drag to move or right-click to lock. If Wowdee's XP bar is visible, turn it off first. Off by default.",310,220)
     option(general,"groupEscortConfirm","Confirm group escort quests",-291,
         "Ask Yes or No before starting escort or group-event quests from the normal quest Accept button. Uncataloged group offers are also confirmed. On by default.",310,250)
     option(general,"dungeonFinderTools","Enable LFG Filters",-257,

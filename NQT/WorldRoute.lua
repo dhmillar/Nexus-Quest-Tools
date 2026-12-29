@@ -4905,7 +4905,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         and not (pad or m or ownCanvas) and snapshot.path.current71542Graph==true
     lines.revoked,lines.revealed,lines.guard=nil,nil,nil
     lines.leading=nil
-    local clippedStrokes
+    local clippedStrokes,outsidePort
     local watchClipped=stitch and not (pad or m or ownCanvas or flight) and port and waypoint and status=="routed"
         and walk and #snapshot.path.waypoints<=128 and snapshot.selected and snapshot.selected.map==id
         and finite(stitch.version) and stitch.version>=7 and type(port.GetRect)=="function" and type(canvas.GetRect)=="function"
@@ -5345,10 +5345,30 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             if p then return p[1],p[2],p[3] end
         end
         local a,b,edge=at(first)
+        -- A stock ScrollFrame already clips its child continuously during pan.
+        -- Keep bounded, verified same-chart runs on that child between paints.
+        -- Custom canvases and larger paths retain software viewport clipping.
+        local nativeBounds
+        if viewBounds~=stockChartInk.full and not (pad or m or stitch or ownCanvas or child or layered or flight)
+            and path.current71542Graph==true and last-first<=64 and snapshot.selected and snapshot.selected.map==id
+            and measurable(port) and measurable(canvas) and rawequal(port.Child,canvas)
+            and stockChartInk.receipt(port.IsProtected,port,false)
+            and stockChartInk.receipt(call(frameMember,port,"GetScrollChild"),port,canvas)
+            and stockChartInk.receipt(canvas.GetParent,canvas,port) then
+            nativeBounds=stockChartInk.full
+            for i=first,last do
+                if path.waypoints[i].map~=id then nativeBounds=nil;break end
+            end
+            if nativeBounds then outsidePort=true end
+        end
         local headX,headY,tailX,tailY
         local function flush()
             if headX then
-                if line(used+1,w,h,headX,headY,tailX,tailY,turnIn,artScale,waypoint,nil,path) then
+                if line(used+1,w,h,headX,headY,tailX,tailY,turnIn,artScale,waypoint,nativeBounds,path) then
+                    if outsidePort then
+                        local x1,y1,x2,y2=clip(headX,headY,tailX,tailY)
+                        if x1 and math.abs(x1-x2)+math.abs(y1-y2)>=.00001 then outsidePort=nil end
+                    end
                     used=used+1
                     clippedStrokes=nil
                 elseif watchClipped and used==0 then
@@ -5412,7 +5432,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             -- The existing stock commit rechecks this after the final rectangle read.
             stockWitness=window.current
         end
-        if used>0 then
+        if used>0 and not outsidePort then
             text=(path.transitLeg and "WALK TO TRANSIT  |  DOTTED = NEXT TERRAIN POINT" or path.caveLayered and "MULTI-LEVEL WALK  |  DOTTED = NEXT TERRAIN POINT" or path.gromgolApproach and "ZEPPELIN APPROACH ONLY  |  TOWER WALK NOT VERIFIED"
                 or path.freewindApproach and "LIFT APPROACH ONLY  |  PLATFORM NOT VERIFIED" or snapshot.caveStaging and "CAVE STAGING POINT ONLY" or waypoint and "WALK TO WAYPOINT" or guide and "WALK TO QUEST START" or path.verifiedTurnInApproach and "WALK TO VERIFIED TURN-IN" or path.observedApproach and "WALK TO OBSERVED QUEST AREA" or status=="road" and "ROAD-AWARE WALK" or "WALKING ROUTE")
             if path.swApproach or path.current71542Approach then
@@ -5713,7 +5733,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     elseif flight then stockChartInk.tint(2,.62,.88,1)
     elseif waypoint then stockChartInk.tint(3,.40,.75,1)
     elseif turnIn then stockChartInk.tint(4,.42,1,.38) else stockChartInk.tint(5,1,.85,.30) end
-    worldRouteDisplay=used>0 and ((bearing and "direct bearing only (" or "walking path (")..(pad and "OpenMap controller" or m and "MapWise" or stitch and "OpenMap" or "Blizzard")..")")
+    worldRouteDisplay=used>0 and not outsidePort and ((bearing and "direct bearing only (" or "walking path (")..(pad and "OpenMap controller" or m and "MapWise" or stitch and "OpenMap" or "Blizzard")..")")
         or walk and "path outside view or projection unavailable"
         or pad and pad.caveLabel and "cave staging (OpenMap controller)"
         or flight and "travel advice only"
@@ -5729,7 +5749,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         and rawequal(map,returnLease.old.map) and rawequal(snapshot.path,returnLease.old.path)) then
         stockChartInk.returnLease=nil
     end
-    if used>0 and waypoint and walk and status=="routed" and not (pad or m or stitch or ownCanvas or flight) then
+    if used>0 and not outsidePort and waypoint and walk and status=="routed" and not (pad or m or stitch or ownCanvas or flight) then
         local record=stockChartInk.paint or {}
         if record.path~=snapshot.path then
             record.character,record.settings=AT.char,AT.db
@@ -5813,12 +5833,12 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     stockChartInk.retire(used)
     if walk and not mute then pcall(stockChartInk.localInk,overlay,canvas,lines,used,snapshot.path) end
     if used>0 and pad and pad.commitNativeItemPaint then call(pad.commitNativeItemPaint) end
-    if used>0 and kind=="selected" and nav==quest and (quest==4290 or quest==3881)
+    if used>0 and not outsidePort and kind=="selected" and nav==quest and (quest==4290 or quest==3881)
         and status=="routed" and walk and id==1449 and not (turnIn or guide or flight or pad or m or stitch or ownCanvas
             or chartInk or modeInk or recoveryUsed or snapshot.caveStaging or snapshot.metricWitness) then
         call(AT.RecordStockItemWatchPrior,snapshot,map,canvas)
     end
-    if used>0 and (kind=="nearby" or kind=="hud") and nav==quest and status=="routed" and walk
+    if used>0 and not outsidePort and (kind=="nearby" or kind=="hud") and nav==quest and status=="routed" and walk
         and not (turnIn or guide or flight or pad or m or stitch or ownCanvas or chartInk or modeInk
             or recoveryUsed or snapshot.caveStaging or snapshot.zeppelinStop or snapshot.metricWitness)
         and ordinaryStockNil(OpenMapAPI) and ordinaryStockNil(OpenMap) and ordinaryStockNil(MapWiseAPI)
