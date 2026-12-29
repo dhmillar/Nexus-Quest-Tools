@@ -5,65 +5,66 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2517
-+## Version: 1.5.2518
+-## Version: 1.5.2518
++## Version: 1.5.2519
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Route.lua b/NQT/Route.lua
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -5957,13 +5957,22 @@
-         return ink.current(p,d,false) and ink.committed==p and p.atomicInk==t
-             and scopeQuest==quest and selectionSource==t.source
-     end
-+    -- A second GetPlayerFacing sample can become ordinary nil after a
-+    -- usable first one. It cannot authorize a transform or commit, but
-+    -- the existing strokes may survive on the independently proved walk.
-+    local lostFacing=false
-     local function valid()
--        if not geometryCurrent() then return false end
-+        if lostFacing or not geometryCurrent() then return false end
-         if gap then return true end
-         local w,h,r,m,rot,a=ink.readCommittedCamera(t)
--        return w==W and h==H and r==R and m==shape and rot==rotating and a==facing
--    end
--    if not valid() then return false end
-+        if w~=W or h~=H or r~=R or m~=shape or rot~=rotating then return false end
-+        lostFacing=rot==true and a==nil
-+        return not lostFacing and a==facing
+diff --git a/NQT/Walking.lua b/NQT/Walking.lua
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -93,26 +93,35 @@
+ 
+ -- On Forever a native pin can still be placed after Blizzard switches which
+ -- thing is super-tracked. Placement, not super-tracking, owns navigation.
++-- Read each request afresh. A missing pin needs neither a temporary
++-- point nor a per-call closure. A position fault must preserve the
++-- chart already read from this pin for scoped projection.
++local function readWaypointPosition(pin)
++    local pos=pin.position
++    if clean(pos) and pos then
++        local x,y=pos:GetXY()
++        return x,y
 +    end
-+    local function canKeep()
-+        return valid() or lostFacing and geometryCurrent()
++    return nil,nil
++end
++local function sampleNativeWaypoint()
++    local pin=C_Map and C_Map.GetUserWaypoint and C_Map.GetUserWaypoint()
++    if not clean(pin) then return nil,nil,true end
++    if not pin then return nil,nil,nil,pin==nil end
++    local chart=pin.uiMapID
++    local ok,x,y=pcall(readWaypointPosition,pin)
++    if not finite(chart) or chart<=0 or chart%1~=0 then return nil,nil,true end
++    if ok and finite(x) and finite(y) and x>=0 and x<=1 and y>=0 and y<=1 and (x~=0 or y~=0) then
++        return {map=chart,x=x,y=y}
 +    end
-+    if not canKeep() then return false end
-     if checkOnly then return true end
-     local previous=p.minimapSegment or snap.segment
-     if not finite(previous) then return false end
-@@ -5983,7 +5992,7 @@
-     end
-     if not best or best>3.5^2 and not (d.headOnly and segment==1 and fraction==0) then return false end
-     local last=p.committedDryState
--    if gap then
-+    if gap or lostFacing then
-         p.committedDryState=nil
-     elseif not (last and last.x==d.origin.x and last.y==d.origin.y and last.segment==segment and last.fraction==fraction
-         and last.W==W and last.H==H and last.R==R and last.shape==shape
-@@ -5994,7 +6003,7 @@
-         local done,committed
-         if ok then done,committed=pcall(ink.commit,count,valid) end
-         if not done or not committed then
--            if ink.retiring or not ink.abort() or not valid() then return false end
-+            if ink.retiring or not ink.abort() or not canKeep() then return false end
-             -- The old bank is intact. Only the world view gets the fresh trim
-             -- until a complete minimap replacement can be committed.
-             p.committedDryState=nil
-@@ -6006,7 +6015,7 @@
-             p.minimapRotating,p.minimapCosine,p.minimapSine=rotating,d.cosine,d.sine
-             p.minimapOrigin=d.origin;p.minimapAt=call(GetTime)
-         end
--    elseif not valid() then return false end
-+    elseif not canKeep() then return false end
-     p.turn,p.turnBasis=nil,nil
-     clearTurnCue()
-     watchedSwitch.frozenInk=true
++    return nil,chart
++end
+ local function rawNativeWaypoint()
+-    local chart,hidden,definiteNil
+-    local ok,id,x,y=pcall(function()
+-        local pin=C_Map and C_Map.GetUserWaypoint and C_Map.GetUserWaypoint()
+-        if not clean(pin) then hidden=true;return end
+-        if not pin then definiteNil=pin==nil;return end
+-        chart=pin.uiMapID
+-        local pos=pin.position
+-        -- A returned waypoint object is not the same as a readable nil.
+-        -- Scoped projection still gets first refusal when its chart is known.
+-        if not clean(pos) or not pos then hidden=true;return end
+-        local x,y=pos:GetXY()
+-        if not finite(chart) or chart<=0 or chart%1~=0
+-            or not finite(x) or not finite(y) then hidden=true end
+-        return chart,x,y
+-    end)
+-    local point={map=id,x=x,y=y}
+-    if ok and goodPlace(point) and (x~=0 or y~=0) then return point end
+-    if finite(chart) and chart>0 and chart%1==0 then return nil,chart end
+-    return nil,nil,not ok or hidden,definiteNil
++    local ok,point,chart,hidden,definiteNil=pcall(sampleNativeWaypoint)
++    if not ok then return nil,nil,true,nil end
++    if point then return point end
++    if chart then return nil,chart end
++    return nil,nil,hidden,definiteNil
+ end
+ 
+ local nativeEventGuard,nativeClearedReceipt
