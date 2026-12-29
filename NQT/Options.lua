@@ -551,7 +551,7 @@ local function buildPanel()
         "Quest tracking, drops, and party progress.","Instance maps, the live minimap, and boss markers.",
         "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor and friendly player nameplates.","Item locks and gear item levels.","Find solo players in WoW Forever\'s Group Finder.","Choose nearby gathering-object markers."}
     local pages,tabs,containers,pageLayouts,pageHeights={},{},{},{},{}
-    local contentHeights={520,623,390,405,340,515,545,220,235,720}
+    local contentHeights={615,623,390,405,340,515,545,220,235,720}
     local function showPage(which)
         for i,container in ipairs(containers) do
             container:SetShown(i==which)
@@ -625,11 +625,11 @@ local function buildPanel()
             local was=AT.db[key]
             local checked=self:GetChecked() and true or false
             if key=="enabled" then setGlobalEnabled(checked) else AT.db[key]=checked end
-            if key=="xpMeter" then
+            if key=="xpMeter" or key=="xpMeterInvert" then
                 if AT.RefreshPlayerXPBar then
                     local shown,why=AT.RefreshPlayerXPBar()
-                    if checked and not shown and AT.Say then AT.Say(why or "Enable NQT to show the XP bar.") end
-                elseif checked and AT.Say then AT.Say("XP bar module unavailable.") end
+                    if key=="xpMeter" and checked and not shown and AT.Say then AT.Say(why or "Enable NQT to show the XP bar.") end
+                elseif key=="xpMeter" and checked and AT.Say then AT.Say("XP bar module unavailable.") end
                 refreshPanel()
                 return
             end
@@ -996,7 +996,7 @@ local function buildPanel()
         slider:SetScript("OnValueChanged",function(_,v)
             v=normalize and normalize(v) or math.floor(v+.5)
             formatValue(v)
-            if AT.db[key]==v then return end
+            if (not issecretvalue or not issecretvalue(AT.db[key])) and AT.db[key]==v then return end
             AT.db[key]=v
             local apply=refresh or AT.RefreshFriendlyDisplay
             if apply then apply() end
@@ -1107,6 +1107,20 @@ local function buildPanel()
     end
     option(general,"xpMeter","Replace XP Bar",-329,
         "Show a double-size XP bar with ready quest XP, rested XP and session pace. Drag to move or right-click to lock. If Wowdee's XP bar is visible, turn it off first. Off by default.",310,220)
+    option(general,"xpMeterInvert","Invert Text Position",-374,
+        "Put level progress and XP pace directly below the bar so the fill can sit against the top edge.",310,240)
+    local function xpSlider(key,title,y,x,lo,hi,default,suffix,help)
+        local function normalize(v)
+            if issecretvalue and issecretvalue(v) then return default end
+            if type(v)~="number" or v~=v or v==math.huge or v==-math.huge then return default end
+            return math.min(hi,math.max(lo,math.floor(v+.5)))
+        end
+        local function apply() if AT.RefreshPlayerXPBar then AT.RefreshPlayerXPBar() end end
+        sizeSlider(key,title,y,lo,hi,1,default,suffix,help,apply,x,220,general,nil,normalize)
+    end
+    xpSlider("xpMeterWidth","XP bar width",-374,19,320,1600,840," px","Set the fill width before scaling. The meter fits the screen.")
+    xpSlider("xpMeterHeight","XP bar height",-418,19,12,64,28," px","Set the fill height independently of the text.")
+    xpSlider("xpMeterScale","XP bar scale",-418,314,50,200,100,"%","Scale the entire meter, including both text lines.")
     option(general,"groupEscortConfirm","Confirm group escort quests",-291,
         "Ask Yes or No before starting escort or group-event quests from the normal quest Accept button. Uncataloged group offers are also confirmed. On by default.",310,250)
     option(general,"dungeonFinderTools","Enable LFG Filters",-257,

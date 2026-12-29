@@ -419,6 +419,7 @@ local function playerBar()
     for _,container in ipairs(ordinaryTable(manager.barContainers)) do
         if accessible(container) then
             after(container,"ApplyPendingBarToShow")
+            after(container,"UpdateDividers")
             local bar=ordinaryTable(container.bars)[idx]
             if accessible(bar) then
                 if writable(bar) then watchVisibility(bar) end
@@ -428,13 +429,82 @@ local function playerBar()
         end
     end
 end
+-- The Experience widget, container border and pooled divider frames are
+-- siblings. Never dim the container itself (its fades and next bar are shared).
+local function ownsXP(r)
+    local c,b=r.container,r.bar
+    return accessible(c) and accessible(b) and rawequal(ordinaryTable(c.bars)[r.index],b)
+        and rawequal(read(c.GetShownBar,c),b) and rawequal(read(b.GetParent,b),c)
+        and read(b.IsVisible,b)==true
+end
+local function restoreArt(r,keep)
+    local complete=true
+    for region,original in pairs(r.art) do
+        if not (keep and keep[region]) then
+            local a=accessible(region) and alpha(region)
+            if a and (a~=0 or accessible(r.container) and rawequal(read(region.GetParent,region),r.container)
+                and writeAlpha(region,original)) then
+                r.art[region]=nil
+            else
+                complete=false
+            end
+        end
+    end
+    return complete
+end
+local function maskArt(r)
+    local c=r.container
+    local known,border=member(c,"BarFrameTexture")
+    local available,pool=member(c,"HorizontalDividersPool")
+    if not known or not available or not ownsXP(r) then return false end
+    local active={}
+    if border~=nil then
+        if not accessible(border) then return false end
+        active[border]=true
+    end
+    if pool~=nil then
+        if type(pool)~="table" then return false end
+        local ok,enumerate=member(pool,"EnumerateActive")
+        if not ok or type(enumerate)~="function" then return false end
+        local count=0
+        for tick in enumerate(pool) do
+            count=count+1
+            if count>128 or not accessible(tick) or read(pool.IsActive,pool,tick)~=true then return false end
+            active[tick]=true
+        end
+    end
+    if not restoreArt(r,active) then return false end
+    for region in pairs(active) do
+        if not rawequal(read(region.GetParent,region),c) then return false end
+        local a=alpha(region)
+        if not a then return false end
+        if a~=0 then
+            r.art[region]=nil
+            if read(InCombatLockdown)~=false or not writable(region) or not ownsXP(r) then return false end
+            if rawequal(region,border) then
+                local ok,current=member(c,"BarFrameTexture")
+                if not ok or not rawequal(current,region) then return false end
+            else
+                local ok,current=member(c,"HorizontalDividersPool")
+                if not ok or not rawequal(current,pool) or read(pool.IsActive,pool,region)~=true then return false end
+            end
+            r.art[region]=a
+            if not writeAlpha(region,0) then return false end
+        end
+    end
+    return ownsXP(r) and alpha(r.bar)==0
+end
 local function releaseMeter()
     local r=meter.mask
-    if r and accessible(r.container) and accessible(r.bar) then
-        local current=alpha(r.bar)
-        if current and current~=0 then meter.mask=nil
-        elseif current==0 and rawequal(ordinaryTable(r.container.bars)[r.index],r.bar)
-            and rawequal(read(r.bar.GetParent,r.bar),r.container) and writeAlpha(r.bar,r.original) then meter.mask=nil end
+    if r then
+        local restored=restoreArt(r)
+        if accessible(r.container) and accessible(r.bar) then
+            local current=alpha(r.bar)
+            if current and current~=0 then r.original=nil
+            elseif current==0 and r.original and rawequal(ordinaryTable(r.container.bars)[r.index],r.bar)
+                and rawequal(read(r.bar.GetParent,r.bar),r.container) and writeAlpha(r.bar,r.original) then r.original=nil end
+        end
+        if restored and not r.original then meter.mask=nil end
     end
     if meter.frame then meter.frame:Hide() end
 end
@@ -598,7 +668,7 @@ local function paintMeter(allowMask)
     local bar,parent,index
     if allowMask or meter.mask then bar,parent,index=playerBar() end
     local lease=meter.mask
-    if lease and (lease.bar~=bar or lease.container~=parent) then
+    if lease and (not allowMask or not lease.original or lease.bar~=bar or lease.container~=parent) then
         releaseMeter()
         if meter.mask then return nil,"Waiting to restore the previous XP bar." end
         lease=nil
@@ -607,7 +677,6 @@ local function paintMeter(allowMask)
     if bar then
         local opacity=alpha(bar)
         if lease and opacity~=0 then
-            if opacity then meter.mask=nil end
             return nil,"The stock XP bar changed. Waiting for its next update."
         end
         if allowMask and not lease and opacity~=0 then
@@ -618,21 +687,48 @@ local function paintMeter(allowMask)
     end
     local width=number(read(UIParent.GetWidth,UIParent))
     if not width or width<100 then return end
-    local w=math_min(840,width-24)
+    local db=AT.db
+    local function setting(key,lo,hi,default)
+        return math_min(hi,math_max(lo,math_floor((number(db[key]) or default)+.5)))
+    end
+    local requested=setting("xpMeterWidth",320,1600,840)
+    local height=setting("xpMeterHeight",12,64,28)
+    local scale=setting("xpMeterScale",50,200,100)/100
+    local available=number(read(UIParent.GetHeight,UIParent))
+    if available and available>0 then scale=math_min(scale,(available-4)/(height+64)) end
+    if scale<=0 then return end
+    local w=math_min(requested*scale,width-24)
+    local fill=height*scale
+    local inverted=ordinary(db.xpMeterInvert) and db.xpMeterInvert==true
+    local gap=math_max(1,2*scale)
+    local textSize=math_max(8,math_floor(math_min(24*scale,w/25)))
+    local inner=w-2*gap
     if not meter.frame then meter.frame=buildMeter() end
     local f=meter.frame
     local labels=meter.labels
-    if f.width~=w or f.settings~=AT.db then
-        local textSize=math_max(12,math_floor(24*w/840))
-        f:SetSize(w,44+2*textSize)
-        position(f)
-        f.width,f.settings=w,AT.db
-        for _,label in ipairs({labels.progress,labels.rate}) do
-            local font=label:GetFont()
-            label:SetFont(font,textSize,"OUTLINE")
+    local function layout(size)
+        local line=size+gap*2
+        local block=2*(line+gap)
+        local offset=inverted and block or 0
+        if f.width~=w or f.settings~=db or labels.fill~=fill or labels.size~=size
+            or labels.offset~=offset or labels.gap~=gap then
+            f:SetSize(w,fill+block)
+            if not f.dragDB then position(f) end
+            f.width,f.settings=w,db
+            labels.fill,labels.size,labels.offset,labels.gap=fill,size,offset,gap
+            for _,label in ipairs({labels.progress,labels.rate}) do
+                local font=label:GetFont()
+                label:SetFont(font,size,"OUTLINE")
+                label:SetWidth(inner)
+                label:ClearAllPoints()
+            end
+            local left=inverted and "TOPLEFT" or "BOTTOMLEFT"
+            local right=inverted and "TOPRIGHT" or "BOTTOMRIGHT"
+            local direction=inverted and -1 or 1
+            labels.progress:SetPoint(left,f,left,gap,direction*(fill+gap))
+            labels.rate:SetPoint(right,f,right,-gap,direction*(fill+line+2*gap))
         end
-        labels.progress:SetPoint("BOTTOMLEFT",f,"BOTTOMLEFT",4,34)
-        labels.rate:SetPoint("BOTTOMRIGHT",f,"BOTTOMRIGHT",-4,42+textSize)
+        return offset
     end
     if meter.dirty or meter.owner~=AT.char or meter.level~=level then
         meter.dirty=false
@@ -648,10 +744,6 @@ local function paintMeter(allowMask)
     end
     local length=w
     local boundary=length*xp/cap
-    strip(f.edge,0,w,28,0)
-    strip(f.current,0,boundary,28,0)
-    strip(f.ready,boundary,length*math_min(cap-xp,meter.reward or 0)/cap,28,0)
-    strip(f.rest,boundary,length*math_min(cap-xp,rested)/cap,8,20)
     f.pace=pace(level,xp,cap)
     f.title=("Level %d  -  %d / %d XP"):format(level,xp,cap)
     f.detail=reserve and ("Rested %d XP"):format(rested) or "Rested XP unavailable"
@@ -664,14 +756,23 @@ local function paintMeter(allowMask)
     end
     labels.progress:SetText(summary)
     labels.rate:SetText(f.pace)
-    labels.rate:SetWidth(w-8)
-    labels.progress:SetWidth(w-8)
+    local offset=layout(textSize)
+    local longest=math_max(number(read(labels.progress.GetUnboundedStringWidth,labels.progress)) or 0,
+        number(read(labels.rate.GetUnboundedStringWidth,labels.rate)) or 0)
+    if longest>inner then offset=layout(math_max(8,math_floor(textSize*(inner-2)/longest))) end
+    strip(f.edge,0,w,fill,offset)
+    strip(f.current,0,boundary,fill,offset)
+    strip(f.ready,boundary,length*math_min(cap-xp,meter.reward or 0)/cap,fill,offset)
+    strip(f.rest,boundary,length*math_min(cap-xp,rested)/cap,fill*2/7,offset+fill*5/7)
     f:Show()
     if read(f.IsVisible,f)~=true or (number(read(f.GetEffectiveAlpha,f)) or 0)<=0 then return end
     if mask and bar then
-        meter.mask={bar=bar,container=parent,index=index,original=1}
+        local receipt={bar=bar,container=parent,index=index,original=1,art={}}
+        if not ownsXP(receipt) or alpha(bar)~=1 then return end
+        meter.mask=receipt
         if not writeAlpha(bar,0) then return end
     end
+    if meter.mask and not maskArt(meter.mask) then return nil,"Waiting for accessible stock XP artwork." end
     return true
 end
 
@@ -734,6 +835,7 @@ function AT.RefreshPlayerXPBar()
     -- manager hook and the XP event, with no second notification.
     for _, container in ipairs(ordinaryTable(accessible(manager) and manager.barContainers)) do
         after(container,"ApplyPendingBarToShow")
+            after(container,"UpdateDividers")
     end
     local bar, layer, native = xpTarget(manager)
     -- Keep the native visibility hooks armed, but don't sample XP until
