@@ -38,11 +38,18 @@ end
 local function frameMember(frame,key)
     return frame[key]
 end
+-- These checks compare only the first return, including IsProtected's
+-- primary flag. Discard unused results before checking the observed value.
+function stockChartInk.receipt(fn,object,value)
+    if type(fn)~="function" then return false end
+    local ok,result=pcall(fn,object)
+    return ok and clean(result) and rawequal(result,value)
+end
 local function permitsMeasurement(frame,key,expected)
     local ok,fn=pcall(frameMember,frame,key)
     if not ok or not clean(fn) then return false end
     if fn==nil then return true end -- Older clients may not expose this predicate.
-    return call(fn,frame)==expected
+    return stockChartInk.receipt(fn,frame,expected)
 end
 local function measurable(frame)
     if not clean(frame) then return false end
@@ -741,10 +748,6 @@ end
 -- Cached coordinates do not prove local visibility. Check just one retained
 -- body per accepted projection. Never show a parent, defeat an ancestor fade,
 -- or restore withdrawn art. A native callback can revoke the bank mid-write.
-function stockChartInk.receipt(fn,object,value)
-    local result=call(fn,object)
-    return clean(result) and rawequal(result,value)
-end
 function stockChartInk.localInk(host,parent,bank,count,path)
     if not (path and count>0 and host and parent and host==overlay and parent==canvas and bank==lines and bank.walkPath==path and not bank.revoked and not host.nqtDunemaulMuted) then return end
     local index=(bank.nqtProbe or 0)%count+1

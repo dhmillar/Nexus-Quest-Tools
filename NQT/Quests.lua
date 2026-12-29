@@ -20,9 +20,12 @@ local function isType(v, t)
     return ordinary(v) and type(v) == t
 end
 
+-- Keep table access inside pcall without capturing each quest row and key.
+local function readField(value, key) return value[key] end
+
 local function field(value, key)
     if not isType(value, "table") then return end
-    local ok, result = pcall(function() return value[key] end)
+    local ok, result = pcall(readField, value, key)
     if ok and ordinary(result) then return result end
 end
 
