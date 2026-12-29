@@ -1,4 +1,5 @@
 local _, AT = ...
+local preferredRole={}
 local panel,minimapButton,checks,status,primaryChoice,targetStatus
 local updateMinimap,minimapHiddenByUs,minimapLayoutDirty
 local deadzonePreviewButton, deadzonePreviewHint, buffPreviewButton, buffScaleText, warlockStoneButton, hunterAspectButton
@@ -179,6 +180,7 @@ local function updateState()
     if minimapButton then
         minimapButton.icon:SetDesaturated(not AT.db.enabled)
         minimapButton.icon:SetAlpha(AT.db.enabled and 1 or .76)
+        preferredRole.refreshBadge()
     end
 end
 
@@ -545,11 +547,11 @@ local function buildPanel()
     local rail,_,railLayout=settingsScrollBody(railContainer,535)
     shellText(rail,"CATEGORIES",14,-14,12,{.82,.69,.48})
     local names={"General","Character","Auto Macro","Nexus Quest","Dungeons","Classes","Nameplates","Bags","Dungeon Finder","Gatherer"}
-    local subtitles={"Core behavior and navigation.","Equipment details and your character stats.","Targeting, pings, and action-bar shortcuts.",
+    local subtitles={"Core behavior and navigation.","Equipment, character stats and preferred role.","Targeting, pings, and action-bar shortcuts.",
         "Quest tracking, drops, and party progress.","Instance maps, the live minimap, and boss markers.",
         "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor and friendly player nameplates.","Item locks and gear item levels.","Find solo players in WoW Forever\'s Group Finder.","Choose nearby gathering-object markers."}
     local pages,tabs,containers,pageLayouts,pageHeights={},{},{},{},{}
-    local contentHeights={520,480,390,405,340,515,545,220,235,720}
+    local contentHeights={520,623,390,405,340,515,545,220,235,720}
     local function showPage(which)
         for i,container in ipairs(containers) do
             container:SetShown(i==which)
@@ -673,6 +675,7 @@ local function buildPanel()
         shellText(card,label,13,-12,14,{.95,.75,.42})
         return card
     end
+    preferredRole.build(characterCard(-475,-607,"PREFERRED ROLE"))
     local gearCard=characterCard(-66,-241,"EQUIPPED GEAR")
     local statsCard=characterCard(-251,-434,"STATS & LAYOUT")
     option(character,"characterGearILVL","Enable Ilvl on Gear",-20,
@@ -1030,7 +1033,7 @@ local function buildPanel()
     sizeSlider("friendlyNPCNameSize","NPC Name Scale",-59,7,24,1,10," pt",
         "Set the fixed size of friendly NPC names and subtitles.",AT.RefreshCompactNPCNames,300,220)
     sizeSlider("friendlyNPCNameHeight","NPC Name Height",-59,-60,60,1,0," px",
-        "Move NQT-rendered friendly NPC names and subtitles (Vendor Icons enabled). Negative lowers, positive raises, and 0 restores the original position. Unsupported native captions, quest and service icons stay in place.",
+        "Move friendly NPC captions on visible outdoor nameplates with Vendor Icons or Friendly Names. Positive raises, negative lowers, 0 resets. World names without a nameplate cannot move. Quest and service icons stay in place.",
         AT.RefreshFriendlyNPCNameHeight,19,220,nameplates,nil,AT.NormalizeFriendlyNPCNameHeight)
     sizeSlider("friendlyNameSize","Name size",-107,0,26,1,16," pt","Set the size of friendly player names. Set it to 0 to hide the names without turning off Friendly Names or Friendly Bars.")
     sizeSlider("friendlyBarWidth","Bar width",-153,32,160,1,64," px","Change how wide friendly player health bars are.")
@@ -1077,6 +1080,8 @@ local function buildPanel()
             refreshPanel()
         end,false,"Set the shape of the Kill-to-Level Counter. Position, size and calibrated XP are retained.")
     end
+    option(general,"xpMeter","Replace XP Bar",-329,
+        "Show a double-size XP bar with ready quest XP, rested XP and session pace. Drag to move or right-click to lock. Disable Wowdee's XP bar first. Off by default.",310,220)
     option(general,"groupEscortConfirm","Confirm group escort quests",-291,
         "Ask Yes or No before starting escort or group-event quests from the normal quest Accept button. Uncataloged group offers are also confirmed. On by default.",310,250)
     option(general,"dungeonFinderTools","Enable LFG Filters",-257,
@@ -1241,6 +1246,126 @@ local function miniRead(fn,...)
     if not miniPlain(b) then b=nil end
     return a,b
 end
+-- Per-character intent is separate from a temporary group assignment.
+-- Camelot self-menu selection is the only native source of a new preference.
+local roleKeys={TANK="Tank",HEALER="Healer",DAMAGER="DPS"}
+local function rolePublic(v)
+    return miniPlain(v) and (not canaccessvalue or miniRead(canaccessvalue,v)==true)
+end
+local function roleValue(v)
+    if rolePublic(v) and type(v)=="string" and roleKeys[v] then return v end
+end
+function AT.GetPreferredRole()
+    local owner=AT.char
+    if miniPlain(owner) and type(owner)=="table" then return roleValue(owner.preferredRole) end
+end
+local function roleField(t,k) return t[k] end
+local function roleRead(t,k)
+    if not rolePublic(t) or type(t)~="table" then return end
+    local value=miniRead(roleField,t,k)
+    if rolePublic(value) then return value end
+end
+local function roleIdentityOpen()
+    return miniRead(roleRead(C_Secrets,"ShouldUnitIdentityBeSecret"),"player")==false
+end
+local function roleAssigned()
+    if roleIdentityOpen() then
+        local key=miniRead(UnitGroupRolesAssigned,"player")
+        if rolePublic(key) and key=="NONE" then return key end
+        return roleValue(key)
+    end
+end
+function preferredRole.build(card)
+    local buttons,observed={},{}
+    local pending
+    local statusLine=shellText(card,"",13,-80,13,{.78,.72,.61})
+    preferredRole.card=card
+    shellText(card,"In a group, right-click your player portrait and choose Set Role when available.",13,-103,12,{.78,.72,.61})
+    local function draw()
+        local key=AT.GetPreferredRole()
+        for k,control in pairs(buttons) do
+            control:SetNQTSelected(key==k)
+            control:SetEnabled(AT.db.enabled==true and type(AT.char)=="table")
+        end
+        statusLine:SetText(key and ("Saved for this character: "..roleKeys[key]..". Group assignments stay separate.")
+            or "Choose a role for this character. Group assignments stay separate.")
+    end
+    local function save(owner,key)
+        if not miniPlain(owner) or type(owner)~="table" or not rawequal(owner,AT.char)
+            or not AT.db or AT.db.enabled~=true or not roleValue(key) or not rolePublic(owner.preferredRole) then return end
+        if owner.preferredRole~=key then
+            owner.preferredRole=key
+            preferredRole.refreshBadge()
+        end
+        if card:IsVisible() then draw() end
+    end
+    local function selected(context,key)
+        pending=nil
+        if not AT.db or AT.db.enabled~=true or not AT.char or not roleIdentityOpen() then return end
+        local unit=roleRead(context,"unit")
+        if type(unit)~="string" then return end
+        if unit~="player" and not (miniRead(roleRead(C_Secrets,"CanCompareUnitTokens"),unit,"player")==true
+            and miniRead(roleRead(C_Secrets,"ShouldUnitComparisonBeSecret"),unit,"player")==false
+            and miniRead(UnitIsUnit,unit,"player")==true) then return end
+        local owner=AT.char
+        local role=roleAssigned()
+        if role==key then save(owner,key);return end
+        -- A delayed change requires both self-authored event names, the
+        -- requested transition and a current public role readback.
+        local now=miniNumber(miniRead(GetTime))
+        if role and now then pending={owner=owner,key=key,old=role,at=now} end
+    end
+    local function install(key)
+        local name="UnitPopupSetRole"..(key=="DAMAGER" and "Dps" or roleKeys[key]).."Button"
+        local entry=roleRead(_G,name)
+        if type(entry)~="table" or observed[key]==entry or miniRead(issecurevariable,_G,name)~=true
+            or miniRead(issecurevariable,entry,"OnClick")~=true or type(roleRead(entry,"OnClick"))~="function" then return end
+        local ok,result=pcall(hooksecurefunc,entry,"OnClick",function(self,context)
+            if rawequal(self,entry) and rawequal(roleRead(_G,name),entry) then selected(context,key) end
+        end)
+        if ok and miniPlain(result) and result~=false then observed[key]=entry end
+    end
+    local function connect()
+        if miniRead(InCombatLockdown)~=false or type(hooksecurefunc)~="function" then return end
+        for key in pairs(roleKeys) do install(key) end
+        if observed.TANK and observed.HEALER and observed.DAMAGER then
+            card:UnregisterEvent("ADDON_LOADED")
+            card:UnregisterEvent("PLAYER_REGEN_ENABLED")
+        end
+    end
+    for i,key in ipairs({"TANK","HEALER","DAMAGER"}) do
+        buttons[key]=setupButton(card,roleKeys[key],146,13+(i-1)*160,30,function()
+            pending=nil
+            save(AT.char,key)
+        end,false,"Save this preference across forms, specializations and logins. Choosing your own role in Blizzard's unit menu also updates it. This does not change group assignments or signups.")
+    end
+    card:HookScript("OnShow",draw)
+    card:SetScript("OnEvent",function(_,event,changed,source,old,new)
+        if event=="ADDON_LOADED" then
+            if type(issecretvalue)=="function" and not issecretvalue(changed) and changed=="Blizzard_UnitPopupShared" then connect() end
+        elseif event=="PLAYER_REGEN_ENABLED" then
+            connect()
+            preferredRole.refreshBadge()
+        elseif event=="ROLE_CHANGED_INFORM" then
+            local receipt=pending
+            pending=nil
+            if not receipt or not rawequal(receipt.owner,AT.char) then return end
+            if type(canaccessvalue)~="function" or not canaccessvalue(changed) or not canaccessvalue(source)
+                or not canaccessvalue(old) or not canaccessvalue(new) or roleValue(new)~=receipt.key or not rolePublic(old) or old~=receipt.old
+                or not miniPlain(changed) or not miniPlain(source) or type(changed)~="string" or changed=="" or changed~=source then return end
+            local now=miniNumber(miniRead(GetTime))
+            if not now or now<receipt.at or now-receipt.at>2 or not roleIdentityOpen() then return end
+            local player=miniRead(UnitName,"player")
+            if rolePublic(player) and changed==player and roleAssigned()==receipt.key then save(receipt.owner,receipt.key) end
+        else pending=nil end
+    end)
+    for _,event in ipairs({"ADDON_LOADED","PLAYER_REGEN_ENABLED","ROLE_CHANGED_INFORM","PLAYER_ENTERING_WORLD","GROUP_ROSTER_UPDATE"}) do
+        pcall(card.RegisterEvent,card,event)
+    end
+    connect()
+    draw()
+end
+
 local function miniAccepted(fn,...)
     if not miniPlain(fn) or type(fn)~="function" then return false end
     local ok,result=pcall(fn,...)
@@ -1263,6 +1388,38 @@ local function miniPoint(x,y)
     local ok,a,parent,anchor,u,v=pcall(b.GetPoint,b,1)
     return ok and miniPlain(a) and miniPlain(parent) and miniPlain(anchor) and miniNumber(u) and miniNumber(v)
         and a=="CENTER" and rawequal(parent,Minimap) and anchor=="CENTER" and math.abs(u-x)<=.01 and math.abs(v-y)<=.01
+end
+-- Only the saved choice owns the badge. Actual membership and assignment
+-- are sampled separately on hover, never used to infer player intent.
+local preferredGlyph={
+    TANK="|A:groupfinder-icon-role-large-tank:16:16|a",
+    HEALER="|A:groupfinder-icon-role-large-heal:16:16|a",
+    DAMAGER="|A:groupfinder-icon-role-large-dps:16:16|a",
+}
+function preferredRole.refreshBadge()
+    local badge=preferredRole.badge
+    if not badge then return end
+    if miniRead(InCombatLockdown)~=false then
+        local card=preferredRole.card
+        if card then miniAccepted(card.RegisterEvent,card,"PLAYER_REGEN_ENABLED") end
+        return
+    end
+    if not miniOwner() or not miniFlag(badge,"IsForbidden",false)
+        or not rawequal(miniRead(badge.GetParent,badge),minimapButton) then return end
+    local key=AT.db and AT.db.enabled and AT.GetPreferredRole()
+    local text=preferredGlyph[key] or ""
+    if preferredRole.lastGlyph~=text and miniAccepted(badge.SetText,badge,text) then preferredRole.lastGlyph=text end
+end
+function preferredRole.describe(tip)
+    if not AT.db or AT.db.enabled~=true then return end
+    local key=AT.GetPreferredRole()
+    if not key then return end
+    tip:AddLine("Preferred role: "..roleKeys[key],1,.82,.32)
+    if miniRead(InCombatLockdown)~=false or miniRead(IsInGroup)~=true then return end
+    local assigned=roleAssigned()
+    if assigned then
+        tip:AddLine("Group assignment: "..(roleKeys[assigned] or "Unassigned"),.85,.91,1)
+    end
 end
 local function setMiniPoint(x,y,forceClear)
     local b=minimapButton
@@ -1342,6 +1499,10 @@ local function initMinimapButton()
     icon:SetPoint("CENTER")
     icon:SetTexture("Interface/AddOns/NQT/MinimapAT.tga")
     minimapButton.icon = icon
+    local badge=minimapButton:CreateFontString(nil,"OVERLAY","GameFontNormalSmall")
+    badge:SetPoint("BOTTOMRIGHT",minimapButton,"BOTTOMRIGHT",3,-3)
+    preferredRole.badge=badge
+    preferredRole.refreshBadge()
     minimapButton:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     minimapButton:RegisterForDrag("LeftButton")
     minimapButton:SetScript("OnMouseDown",function(self) if not minimapDrag then self.nqtDragRelease=nil end end)
@@ -1376,6 +1537,7 @@ local function initMinimapButton()
     minimapButton:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         GameTooltip:AddLine("Nexus Quest Tools")
+        preferredRole.describe(GameTooltip)
         GameTooltip:AddLine("Left-click: Options", 0.9, 0.95, 1)
         GameTooltip:AddLine("Right-click: Enable / pause", 0.9, 0.95, 1)
         GameTooltip:AddLine("Drag: Move around minimap", 0.9, 0.95, 1)

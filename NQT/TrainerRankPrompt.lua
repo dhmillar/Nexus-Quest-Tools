@@ -545,8 +545,10 @@ local function changes(a)
         local l=a.lines[row.old.line]
         local old=l.before and l.before.families[row.old.name]
         local next=l.destinations and l.destinations[row.old.name]
+        -- Only follow the previous highest known rank. A lower rank
+        -- was already below it before training and may be intentional.
         if next and (not row.browseTarget or sameRank(next,row.browseTarget))
-            and sameRank(row.old,old.byID[row.id]) and currentSlot(row) and bookRank(row.old,row.old.line,true) then
+            and sameRank(row.old,old.top) and sameRank(row.old,old.byID[row.id]) and currentSlot(row) and bookRank(row.old,row.old.line,true) then
             row.previous,row.target=old.top,next
             rows[#rows+1]=row
             if not names[next.id] then names[next.id]=true;count=count+1 end
@@ -796,7 +798,7 @@ offer=function(a,checkedNow)
     prompt=a
     local intro=count==1 and ("New rank after your trainer visit: %s (%s)."):format(rows[1].target.name,rows[1].target.caption)
         or ("%d spells have new ranks after your trainer visit."):format(count)
-    local text=("%s\n\nUpdate all %d action-bar slot%s to their highest learned spell rank? Macros and other actions won't change.")
+    local text=("%s\n\nUpdate all %d action-bar slot%s to their highest learned spell rank? Existing downranks, macros and other actions stay as placed.")
         :format(intro,#rows,#rows==1 and "" or "s")
     local shownDialog=value(StaticPopup_Show,POPUP,text,nil,a)
     if prompt==a and shownDialog then promptDialog=shownDialog else cancel() end

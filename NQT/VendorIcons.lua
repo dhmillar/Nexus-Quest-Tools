@@ -2535,7 +2535,8 @@ local function hideOwnCaption(label)
     if row then row.frame:Hide();if row.marker then row.marker:Hide() end end
 end
 local function nameOwnerStillMatches(label,owner)
-    return combatKnown() and owner and not owner.releasing and compactActive()
+    return combatKnown() and owner and not owner.releasing
+        and (compactActive() or npcNameHeight()~=0 and safe(InCombatLockdown)==false and npcHealth.npc(owner.token,owner.plate,owner.guid))
         and isNPC(owner.token)
         and (not owner.protectedRoot or safe(InCombatLockdown)==false and npcHealth.rootRead(owner.plate)
             and npcHealth.captionChild(label,owner.stock,"FontString")
@@ -3496,7 +3497,11 @@ local function syncCompactNames()
             else exactHealthByToken[token]=true end
         end
     end
-    if compactActive() then
+    -- Friendly Names already owns these exact NPC entries independently
+    -- of vendor icons. Only opt in to a replacement caption for an
+    -- explicit nonzero offset. Never acquire more plates or world CVars.
+    local full=compactActive()
+    if full or npcHealth.active() and npcNameHeight()~=0 then
         local size=number(AT.db.friendlyNPCNameSize,7,24,10)
         local height=npcNameHeight()
         local get=C_CVar and C_CVar.GetCVar or GetCVar
@@ -3504,7 +3509,7 @@ local function syncCompactNames()
             and (safe(get,"UnitNameFriendlySpecialNPCName")=="0" or safe(get,"UnitNameInteractiveNPC")=="0")
         for token,e in pairs(nameEntries) do
             e.fastCompact=nil
-            if rootReadableByToken[token] then
+            if rootReadableByToken[token] and (full or friendlyColorProofs[token]) then
             local attack=safe(UnitCanAttack,"player",token)
             local reaction=attack==nil and safe(UnitReaction,token,"player")
             local friendly=attack==false or attack==0 or type(reaction)=="number" and reaction>=5
@@ -3532,6 +3537,31 @@ local function syncCompactNames()
                         seen[label],ownedNames[label]=true,true
                         local refs=compactRefs(e.plate)
                         if refs then e.fastCompact={guid=currentGUID,name=label,friendly=true,size=size,height=compactLabels[label].height or 0,heightSetting=height,refs=refs,protectedRoot=true} end
+                    end
+                end
+            elseif not full then
+                -- No discovery, duplicate suppression or raid-marker work
+                -- on this path. Require a current, visible stock name.
+                local currentGUID=friendlyColorProofs[token]
+                if editable and exactCurrent and rootOK and currentGUID and combat==false
+                    and npcHealth.exact(e.plate,stock,token) then
+                    local label=npcHealth.read(stock,"name")
+                    local group=npcHealth.read(stock,"HealthBarsContainer")
+                    local actual=clean(safe(UnitName,token))
+                    if actual and actual~="" and npcHealth.captionChild(label,stock,"FontString")
+                        and npcHealth.captionChild(group,stock,"Frame") and measurementAllowed(group)
+                        and clean(safe(label.GetText,label))==actual then
+                        local row=compactLabels[label]
+                        local alpha=safe(label.GetEffectiveAlpha,label)
+                        local lease=nameLease[label]
+                        local held=row and lease and row.restoreOwner==lease and lease.token==token and lease.plate==e.plate
+                            and lease.guid==currentGUID and lease.wanted==actual and not lease.releasing
+                        if (held or safe(label.IsVisible,label)==true and type(alpha)=="number" and alpha>0 and alpha<=1)
+                            and drawCompact(label,size,nil,nil,nil,nil,group,token,e.plate,currentGUID,nil,height) then
+                            e.lastName=label
+                            seen[label],ownedNames[label]=true,true
+                            holdStockName(label,token,e.plate,currentGUID)
+                        end
                     end
                 end
             elseif editable and safe(C_NamePlate.GetNamePlateForUnit,token)==e.plate

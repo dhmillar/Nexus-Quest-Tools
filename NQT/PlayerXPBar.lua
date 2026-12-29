@@ -118,6 +118,7 @@ local labelRetryAt = setmetatable({}, {__mode="k"})
 local anchors = setmetatable({}, {__mode="k"})
 local paint = setmetatable({}, {__mode="k"})
 local owned,shownLabel
+local meter={dirty=true}
 local pending,layoutPending
 local needsRecovery
 local function clock()
@@ -174,7 +175,7 @@ end
 local function queueLayoutRefresh()
     if expired(layoutPending) then layoutPending=nil end
     if layoutPending or not (C_Timer and type(C_Timer.After)=="function") then return end
-    if not owned and not (needsRecovery and needsRecovery()) and not (AT.db and AT.db.enabled~=false and AT.db.playerXPPercent) then return end
+    if not owned and not (needsRecovery and needsRecovery()) and not (AT.db and AT.db.enabled~=false and (AT.db.playerXPPercent or AT.db.xpMeter)) then return end
     local ticket={started=clock()}
     layoutPending=ticket
     local armed,premature
@@ -189,7 +190,7 @@ end
 local function queueRefresh()
     if expired(pending) then pending=nil end
     if expired(layoutPending) then layoutPending=nil end
-    if pending or layoutPending or not (needsRecovery and needsRecovery()) and not (AT.db and AT.db.playerXPPercent and AT.db.enabled~=false) then return end
+    if pending or layoutPending or not (needsRecovery and needsRecovery()) and not (AT.db and (AT.db.playerXPPercent or AT.db.xpMeter) and AT.db.enabled~=false) then return end
     if not (C_Timer and type(C_Timer.After)=="function") then return end
     local ticket={started=clock()};pending=ticket
     local armed,premature
@@ -229,7 +230,7 @@ end
 -- current region or native parent never authorizes a stale write.
 local released=setmetatable({},{__mode="k"})
 local pendingHide=setmetatable({},{__mode="k"})
-needsRecovery=function()return next(released)~=nil or next(pendingHide)~=nil end
+needsRecovery=function()return meter.mask~=nil or next(released)~=nil or next(pendingHide)~=nil end
 local function parentState(frame)
     local known,fn=member(frame,"GetParent")
     if not known then return "cold" end
@@ -408,10 +409,258 @@ local function watchRecovery()
         if not next(recoveryListening) then recoveryListening=nil end
     end
 end
+-- The Experience index is authoritative. Camelot PetExpBar also sets
+-- isExpBar, so that flag by itself is not safe for replacing a whole bar.
+local function playerBar()
+    local manager=StatusTrackingBarManager
+    local idx=StatusTrackingBarInfo and StatusTrackingBarInfo.BarsEnum and StatusTrackingBarInfo.BarsEnum.Experience
+    if not number(idx) or not accessible(manager) then return end
+    after(manager,"UpdateBarsShown")
+    for _,container in ipairs(ordinaryTable(manager.barContainers)) do
+        if accessible(container) then
+            after(container,"ApplyPendingBarToShow")
+            local bar=ordinaryTable(container.bars)[idx]
+            if accessible(bar) then
+                if writable(bar) then watchVisibility(bar) end
+                if rawequal(read(container.GetShownBar,container),bar) and read(bar.IsVisible,bar)==true
+                    and read(bar.GetParent,bar)==container then return bar,container,idx end
+            end
+        end
+    end
+end
+local function releaseMeter()
+    local r=meter.mask
+    if r and accessible(r.container) and accessible(r.bar) then
+        local current=alpha(r.bar)
+        if current and current~=0 then meter.mask=nil
+        elseif current==0 and rawequal(ordinaryTable(r.container.bars)[r.index],r.bar)
+            and rawequal(read(r.bar.GetParent,r.bar),r.container) and writeAlpha(r.bar,r.original) then meter.mask=nil end
+    end
+    if meter.frame then meter.frame:Hide() end
+end
+local function countReady()
+    local q=C_QuestLog
+    local total=number(read(q and q.GetNumQuestLogEntries))
+    local xp,count,unknown=0,0,0
+    local seen={}
+    if not total or total<0 or total>1000 then return end
+    for i=1,total do
+        local row=read(q.GetInfo,i)
+        if type(row)=="table" and ordinary(row.isHeader) and not row.isHeader and ordinary(row.isHidden) and not row.isHidden then
+            local id=number(row.questID)
+            if id and id>0 and id%1==0 and not seen[id] and read(q.IsOnQuest,id)==true
+                and (read(q.ReadyForTurnIn,id)==true or read(q.IsComplete,id)==true) then
+                seen[id]=true
+                count=count+1
+                local reward=number(read(GetQuestLogRewardXP,id))
+                if reward and reward>0 then xp=xp+reward else unknown=unknown+1 end
+            end
+        end
+    end
+    return xp,count,unknown
+end
+local function position(f)
+    f:ClearAllPoints()
+    local db=AT.db
+    local x,y=number(db.xpMeterX),number(db.xpMeterY)
+    if x and y then f:SetPoint("CENTER",UIParent,"BOTTOMLEFT",x,y)
+    else f:SetPoint("BOTTOM",UIParent,"BOTTOM",0,160) end
+end
+local pace
+local function buildMeter()
+    local f=CreateFrame("Frame",nil,UIParent)
+    f:Hide()
+    f:SetFrameStrata("LOW")
+    f:SetClampedToScreen(true)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart",function(self)
+        if AT.db and not AT.db.xpMeterLocked then self:StartMoving();self.dragDB=AT.db end
+    end)
+    local function stop(self)
+        if not self.dragDB then return end
+        self:StopMovingOrSizing()
+        local x,y=self:GetCenter()
+        if self.dragDB==AT.db and number(x) and number(y) then AT.db.xpMeterX,AT.db.xpMeterY=x,y end
+        self.dragDB=nil
+    end
+    f:SetScript("OnDragStop",stop)
+    f:SetScript("OnHide",function(self)
+        stop(self)
+        if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end)
+    f:SetScript("OnMouseUp",function(self,b)
+        if b=="RightButton" and AT.db then stop(self);AT.db.xpMeterLocked=not AT.db.xpMeterLocked end
+    end)
+    f:SetScript("OnEnter",function(self)
+        if GameTooltip then
+            GameTooltip:SetOwner(self,"ANCHOR_TOP")
+            GameTooltip:SetText(self.title)
+            GameTooltip:AddLine(self.detail,1,.83,.46,true)
+            if self.pace~="" then GameTooltip:AddLine(self.pace,1,1,1) end
+            GameTooltip:AddLine(AT.db.xpMeterLocked and "Right-click to unlock" or "Drag to move. Right-click to lock.",.8,.8,.8)
+            GameTooltip:Show()
+        end
+    end)
+    f:SetScript("OnLeave",function(self)
+        if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end)
+    local function band(order,r,g,b,a)
+        local v=f:CreateTexture(nil,"ARTWORK",nil,order)
+        v:SetColorTexture(r,g,b,a)
+        return v
+    end
+    f.edge=band(0,.53,.42,.23,1)
+    f.track=band(1,.05,.04,.03,.9)
+    f.current=band(2,.31,.44,.88,1)
+    f.ready=band(3,.89,.70,.29,.95)
+    f.rest=band(4,.60,.50,.88,1)
+    local function makeLabel(alignment)
+        local label=f:CreateFontString(nil,"OVERLAY","GameFontHighlight")
+        label:SetWordWrap(false)
+        label:SetJustifyH(alignment)
+        label:SetShadowOffset(1,-1)
+        label:SetShadowColor(0,0,0,1)
+        return label
+    end
+    local labels={progress=makeLabel("LEFT"),rate=makeLabel("RIGHT")}
+    meter.labels=labels
+    f:SetScript("OnUpdate",function(self,dt)
+        self.age=(self.age or 0)+dt
+        if self.age<10 then return end
+        self.age=0
+        local s=meter.session
+        if s and s.owner==AT.char then
+            self.pace=pace(s.level,s.xp,s.cap)
+            labels.rate:SetText(self.pace)
+        end
+    end)
+    return f
+end
+pace=function(level,xp,cap)
+    local now=number(read(GetTime))
+    local state=meter.session
+    if not now then return "" end
+    if not state or state.owner~=AT.char or now<state.start or level<state.level or level>state.level+1
+        or level==state.level and (xp<state.xp or cap~=state.cap) then
+        meter.session={owner=AT.char,start=now,level=level,xp=xp,cap=cap,gain=0}
+        return ""
+    end
+    state.gain=state.gain+xp-state.xp+(level>state.level and state.cap or 0)
+    state.level,state.xp,state.cap=level,xp,cap
+    local elapsed=now-state.start
+    if elapsed<1 or state.gain<=0 then return "" end
+    local rate=state.gain*3600/elapsed
+    local mins=math.ceil((cap-xp)*60/rate)
+    return ("%d XP/h  -  %dh %02dm"):format(math_floor(rate),math_floor(mins/60),mins%60)
+end
+local function paintMeter()
+    local level=number(read(UnitLevel,"player"))
+    local cap=number(read(UnitXPMax,"player"))
+    local xp=number(read(UnitXP,"player"))
+    local maxLevel=number(read(GetMaxPlayerLevel))
+    local other=_G["WowdeeXPBar"]
+    if not ordinary(other) or other and (not accessible(other) or read(other.IsVisible,other)~=false)
+        or not level or not maxLevel or level>=maxLevel or not cap or cap<=0 or not xp or xp<0 or xp>=cap
+        or read(IsXPUserDisabled)==true then return end
+    local bar,parent,index=playerBar()
+    if not bar or not writable(bar) then return end
+    local lease=meter.mask
+    if lease and (lease.bar~=bar or lease.container~=parent) then
+        releaseMeter()
+        if meter.mask then return end
+        lease=nil
+    end
+    if lease and alpha(bar)~=0 then meter.mask=nil;return end
+    if not lease and (read(InCombatLockdown)~=false or alpha(bar)~=1) then return end
+    local width=number(read(UIParent.GetWidth,UIParent))
+    if not width or width<100 then return end
+    local w=math_min(840,width-24)
+    if not meter.frame then meter.frame=buildMeter() end
+    local f=meter.frame
+    local labels=meter.labels
+    if f.width~=w or f.settings~=AT.db then
+        f:SetSize(w,64)
+        position(f)
+        f.width,f.settings=w,AT.db
+        for _,label in ipairs({labels.progress,labels.rate}) do
+            local font=label:GetFont()
+            label:SetFont(font,math_max(12,math_floor(24*w/840)),"OUTLINE")
+        end
+        labels.progress:SetPoint("BOTTOMLEFT",f,"BOTTOMLEFT",2,33)
+        labels.rate:SetPoint("BOTTOMRIGHT",f,"BOTTOMRIGHT",-2,33)
+    end
+    if meter.dirty or meter.owner~=AT.char or meter.level~=level then
+        meter.dirty=false
+        meter.reward,meter.count,meter.unknown=countReady()
+        meter.owner,meter.level=AT.char,level
+    end
+    local reserve=number(read(GetXPExhaustion))
+    local rested=math_max(0,reserve or 0)
+    local function strip(v,start,length,h,y)
+        if length<=0 then v:Hide();return end
+        v:ClearAllPoints();v:SetPoint("BOTTOMLEFT",f,"BOTTOMLEFT",start,y)
+        v:SetSize(length,h);v:Show()
+    end
+    local length=w-2
+    local boundary=length*xp/cap
+    strip(f.edge,0,w,28,0)
+    strip(f.track,1,length,26,1)
+    strip(f.current,1,boundary,26,1)
+    strip(f.ready,1+boundary,length*math_min(cap-xp,meter.reward or 0)/cap,26,1)
+    strip(f.rest,1+boundary,length*math_min(cap-xp,rested)/cap,8,19)
+    f.pace=pace(level,xp,cap)
+    f.title=("Level %d  -  %d / %d XP"):format(level,xp,cap)
+    f.detail=reserve and ("Rested %d XP"):format(rested) or "Rested XP unavailable"
+    local summary=("Level %d  -  %d%%"):format(level,percent(xp,cap))
+    if meter.count and meter.count>0 then
+        local note=("%d ready  +%d XP"):format(meter.count,meter.reward)
+        if meter.unknown>0 then note=note..(" (%d unknown)"):format(meter.unknown) end
+        f.detail=f.detail.."   "..note
+        summary=summary.."  |cffe2b24a"..note.."|r"
+    end
+    labels.progress:SetText(summary)
+    labels.rate:SetText(f.pace)
+    local right=f.pace~="" and w*.43 or 1
+    labels.rate:SetWidth(right)
+    labels.progress:SetWidth(w-right-14)
+    f:Show()
+    if read(f.IsVisible,f)~=true or (number(read(f.GetEffectiveAlpha,f)) or 0)<=0 then return end
+    if not lease then
+        meter.mask={bar=bar,container=parent,index=index,original=1}
+        if not writeAlpha(bar,0) then return end
+    end
+    return true
+end
+
+local meterEvents={"QUEST_LOG_UPDATE","QUEST_WATCH_UPDATE","UPDATE_EXHAUSTION","UI_SCALE_CHANGED","DISPLAY_SIZE_CHANGED","ENABLE_XP_GAIN","DISABLE_XP_GAIN"}
 function AT.RefreshPlayerXPBar()
     local db = AT.db
     local wanted = not not (db and db.enabled ~= false and db.playerXPPercent)
-    watchEvents(wanted)
+    local replace=db and db.enabled~=false and db.xpMeter==true or false
+    watchEvents(wanted or replace)
+    if replace or meter.listening then
+        meter.listening=meter.listening or {}
+        for _,event in ipairs(meterEvents) do syncEvent(event,replace,meter.listening) end
+        if not replace and not next(meter.listening) then meter.listening=nil end
+    end
+    if replace then
+        cancelDraftRecovery()
+        restore()
+        local edit=EditModeManagerFrame
+        local editing=edit and read(edit.IsEditModeActive,edit)
+        if not edit or editing==false then
+            local ok,painted=pcall(paintMeter)
+            if ok and painted then return end
+        end
+        releaseMeter()
+        watchRecovery()
+        return
+    elseif meter.frame or meter.mask then
+        releaseMeter()
+        meter.dirty,meter.session=true,nil
+    end
     if not wanted then
         pending,layoutPending=nil,nil;cancelDraftRecovery();restore();watchRecovery();return
     end
@@ -541,6 +790,14 @@ events=CreateFrame("Frame")
 -- Bootstrap saved enabled settings independently of the Options window.
 pcall(events.RegisterEvent,events,"PLAYER_LOGIN")
 events:SetScript("OnEvent", function(_,event,arg)
+    if AT.db and AT.db.xpMeter and AT.db.enabled~=false then
+        if event=="QUEST_LOG_UPDATE" or event=="QUEST_WATCH_UPDATE" or event=="QUEST_TURNED_IN"
+            or event=="PLAYER_LEVEL_UP" or event=="PLAYER_ENTERING_WORLD" then meter.dirty=true end
+        if event=="QUEST_LOG_UPDATE" or event=="QUEST_WATCH_UPDATE" or event=="UPDATE_EXHAUSTION" then
+            queueRefresh()
+            return
+        end
+    end
     if event == "PLAYER_LOGIN" then accepted(events.UnregisterEvent,events,event) end
     if event == "PLAYER_XP_UPDATE" and arg and arg ~= "player" then return end
     if event == "CVAR_UPDATE" and type(arg)=="string" and arg:lower()~="xpbartext" then return end
