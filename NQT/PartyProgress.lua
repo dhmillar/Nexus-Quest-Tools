@@ -2150,13 +2150,52 @@ do
         for i,row in ipairs(live) do if row~=witness[i] then return false end end
         return true
     end
-    local function retryObjective(qid,state,index,previous,label,early,wholeRows)
+    -- A spent partial check may be reopened once by a later scoped signal.
+    -- Require the same held row and unique label/total in both snapshots.
+    -- Index each snapshot once. A duplicate label/total disqualifies
+    -- both occurrences, regardless of traversal order.
+    local function uniqueProgress(rows,raw)
+        local labels,unique={},{}
+        for i=1,32 do
+            local ok,row=pcall(checkedMember,rows,i)
+            if not ok or not ordinary(row) then return false end
+            if row~=nil then
+                if not is(row,"table") then return false end
+                local name,needed
+                if raw then name,needed=objectiveLabel(row),field(row,"numRequired")
+                else name,needed=row.label,row.total end
+                if not name or not number(needed) then return false end
+                local totals=labels[name]
+                if not totals then totals={};labels[name]=totals end
+                local first=totals[needed]
+                if first then unique[first]=nil
+                else totals[needed]=i;unique[i]=true end
+            end
+        end
+        return unique
+    end
+    local function retryObjective(qid,state,index,previous,label,early,wholeRows,signal)
+        local reopened
         if state.completed or accepting[qid] or unknownPause then return end
         if wholeRows then
             if state.finalReadyTried then return end
         else
-            if not previous or previous.retryUsed or not label then return end
-            if early~=nil and previous.earlyWakeCount==early then return end
+            if not previous or not label then return end
+            if early~=nil and previous.earlyWakeCount==early then
+                local activeTicket=objectiveRetries[qid]
+                -- Share only the timer created during this same synchronous event.
+                if not signal or (activeTicket and activeTicket.signal~=signal) or not previous.heldSample
+                    or previous.partialCount~=early or previous.observedCount~=early
+                    or previous.completed~=false or previous.label~=label
+                    or state.rows[index]~=previous then return end
+                if signal.watch then
+                    if previous.partialTree~="watch" then return end
+                elseif signal.tree~=previous.partialTree or signal.label~=label
+                    or signal.count~=previous.total or signal.total~=previous.total then return end
+                if signal.unique==nil then signal.unique=uniqueProgress(state.rows,false) end
+                if not signal.unique or not signal.unique[index] then return end
+                reopened=true
+            elseif previous.retryUsed then return end
         end
         local ticket=objectiveRetries[qid]
         local now=call(GetTime)
@@ -2165,12 +2204,16 @@ do
             local count=0;for _ in pairs(objectiveRetries) do count=count+1 end
             local proof=proofSource()
             if count>=16 or not proof or rosterIdentity()~=rosterKey or not partyChat() then return end
-            ticket={state=state,roster=rosterKey,settings=sessionSettings,char=sessionChar,proof=proof,at=now,attempt=0,slots={}}
+            ticket={state=state,roster=rosterKey,settings=sessionSettings,char=sessionChar,proof=proof,at=now,attempt=0,slots={},signal=signal}
             objectiveRetries[qid]=ticket
         elseif ticket.state~=state then return end
         if wholeRows then
             state.finalReadyTried=true;ticket.wholeRows=wholeRows
         else
+            if reopened then
+                previous.partialTree,previous.partialCount=nil,nil
+                ticket.reopened=true
+            end
             previous.retryUsed=true
             if early~=nil then previous.earlyWakeCount=early end
             local priorSlot=ticket.slots[index]
@@ -2184,7 +2227,7 @@ do
                 and priorSlot.earlyCount>=0 and early>priorSlot.earlyCount and early<previous.total then
                 late=true
             end
-            ticket.slots[index]={row=previous,label=label,early=early~=nil,earlyCount=early,late=late}
+            ticket.slots[index]={row=previous,label=label,early=early~=nil,earlyCount=early,late=late,reopened=reopened}
         end
         if ticket.attempt~=0 then return end
         local lane=objectiveRetries
@@ -2210,7 +2253,19 @@ do
             local function readRows()
                 local ok,list=pcall(ticket.proof.objectives,qid)
                 if ok and ordinary(list) and current() then
-                    if type(list)=="table" then return list end
+                    if type(list)=="table" then
+                        if ticket.reopened then
+                            local unique=uniqueProgress(list,true)
+                            for i,slot in pairs(ticket.slots) do
+                                if slot.reopened and (not unique or not unique[i] or not slot.row.heldSample
+                                    or slot.row.observedCount~=slot.earlyCount) then
+                                    ticket.slots[i]=nil
+                                    if ticket.siblings then ticket.siblings[i]=nil end
+                                end
+                            end
+                        end
+                        return list
+                    end
                     if list==nil and ticket.attempt<2 then
                         ticket.attempt=ticket.attempt+1
                         if armAfter(.65,settle) then return end
@@ -2328,7 +2383,7 @@ do
     local function publishWatch(qid,state,guard)
         if guard() and not prior[qid] and not departed[qid] and not accepting[qid] and eq(call(Q.IsOnQuest,qid),true) and guard() and not prior[qid] and not departed[qid] and not accepting[qid] then prior[qid]=state end
     end
-    local function observe(qid,allow,title,requireHeld,guard,scopeWake,resume,logProgress,baselineOnly,finalWake)
+    local function observe(qid,allow,title,requireHeld,guard,scopeWake,resume,logProgress,baselineOnly,finalWake,criterion)
         if not partyChat() then pause();return false end
         if not id(qid) or departed[qid] or guard and (prior[qid] or accepting[qid]) then return end
         local quiet=accepting[qid]
@@ -2492,8 +2547,8 @@ do
                 and prior[qid]==state and not departed[qid] and not accepting[qid] then
                 for i,row in pairs(state.rows) do
                     if row.completed==false and row.label and number(row.observedCount)
-                        and row.observedCount<row.total and row.earlyWakeCount~=row.observedCount then
-                        retryObjective(qid,state,i,row,row.label,row.observedCount)
+                        and row.observedCount<row.total then
+                        retryObjective(qid,state,i,row,row.label,row.observedCount,nil,criterion)
                     end
                 end
             end
@@ -2529,6 +2584,9 @@ do
                 elseif finished==true and count>=total then complete=true end
                 local previous=rows[i]
                 local label=objectiveLabel(row)
+                if previous and previous.partialCount and (count~=previous.partialCount or complete~=false) then
+                    previous.partialTree,previous.partialCount=nil,nil
+                end
                 if earlyRows then
                     if previous and previous.kind==kind and previous.total==total and label and previous.label==label
                         and previous.completed==false and complete==false and number(previous.observedCount)
@@ -2536,6 +2594,14 @@ do
                         -- A scoped native objective wake may publish a partial
                         -- count first, including when another row completes.
                         -- Retain only this exact monotonic ordinary row.
+                        -- Record only an actual held advance, never the event count alone.
+                        if criterion and previous.heldSample and count>previous.observedCount then
+                            if criterion.watch then
+                                previous.partialTree,previous.partialCount="watch",count
+                            elseif criterion.label==label and criterion.total==total and criterion.count==count then
+                                previous.partialTree,previous.partialCount=criterion.tree,count
+                            end
+                        end
                         earlyRows[i]={row=previous,label=label,count=count,advanced=count>previous.observedCount,
                             heldBefore=previous.heldSample}
                     end
@@ -2625,7 +2691,7 @@ do
                                 and sameProof(sessionProof) then
                                 previous.retryUsed=nil
                             end
-                            retryObjective(qid,state,i,previous,label)
+                            retryObjective(qid,state,i,previous,label,nil,nil,criterion)
                         end
                     end
                     if label then
@@ -2652,8 +2718,8 @@ do
                 -- already-held unfinished sibling. Only a fresh matching
                 -- full count and finished flag can grant objective credit.
                 if (not changed or slot.advanced or finalTransition and slot.heldBefore)
-                    and rows[i]==slot.row and slot.row.completed==false and slot.row.earlyWakeCount~=slot.count then
-                    retryObjective(qid,state,i,slot.row,slot.label,slot.count)
+                    and rows[i]==slot.row and slot.row.completed==false then
+                    retryObjective(qid,state,i,slot.row,slot.label,slot.count,nil,criterion)
                     -- A partial publication can precede another row's credit.
                     -- Share only this already armed read. Do not consume a
                     -- sibling's future wake or schedule another confirmation.
@@ -2973,7 +3039,7 @@ do
             end
         end
     end
-    local function onEvent(_,event,a,b)
+    local function onEvent(_,event,a,b,description,fulfilled,required)
         if event=="PARTY_MEMBER_ENABLE" or event=="UNIT_CONNECTION" or event=="UNIT_NAME_UPDATE" then
             if coldAudience and (event~="UNIT_CONNECTION" or eq(b,true))
                 and type(issecretvalue)=="function" and not issecretvalue(a) and type(a)=="string" and (a=="player" or a:match("^party[1-4]$")) then
@@ -3318,7 +3384,12 @@ do
             return
         elseif (event=="QUEST_WATCH_UPDATE" or event=="QUEST_AUTOCOMPLETE" or event=="QUEST_LOG_CRITERIA_UPDATE")
             and id(a) and eq(call(Q.IsOnQuest,a),true) then
-            observe(a,true,nil,true,nil,event~="QUEST_AUTOCOMPLETE",nil,nil,nil,true)
+            local criterion=event=="QUEST_WATCH_UPDATE" and {watch=true} or nil
+            if event=="QUEST_LOG_CRITERIA_UPDATE" and id(b) and is(description,"string")
+                and number(fulfilled) and id(required) then
+                criterion={tree=b,label=description,count=fulfilled,total=required}
+            end
+            observe(a,true,nil,true,nil,event~="QUEST_AUTOCOMPLETE",nil,nil,nil,true,criterion)
             sendNext()
         end
         local logWake=event=="QUEST_LOG_UPDATE" or event=="UNIT_QUEST_LOG_CHANGED" or event=="BAG_UPDATE_DELAYED"
