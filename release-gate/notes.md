@@ -1,5 +1,5 @@
-## Paired route renderer continuity
+## Gathering marker handoff
 
-- Quarantine each inaccessible spare without disabling the coordinated map and minimap handoff.
-- Bound allocation after a rejected spare; preserve the last compatible route if paired staging cannot complete.
-- Offline adversarial tests reproduced and corrected partial minimap line losses. Live in-game flashing remains unverified.
+- Preserve the pending, positively identified gathering-object marker when an unrelated nameplate disappears, while still requiring the matching native focus transition, host, identity and range checks.
+- Repeated removal, invalidation, and other safety checks remain enforced; no new idle scanning.
+- Offline source-backed moving and delayed handoff regressions reproduced the missing marker and passed after the change. Live in-game behavior is not yet verified.
