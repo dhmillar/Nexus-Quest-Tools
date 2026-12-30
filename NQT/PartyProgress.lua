@@ -139,14 +139,10 @@ local function readyLine(line)
         or text==status(_G.QUEST_OBJECTIVES_COMPLETE)
 end
 
-local function parse(qid,roster,checkOmission)
+local function parse(qid,index,checkOmission)
     local types=Enum and Enum.TooltipDataLineType
     if not types or not C_TooltipInfo then return {} end
-    local byGUID,byName={},{}
-    for _,m in ipairs(roster) do
-        byGUID[m.guid]=m
-        byName[m.name]=byName[m.name]==nil and m or false
-    end
+    local byGUID,byName=index.byGUID,index.byName
     -- Use the same mode as the stock hover and ignore the local row by GUID.
     local myGUID=call(UnitGUID,"player")
     local tooltip=C_TooltipInfo
@@ -1116,6 +1112,37 @@ end
 -- Only recycle an unpublished cache-hit probe. Detach before the first
 -- native read so reentrant observers cannot share a mutable roster.
 local spareProbe
+-- A HUD pass requests many quests for one party. Compare every fresh
+-- ordinary roster before reusing its derived keys. Never retain the
+-- mutable probe, published members, tooltip contents or quest results here.
+local function snapshotRosterIndex(roster,channel)
+    local scope=sharedScope
+    local index=scope and scope.rosterIndex
+    if index and scope.channel==channel and #index==#roster
+        and ordinary(AT.char) and ordinary(AT.db)
+        and rawequal(scope.owner,AT.char) and rawequal(scope.profile,AT.db) then
+        local same=true
+        for i=1,#roster do
+            local a,b=index[i],roster[i]
+            if a.guid~=b.guid or a.unit~=b.unit or a.name~=b.name
+                or a.connected~=b.connected or a.offline~=b.offline then same=false;break end
+        end
+        if same then return index end
+    end
+    sharedRosterScope(roster,channel)
+    local keys={}
+    index={byGUID={},byName={}}
+    for i,m in ipairs(roster) do
+        local row={unit=m.unit,guid=m.guid,name=m.name,connected=m.connected,offline=m.offline}
+        index[i]=row
+        index.byGUID[m.guid]=row
+        index.byName[m.name]=index.byName[m.name]==nil and row or false
+        keys[i]=m.guid..(m.connected and "+" or m.offline and "-" or "?")
+    end
+    index.membership=table.concat(keys,"|")
+    if sharedScope then sharedScope.rosterIndex=index end
+    return index
+end
 function AT.GetQuestPartySnapshot(qid,force)
     if not number(qid) or qid<=0 then return end
     local storage=spareProbe
@@ -1123,15 +1150,14 @@ function AT.GetQuestPartySnapshot(qid,force)
     local roster=partyRoster(storage)
     if #roster==0 then AT.ClearRankQuestPartyProgress(); return end
     local channel=groupChannel()
-    sharedRosterScope(roster,channel)
+    local index=snapshotRosterIndex(roster,channel)
     local scope=sharedScope
-    local keys,checkOmission={}
-    for i,m in ipairs(roster) do
-        keys[i]=m.guid..(m.connected and "+" or m.offline and "-" or "?")
+    local membership=index.membership
+    local checkOmission
+    for _,m in ipairs(roster) do
         if m.connected and nativeDone[m.guid] and nativeDone[m.guid][qid]
-            and not (remote[m.guid] and remote[m.guid][qid]) then checkOmission=true end
+            and not (remote[m.guid] and remote[m.guid][qid]) then checkOmission=true;break end
     end
-    local membership=table.concat(keys,"|")
     local now=call(GetTime)
     local oldCache=cache[qid]
     if not force and number(now) and oldCache and oldCache.membership==membership
@@ -1147,7 +1173,7 @@ function AT.GetQuestPartySnapshot(qid,force)
         spareProbe=roster
         return oldCache.value
     end
-    local reported,currentOmission=parse(qid,roster,checkOmission)
+    local reported,currentOmission=parse(qid,index,checkOmission)
     if scope~=sharedScope or not scope or not ordinary(AT.char) or not ordinary(AT.db)
         or not rawequal(AT.char,scope.owner) or not rawequal(AT.db,scope.profile)
         or groupChannel()~=channel then return end

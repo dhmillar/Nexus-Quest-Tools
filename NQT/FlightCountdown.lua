@@ -1413,6 +1413,7 @@ recoverSlots=function(board)
         end
         if not next(request) then board.incomplete=nil end
     end
+    if build=="71619" then board.retryOnClose=retry end
     local after=C_Timer and C_Timer.After
     if type(after)=="function" then safe(after,.10,retry);safe(after,.80,retry) end
 end
@@ -1965,6 +1966,19 @@ flightEvent=function(_, event)
                 pending.closing,pending.cancelled=nil,true
                 pending.from,pending.fromName,pending.to,pending.toName=nil,nil,nil,nil
                 pending.profiles,pending.chain,pending.pooled,pending.compatible,pending.legEstimate=nil,nil,nil,nil,nil
+            end
+        end
+        -- The synchronous close can precede the TakeTaxiNode posthook.
+        -- Finish only unresolved ordinary legs on the same readable board
+        -- within its original retry window. A close never selects a slot.
+        local board=current
+        if boardOpen and board and board.retryOnClose and not board.closed then
+            local retry=board.retryOnClose
+            board.retryOnClose=nil
+            if board.incomplete then
+                local revision=statusBookingRevision
+                safe(retry)
+                if revision~=statusBookingRevision or not boardOpen then return end
             end
         end
         local wasOpen=boardOpen==true
