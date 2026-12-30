@@ -5,99 +5,89 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2534
-+## Version: 1.5.2535
+-## Version: 1.5.2535
++## Version: 1.5.2536
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Route.lua b/NQT/Route.lua
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -7404,7 +7404,7 @@
- 
- -- A hold preserves only previously painted regions. It cannot issue
- -- coordinates, distance, arrival, solver ownership or an action.
--function watchedSwitch.ink.pendingPaint(p,quest,pending)
-+function watchedSwitch.ink.pendingPaint(p,quest,pending,motion)
-     local ink=watchedSwitch.ink
-     if not (p and p==painted and p==ink.committed and p.snapshot and p.snapshot.path==ink.livePath
-         and p.snapshot.quest==quest and scopeQuest==quest and p.atomicInk and not ink.retiring
-@@ -7414,7 +7414,21 @@
-     if not ordinary(map) or not map or not ink.receipt(frame.GetParent,frame,Minimap)
-         or call(ink.visibleBodies,lines,lines.used,ink.pairVisible)~=true then return false end
-     if call(map.IsShown,map)~=false and call(AT.HasCommittedWorldPaint,p.snapshot,quest,nil,true)~=true then return false end
--    if pending=="pin" then
-+    if motion then
-+        -- A refused native write is not a missing solver. Require the current
-+        -- exact published leg and a small move from the last physical paint.
-+        -- The tighter off-chain bound for an unproved solve still applies.
-+        local t=p.atomicInk
-+        local ok,x,y,z,w=pcall(t.body,"player")
-+        if not (ok and finite(x) and finite(y) and finite(z) and finite(w) and w==t.world
-+            and finite(t.x) and finite(t.y) and (x-t.x)^2+(y-t.y)^2<=3.5^2
-+            and motion.path==p.snapshot.path and motion.path.current71542Graph==true
-+            and not (motion.path.caveLayered or motion.atomicPending or motion.displayOnly)
-+            and motion.minimapSegment==p.minimapSegment and p.minimapSegment==p.snapshot.segment
-+            and call(AT.CheckPublishedDryWalk,motion.path,quest,motion.origin)==true
-+            and ink.current(p,motion,false) and not motion.displayOnly and currentPath==motion.path
-+            and not ink.retiring and not ink.plan and not AT.routeInkPair) then return false end
-+    elseif pending=="pin" then
-         local owner,epoch=call(AT.GetSignedOverviewPinEpoch)
-         local t=p.atomicInk
-         if not (scopeWaypoint and quest==-1 and finite(epoch) and epoch==t.epoch and ordinary(owner)
-@@ -8140,6 +8154,13 @@
-                 if canRetain then
-                     painted,mapRoute,travelDetail,routeStatus=oldPaint,oldPaint.snapshot,oldPaint.detail,oldPaint.status
-                     return
+diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
+--- a/NQT/PartyProgress.lua
++++ b/NQT/PartyProgress.lua
+@@ -2209,8 +2209,7 @@
+             if not previous or not label then return end
+             if early~=nil and previous.earlyWakeCount==early then
+                 local activeTicket=objectiveRetries[qid]
+-                -- Share only the timer created during this same synchronous event.
+-                if not signal or (activeTicket and activeTicket.signal~=signal) or not previous.heldSample
++                if not signal or not previous.heldSample
+                     or previous.partialCount~=early or previous.observedCount~=early
+                     or previous.completed~=false or previous.label~=label
+                     or state.rows[index]~=previous then return end
+@@ -2220,6 +2219,18 @@
+                     or signal.count~=previous.total or signal.total~=previous.total then return end
+                 if signal.unique==nil then signal.unique=uniqueProgress(state.rows,false) end
+                 if not signal.unique or not signal.unique[index] then return end
++                if activeTicket and activeTicket.signal~=signal then
++                    -- The final criteria event can overtake the partial check.
++                    -- Keep that exact row on its original clock. A watch alone
++                    -- cannot extend the check, and the event never grants credit.
++                    local slot=activeTicket.slots[index]
++                    if signal.watch or activeTicket.state~=state or not slot or slot.row~=previous
++                        or not slot.early or slot.earlyCount~=early or slot.label~=label then return end
++                    previous.partialTree,previous.partialCount=nil,nil
++                    activeTicket.reopened=true
++                    slot.reopened,slot.late,slot.finalSignal=true,true,true
++                    return
 +                end
-+                if progressBank and not atomic.retiring and oldPaint==atomic.committed
-+                    and painted and painted.minimapData==d and painted.snapshot==mapRoute
-+                    and currentPath==d.path and routeStatus=="routed" then
-+                    -- Reuse the untouched pair only as pixels. No distance, new trim or solve.
-+                    painted=oldPaint
-+                    if atomic.pendingPaint(oldPaint,quest,"motion",d) then return nil,nil,nil,nil,nil,true end
-                 end
-                 -- No surviving native projection can authorize a
-                 -- world snapshot after a failed mid-commit provider or
-diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -5807,14 +5807,36 @@
-         -- Custom canvases and larger paths retain software viewport clipping.
-         local nativeBounds
-         if viewBounds~=stockChartInk.full and not (pad or m or stitch or ownCanvas or child or layered or flight)
--            and path.current71542Graph==true and last-first<=64 and snapshot.selected and snapshot.selected.map==id
-+            and path.current71542Graph==true and last-first<=64 and snapshot.selected
-+            and (snapshot.selected.map==id or (dryOverview and id==root and not (modeInk or chartInk)))
-             and measurable(port) and measurable(canvas) and rawequal(port.Child,canvas)
-             and stockChartInk.receipt(port.IsProtected,port,false)
-             and stockChartInk.receipt(call(frameMember,port,"GetScrollChild"),port,canvas)
-             and stockChartInk.receipt(canvas.GetParent,canvas,port) then
-             nativeBounds=stockChartInk.full
-             for i=first,last do
--                if path.waypoints[i].map~=id then nativeBounds=nil;break end
-+                if path.waypoints[i].map~=snapshot.selected.map then nativeBounds=nil;break end
-+            end
-+            -- A small certified run can cross a corner of the continent viewport.
-+            -- Let the stock child reveal the adjacent segments during native pan,
-+            -- only for a complete one-zone projection with a visible intersection.
-+            if nativeBounds and snapshot.selected.map~=id then
-+                local hit,px,py
-+                for i=first,last do
-+                    local x,y,out=at(i)
-+                    if out or not finite(x) or not finite(y) or x<0 or x>1 or y<0 or y>1 then
-+                        nativeBounds=nil;break
-+                    end
-+                    if px and not hit then
-+                        if i==first+1 then
-+                            px,py=px+(x-px)*snapshot.fraction,py+(y-py)*snapshot.fraction
-+                        end
-+                        local x1,y1,x2,y2=clip(px,py,x,y)
-+                        hit=x1 and math.abs(x1-x2)+math.abs(y1-y2)>=.00001
-+                    end
-+                    px,py=x,y
-+                end
-+                if not hit then nativeBounds=nil end
-             end
-             if nativeBounds then outsidePort=true end
+                 reopened=true
+             elseif previous.retryUsed then return end
          end
+@@ -2276,6 +2287,18 @@
+             -- Keep the existing second check only for an ordinary missing
+             -- result. Never grant credit, restart a spent ticket or retry
+             -- through a denied reader, a changed audience or stale owner.
++            local function armLate(slots)
++                if not current() or lateRetries[qid] then finish();return end
++                -- Free the regular lane for new objectives during this one
++                -- last check. Neither ticket can retire the other.
++                local n=0;for _ in pairs(lateRetries) do n=n+1 end
++                if n>=16 then finish();return end
++                finish()
++                lane=lateRetries;lane[qid]=ticket
++                ticket.slots,ticket.wholeRows,ticket.attempt=slots,nil,3
++                if armAfter(.65,settle) then return end
++                finish()
++            end
+             local function readRows()
+                 local ok,list=pcall(ticket.proof.objectives,qid)
+                 if ok and ordinary(list) and current() then
+@@ -2295,6 +2318,12 @@
+                     if list==nil and ticket.attempt<2 then
+                         ticket.attempt=ticket.attempt+1
+                         if armAfter(.65,settle) then return end
++                    elseif list==nil and ticket.attempt==2 and ticket.reopened then
++                        local late
++                        for i,slot in pairs(ticket.slots) do
++                            if slot.finalSignal then late=late or {};late[i]=slot end
++                        end
++                        if late then armLate(late);return end
+                     end
+                 end
+                 finish()
+@@ -2378,15 +2407,7 @@
+                 if witness then state.finalReadyTried=true;ticket.wholeRows=witness;pending=true end
+             end
+             if current() then sendNext() end
+-            if late and ticket.attempt==2 and current() and not lateRetries[qid] then
+-                -- Free the regular lane for new objectives during this one
+-                -- last check. Neither ticket can retire the other.
+-                local n=0;for _ in pairs(lateRetries) do n=n+1 end
+-                if n>=16 then finish();return end
+-                finish()
+-                lane=lateRetries;lane[qid]=ticket
+-                ticket.slots,ticket.wholeRows,ticket.attempt=late,nil,3
+-                if armAfter(.65,settle) then return end
++            if late and ticket.attempt==2 then armLate(late);return
+             elseif pending and ticket.attempt<2 and current() then
+                 ticket.attempt=ticket.attempt+1
+                 if armAfter(.65,settle) then return end
