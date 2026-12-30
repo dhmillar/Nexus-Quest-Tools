@@ -1,5 +1,9 @@
-## Character role preference and Smart Debuff
+## Escort quest warnings
 
-- Corrected stale preferred-role display when the player manually selects a native grouped-listing role. NQT remembers the verified manual preference per character while preserving separate Finder selections. Actual group assignment remains authoritative; NQT does not automatically override it. All 36 modeled transitions and reloads, 27 adverse controls and 100 menu rebuilds passed.
-- Corrected Smart Debuff combat glow updates when an affected ally enters or leaves range without another aura event. Uses bounded per-unit ordinary range-event subscriptions and the existing queued refresh; no new continuous timer, no secret range payload consumed, no secure attribute changes in combat. All 60/60 modeled arrival and departure cases and 17 adverse cases passed. The existing secure left-click retains its configured dispel and the friendly target selected by the player; it cannot automatically change the spell or target during combat.
-- Existing test suites for spells, manual clicks, roles, and UI were rechecked using exact pinned stock UI code. These are offline results; actual in-game behavior is not verified.
+- Preserve an already-validated manual escort offer's advisory warning across changes to a different quest, while invalidating any pending click consent. Only the exact same visible, eligible, unheld offer qualifies. Same-quest changes, panel closure, unknown identity, native automatic acceptance and invalid evidence still cancel. No automatic acceptance or new polling, events, or timers.
+- Verified 366 modeled grouped-to-solo situations and nine additional early timing cases, alongside previous direct and shared-offer regressions using the pinned Forever UI source. In-game behavior remains unconfirmed.
+
+## Friendly NPC raid symbols
+
+- Center the existing 44×44 raid symbol above the positively identified friendly NPC replacement caption when Blizzard intentionally hides the native name. Restores the stock symbol on release and respects current ownership, visibility, combat and third-party constraints. This does not modify enemy plates or quest punctuation.
+- 96 modeled centered placements, 1,280 retained layout cases, 42 exclusions and 18 height settings. Actual in-game display remains unconfirmed.
