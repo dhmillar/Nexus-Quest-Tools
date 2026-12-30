@@ -7404,7 +7404,7 @@ function watchedSwitch.clearAutoChartHold() padOpenWake.autoChartHold=nil end
 
 -- A hold preserves only previously painted regions. It cannot issue
 -- coordinates, distance, arrival, solver ownership or an action.
-function watchedSwitch.ink.pendingPaint(p,quest,pending)
+function watchedSwitch.ink.pendingPaint(p,quest,pending,motion)
     local ink=watchedSwitch.ink
     if not (p and p==painted and p==ink.committed and p.snapshot and p.snapshot.path==ink.livePath
         and p.snapshot.quest==quest and scopeQuest==quest and p.atomicInk and not ink.retiring
@@ -7414,7 +7414,21 @@ function watchedSwitch.ink.pendingPaint(p,quest,pending)
     if not ordinary(map) or not map or not ink.receipt(frame.GetParent,frame,Minimap)
         or call(ink.visibleBodies,lines,lines.used,ink.pairVisible)~=true then return false end
     if call(map.IsShown,map)~=false and call(AT.HasCommittedWorldPaint,p.snapshot,quest,nil,true)~=true then return false end
-    if pending=="pin" then
+    if motion then
+        -- A refused native write is not a missing solver. Require the current
+        -- exact published leg and a small move from the last physical paint.
+        -- The tighter off-chain bound for an unproved solve still applies.
+        local t=p.atomicInk
+        local ok,x,y,z,w=pcall(t.body,"player")
+        if not (ok and finite(x) and finite(y) and finite(z) and finite(w) and w==t.world
+            and finite(t.x) and finite(t.y) and (x-t.x)^2+(y-t.y)^2<=3.5^2
+            and motion.path==p.snapshot.path and motion.path.current71542Graph==true
+            and not (motion.path.caveLayered or motion.atomicPending or motion.displayOnly)
+            and motion.minimapSegment==p.minimapSegment and p.minimapSegment==p.snapshot.segment
+            and call(AT.CheckPublishedDryWalk,motion.path,quest,motion.origin)==true
+            and ink.current(p,motion,false) and not motion.displayOnly and currentPath==motion.path
+            and not ink.retiring and not ink.plan and not AT.routeInkPair) then return false end
+    elseif pending=="pin" then
         local owner,epoch=call(AT.GetSignedOverviewPinEpoch)
         local t=p.atomicInk
         if not (scopeWaypoint and quest==-1 and finite(epoch) and epoch==t.epoch and ordinary(owner)
@@ -8140,6 +8154,13 @@ local function draw(diagnostic)
                 if canRetain then
                     painted,mapRoute,travelDetail,routeStatus=oldPaint,oldPaint.snapshot,oldPaint.detail,oldPaint.status
                     return
+                end
+                if progressBank and not atomic.retiring and oldPaint==atomic.committed
+                    and painted and painted.minimapData==d and painted.snapshot==mapRoute
+                    and currentPath==d.path and routeStatus=="routed" then
+                    -- Reuse the untouched pair only as pixels. No distance, new trim or solve.
+                    painted=oldPaint
+                    if atomic.pendingPaint(oldPaint,quest,"motion",d) then return nil,nil,nil,nil,nil,true end
                 end
                 -- No surviving native projection can authorize a
                 -- world snapshot after a failed mid-commit provider or

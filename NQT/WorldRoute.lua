@@ -5807,14 +5807,36 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         -- Custom canvases and larger paths retain software viewport clipping.
         local nativeBounds
         if viewBounds~=stockChartInk.full and not (pad or m or stitch or ownCanvas or child or layered or flight)
-            and path.current71542Graph==true and last-first<=64 and snapshot.selected and snapshot.selected.map==id
+            and path.current71542Graph==true and last-first<=64 and snapshot.selected
+            and (snapshot.selected.map==id or (dryOverview and id==root and not (modeInk or chartInk)))
             and measurable(port) and measurable(canvas) and rawequal(port.Child,canvas)
             and stockChartInk.receipt(port.IsProtected,port,false)
             and stockChartInk.receipt(call(frameMember,port,"GetScrollChild"),port,canvas)
             and stockChartInk.receipt(canvas.GetParent,canvas,port) then
             nativeBounds=stockChartInk.full
             for i=first,last do
-                if path.waypoints[i].map~=id then nativeBounds=nil;break end
+                if path.waypoints[i].map~=snapshot.selected.map then nativeBounds=nil;break end
+            end
+            -- A small certified run can cross a corner of the continent viewport.
+            -- Let the stock child reveal the adjacent segments during native pan,
+            -- only for a complete one-zone projection with a visible intersection.
+            if nativeBounds and snapshot.selected.map~=id then
+                local hit,px,py
+                for i=first,last do
+                    local x,y,out=at(i)
+                    if out or not finite(x) or not finite(y) or x<0 or x>1 or y<0 or y>1 then
+                        nativeBounds=nil;break
+                    end
+                    if px and not hit then
+                        if i==first+1 then
+                            px,py=px+(x-px)*snapshot.fraction,py+(y-py)*snapshot.fraction
+                        end
+                        local x1,y1,x2,y2=clip(px,py,x,y)
+                        hit=x1 and math.abs(x1-x2)+math.abs(y1-y2)>=.00001
+                    end
+                    px,py=x,y
+                end
+                if not hit then nativeBounds=nil end
             end
             if nativeBounds then outsidePort=true end
         end
