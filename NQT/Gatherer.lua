@@ -1090,6 +1090,7 @@ local function classify(unit)
     -- cursor/identity. A conflicting explicit category requires exact ID.
     local known,contradiction=catalogKind(unit,kind=="quest" or kind=="loot")
     if contradiction then return nil end
+    if known and not hasCursor then return known,false,false end
     if known then return known,blocked==true end
     -- A cursor is an artwork receipt, not a quest relationship. With
     -- ordinary false, require a positively identified interactable object
@@ -1748,7 +1749,7 @@ local function nativeCenter(p,screen)
     x,y=x*ps/us,y*ps/us
     if not (w>0 and w<math.huge and h>0 and h<math.huge and ps<math.huge and us<math.huge
         and x>=0 and y>=0 and x<=w and y<=h) then return false end
-    return true,x,y
+    return true,x,y,h,us/ps
 end
 local function exactToken(api,get,p,alias,g,token)
     if not token then return true end
@@ -1927,7 +1928,17 @@ function world.bindFar(u,e,prior)
     if prior and (not rawequal(prior.plate,p) or not rawequal(e.cursor,SetUnitCursorTexture)) then return end
     if world.join(r,u,p) and r.epoch==world.epoch and world.units[u]==e then
         local kind,_,cursor=classify(SOFT)
-        if cursor and (kind=="herb" or kind=="ore") and r.epoch==world.epoch then
+        if kind~="herb" and kind~="ore" then return end
+        -- The native ADD token can have gathering art before softinteract.
+        -- Bind the address only on an exact catalog match and ordinary false.
+        -- Drawing still needs a fresh positive soft cursor in world.category.
+        if not cursor then
+            local record=catalogIDs[objectID(r.guid)]
+            if cursor~=false or not record or record[1]~=kind or not world.join(r,u,p) then return end
+            local tokenKind,_,painted=classify(u)
+            if not painted or tokenKind~=kind or not world.join(r,u,p) then return end
+        end
+        if r.epoch==world.epoch and world.units[u]==e then
             e.farPlate,e.farAPI,e.farReader,e.farKind=p,r.api,r.get,kind
         end
     end
@@ -2040,7 +2051,12 @@ function world.valid(r)
         or not world.unseen(token) or world.units[token] or world.removed or read(canaccessvalue,token)~=true
         or not world.join(r,token,r.plate)) then return false end
     if detached and not r.unit and not r.cursorReader and not world.join(r,token,r.plate) then return false end
-    return nativeCenter(r.plate,r.screen or alpha==0) and r.epoch==world.epoch
+    local visible,_,y,height,ratio=nativeCenter(r.plate,r.screen or alpha==0)
+    r.down,r.up=nil,nil
+    if not r.screen and y and height and ratio and ratio>0 and ratio<math.huge then
+        r.down,r.up=y*ratio,(height-y)*ratio
+    end
+    return visible and r.epoch==world.epoch
 end
 function world.category(r)
     if not r.near then
@@ -2141,13 +2157,27 @@ local function hide()
 end
 function world.place(m,r,key,size,offset)
     local base,point,x,y=r.plate,"CENTER",0,0
+    local down,up=r.down,r.up
     if r.screen then
-        local ok,sx,sy=nativeCenter(r.plate,true)
+        local ok,sx,sy,height=nativeCenter(r.plate,true)
         if not ok then return false end
         base,point,x,y=UIParent,"BOTTOMLEFT",sx,sy
+        down,up=sy,height-sy
     end
-    y=y+offset
-    if key=="arrow" then y=y+arrowY(size,clock()) end
+    -- Limit only the outward offset at a visible viewport edge. Keep
+    -- the native X, never reverse the shift or move an offscreen host.
+    local shift=offset
+    if key=="arrow" then shift=shift+arrowY(size,clock()) end
+    if down and up then
+        local half=size*.5
+        if shift<0 and down+shift<half then shift=math.min(0,half-down)
+        elseif shift>0 and up-shift<half then shift=math.max(0,up-half) end
+    end
+    if not r.screen and key~="arrow" then
+        if r.placedShift==shift then return true end
+        r.placedShift=shift
+    end
+    y=y+shift
     if anchorIs(m,"CENTER",base,point,x,y)==true then return true end
     local ok,denied=ownAttempt(m,"ClearAllPoints")
     if not ok then return false,denied end
@@ -2320,7 +2350,7 @@ local function tick(_,dt)
     local r,m=world.receipt,world.activeRoot
     if not r or not m then return end
     if not world.valid(r) or method(m,"GetParent")~=(r.screen and UIParent or r.plate)
-        or ((r.screen or activeStyle=="arrow") and not world.place(m,r,activeStyle,m.size,m.offset)) then
+        or not world.place(m,r,activeStyle,m.size,m.offset) then
         hide();return
     end
     pcall(pulseGlow,m.art[activeStyle],clock())

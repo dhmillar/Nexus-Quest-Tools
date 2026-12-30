@@ -67,7 +67,7 @@ local bookingHookToken, landingHookToken, mapHookToken, mapHookMethod
 local pinHookHost,pinHookMethod,pinHookToken,lastGlobalBooking
 local hookFlightPins,pinGeneration,pinSeen,pinArmTicket=nil,0,nil,nil
 local listening = false
-local boardOpen, crossing
+local boardOpen, crossing, loadingRide
 local tick,flightEvent
 local updateWanted=false
 local updateRetry,updateGeneration=nil,0
@@ -655,7 +655,7 @@ local function ordinaryRead(fn,...)
     if not ok or type(issecretvalue)=="function" and issecretvalue(v) then return nil,false end
     return v,true
 end
-tick=function(_, elapsed)
+tick=function(_, elapsed, departing)
     -- A refused removal can leave the native callback installed. It may
     -- repair only its own script, without repeatedly ending/hiding rides
     -- or touching another timer's compatibility state.
@@ -814,6 +814,7 @@ tick=function(_, elapsed)
             trip.ownerAt,trip.guidReader,trip.sideReader=t,UnitGUID,UnitFactionGroup
         end
     end
+    if departing then return end -- boarding proof only, never paint during unload
     if type(trip.since) ~= "number" then endTrip(); return end
     -- The elapsed clock and taxi-reader receipt are per actual ride.
     -- A replaced provider or backwards clock cannot shorten a recorded
@@ -1532,6 +1533,7 @@ local function posthookBooking(prior,map,slot,t,status)
 end
 
 local function take(slot)
+    loadingRide=nil
     local status=statusColdBooking
     statusColdBooking=nil
     if not enabled() then return end
@@ -1824,6 +1826,7 @@ getEarlyHook=function(t)
     local token={}
     local ok=acceptedHook("TaxiRequestEarlyLanding",function()
         if landingHookToken~=token or TaxiRequestEarlyLanding~=earlyHook then return end
+        loadingRide=nil
         if trip then trip.cancelled,trip.early,trip.duration=true,true,nil end
         if pending then pending.cancelled,pending.early=true,true end
         if dormant then dormant.cancelled,dormant.early=true,true end
@@ -1889,7 +1892,6 @@ end
 
 -- Only bridge a short same-session loading screen on a ride that was
 -- positively boarded. Never infer an itinerary from UnitOnTaxi alone.
-local loadingRide
 local function continuing(ride)
     local t,reader=clock()
     if not (ride and ride.confirmed and ride.booking and ride.key and ride.toName
@@ -1900,7 +1902,7 @@ local function continuing(ride)
         and sameBookingOwner(ride.booking) and onTaxi()==true) then return false end
     return ride.duration and ride.since and t-ride.since<ride.duration
 end
-flightEvent=function(_, event)
+flightEvent=function(_, event, initialLogin, reloading)
     if loadingRide and event~="PLAYER_ENTERING_WORLD" and event~="ADDON_LOADED" then loadingRide=nil end
     if not listening or not enabled() then return end
     if not trip or trip.dismissed then hideEndedDisplay(trip) end
@@ -2095,6 +2097,7 @@ flightEvent=function(_, event)
             armTicks(true)
         end
     elseif event == "PLAYER_CONTROL_GAINED" then
+        if pending then pending.controlReturned=true end
         if current then current.preCloseLoss=nil end
         if trip then
             trip.gainedAt = clock()
@@ -2143,6 +2146,8 @@ flightEvent=function(_, event)
     elseif event == "PLAYER_ENTERING_WORLD" then
         local riding=loadingRide
         loadingRide=nil
+        if riding and (type(issecretvalue)=="function" and (issecretvalue(initialLogin) or issecretvalue(reloading))
+            or initialLogin~=false or reloading~=false) then riding=nil end
         if crossing and not trip and not pending and continuing(riding) then
             crossing=nil
             riding.key,riding.speedReceipt,riding.ownsDisplay=nil,nil,nil
@@ -2154,7 +2159,22 @@ flightEvent=function(_, event)
             crossing=nil
         else resumePartial() end
     elseif event == "PLAYER_LEAVING_WORLD" or event == "PLAYER_DEAD" then
-        if event=="PLAYER_LEAVING_WORLD" and continuing(trip) then loadingRide=trip end
+        if event=="PLAYER_LEAVING_WORLD" then
+            -- A positive control-loss event arms the next update. A loading
+            -- screen may start before that update runs. Settle the same
+            -- witnessed booking without drawing or learning across the load.
+            local request=pending
+            if currentBuild and build=="71619" and request and not trip and not dormant
+                and not request.controlReturned and not request.cancelled and not request.early
+                and not request.closing and request.booking and request.chain and request.lostAt
+                and request.requestTaxi==UnitOnTaxi and request.lostClock==request.requestClock
+                and request.lostAt>=request.at and sameBookingOwner(request.booking) and onTaxi()==true then
+                local now,reader=clock()
+                if now and reader==request.lostClock and now>=request.lostAt and now-request.lostAt<=.25
+                    and pending==request and not trip then tick(frame,.15,true) end
+            end
+            if (not request or trip==request) and continuing(trip) then loadingRide=trip end
+        end
         crossing=event=="PLAYER_LEAVING_WORLD" and trip and onTaxi()==true
             and (trip.dismissed and "dismissed" or "active")
         current, boardOpen, coldBoard = nil, nil, nil
