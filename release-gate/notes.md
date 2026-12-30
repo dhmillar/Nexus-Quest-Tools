@@ -1,10 +1,5 @@
-## Flight itinerary continuity
+## Route display continuity
 
-- Preserve the positively confirmed taxi departure when a loading transition begins before the next render update. Requires the exact same itinerary, owner, current native clock and supported duration; continuation is estimated. Unknown itineraries or durations, full UI reload, canceled/early landing, and stale or conflicting evidence remain unavailable rather than guessing.
-- 60/60 modeled before-frame recoveries, 60 existing synchronous cases, 76 adverse controls and 640 catalog comparisons. In-game behavior remains unconfirmed.
-
-## Gatherer visibility
-
-- Preserve a positively verified native gathering-object address when the current matching token reports gathering cursor art but the soft-interact cursor initially returns ordinary false. Drawing still requires fresh positive soft cursor art, exact catalog/identity and profession, and current visible native host. No extra timers, hidden-object discovery, range policy or automatic interaction.
-- Prevent configured vertical offsets pushing verified visible object markers entirely outside the viewport. Saved offset and X remain unchanged. Some extreme-edge clipping can still occur.
-- In offline source-based replays, centered marker recovery improved from 0/54 to 54/54 and moving visibility from 0/900 to 900/900; movement edge clipping improved from 678/4,320 fully offscreen to zero. Negative and historical tests retained. Actual in-game behavior remains unconfirmed.
+- Preserve the previous verified minimap and world-map route when an ordinary native rotating-minimap heading is temporarily unavailable, including during zoom, only while the existing movement, owner and terrain checks pass. Keep the last validated orientation and zoom and withhold distance until fresh camera input returns.
+- Preserve complete cached single-zone routes of 65–128 edges when they coalesce into no more than 64 strokes, allowing the stock map to reveal adjacent segments while panning. Reuse validated immutable projection tuples for collinear merging, without caching native visibility or ownership receipts.
+- Offline geometry, negative controls, and timing comparisons passed; this is not an in-game confirmation.

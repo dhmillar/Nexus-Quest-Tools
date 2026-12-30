@@ -1,206 +1,272 @@
---- a/NQT/FlightCountdown.lua
-+++ b/NQT/FlightCountdown.lua
-@@ -67,7 +67,7 @@
- local pinHookHost,pinHookMethod,pinHookToken,lastGlobalBooking
- local hookFlightPins,pinGeneration,pinSeen,pinArmTicket=nil,0,nil,nil
- local listening = false
--local boardOpen, crossing
-+local boardOpen, crossing, loadingRide
- local tick,flightEvent
- local updateWanted=false
- local updateRetry,updateGeneration=nil,0
-@@ -655,7 +655,7 @@
-     if not ok or type(issecretvalue)=="function" and issecretvalue(v) then return nil,false end
-     return v,true
- end
--tick=function(_, elapsed)
-+tick=function(_, elapsed, departing)
-     -- A refused removal can leave the native callback installed. It may
-     -- repair only its own script, without repeatedly ending/hiding rides
-     -- or touching another timer's compatibility state.
-@@ -814,6 +814,7 @@
-             trip.ownerAt,trip.guidReader,trip.sideReader=t,UnitGUID,UnitFactionGroup
-         end
-     end
-+    if departing then return end -- boarding proof only, never paint during unload
-     if type(trip.since) ~= "number" then endTrip(); return end
-     -- The elapsed clock and taxi-reader receipt are per actual ride.
-     -- A replaced provider or backwards clock cannot shorten a recorded
-@@ -1532,6 +1533,7 @@
- end
- 
- local function take(slot)
-+    loadingRide=nil
-     local status=statusColdBooking
-     statusColdBooking=nil
-     if not enabled() then return end
-@@ -1824,6 +1826,7 @@
-     local token={}
-     local ok=acceptedHook("TaxiRequestEarlyLanding",function()
-         if landingHookToken~=token or TaxiRequestEarlyLanding~=earlyHook then return end
-+        loadingRide=nil
-         if trip then trip.cancelled,trip.early,trip.duration=true,true,nil end
-         if pending then pending.cancelled,pending.early=true,true end
-         if dormant then dormant.cancelled,dormant.early=true,true end
-@@ -1889,7 +1892,6 @@
- 
- -- Only bridge a short same-session loading screen on a ride that was
- -- positively boarded. Never infer an itinerary from UnitOnTaxi alone.
--local loadingRide
- local function continuing(ride)
-     local t,reader=clock()
-     if not (ride and ride.confirmed and ride.booking and ride.key and ride.toName
-@@ -1900,7 +1902,7 @@
-         and sameBookingOwner(ride.booking) and onTaxi()==true) then return false end
-     return ride.duration and ride.since and t-ride.since<ride.duration
- end
--flightEvent=function(_, event)
-+flightEvent=function(_, event, initialLogin, reloading)
-     if loadingRide and event~="PLAYER_ENTERING_WORLD" and event~="ADDON_LOADED" then loadingRide=nil end
-     if not listening or not enabled() then return end
-     if not trip or trip.dismissed then hideEndedDisplay(trip) end
-@@ -2095,6 +2097,7 @@
-             armTicks(true)
-         end
-     elseif event == "PLAYER_CONTROL_GAINED" then
-+        if pending then pending.controlReturned=true end
-         if current then current.preCloseLoss=nil end
-         if trip then
-             trip.gainedAt = clock()
-@@ -2143,6 +2146,8 @@
-     elseif event == "PLAYER_ENTERING_WORLD" then
-         local riding=loadingRide
-         loadingRide=nil
-+        if riding and (type(issecretvalue)=="function" and (issecretvalue(initialLogin) or issecretvalue(reloading))
-+            or initialLogin~=false or reloading~=false) then riding=nil end
-         if crossing and not trip and not pending and continuing(riding) then
-             crossing=nil
-             riding.key,riding.speedReceipt,riding.ownsDisplay=nil,nil,nil
-@@ -2154,7 +2159,22 @@
-             crossing=nil
-         else resumePartial() end
-     elseif event == "PLAYER_LEAVING_WORLD" or event == "PLAYER_DEAD" then
--        if event=="PLAYER_LEAVING_WORLD" and continuing(trip) then loadingRide=trip end
-+        if event=="PLAYER_LEAVING_WORLD" then
-+            -- A positive control-loss event arms the next update. A loading
-+            -- screen may start before that update runs. Settle the same
-+            -- witnessed booking without drawing or learning across the load.
-+            local request=pending
-+            if currentBuild and build=="71619" and request and not trip and not dormant
-+                and not request.controlReturned and not request.cancelled and not request.early
-+                and not request.closing and request.booking and request.chain and request.lostAt
-+                and request.requestTaxi==UnitOnTaxi and request.lostClock==request.requestClock
-+                and request.lostAt>=request.at and sameBookingOwner(request.booking) and onTaxi()==true then
-+                local now,reader=clock()
-+                if now and reader==request.lostClock and now>=request.lostAt and now-request.lostAt<=.25
-+                    and pending==request and not trip then tick(frame,.15,true) end
-+            end
-+            if (not request or trip==request) and continuing(trip) then loadingRide=trip end
-+        end
-         crossing=event=="PLAYER_LEAVING_WORLD" and trip and onTaxi()==true
-             and (trip.dismissed and "dismissed" or "active")
-         current, boardOpen, coldBoard = nil, nil, nil
---- a/NQT/Gatherer.lua
-+++ b/NQT/Gatherer.lua
-@@ -1090,6 +1090,7 @@
-     -- cursor/identity. A conflicting explicit category requires exact ID.
-     local known,contradiction=catalogKind(unit,kind=="quest" or kind=="loot")
-     if contradiction then return nil end
-+    if known and not hasCursor then return known,false,false end
-     if known then return known,blocked==true end
-     -- A cursor is an artwork receipt, not a quest relationship. With
-     -- ordinary false, require a positively identified interactable object
-@@ -1748,7 +1749,7 @@
-     x,y=x*ps/us,y*ps/us
-     if not (w>0 and w<math.huge and h>0 and h<math.huge and ps<math.huge and us<math.huge
-         and x>=0 and y>=0 and x<=w and y<=h) then return false end
--    return true,x,y
-+    return true,x,y,h,us/ps
- end
- local function exactToken(api,get,p,alias,g,token)
-     if not token then return true end
-@@ -1927,7 +1928,17 @@
-     if prior and (not rawequal(prior.plate,p) or not rawequal(e.cursor,SetUnitCursorTexture)) then return end
-     if world.join(r,u,p) and r.epoch==world.epoch and world.units[u]==e then
-         local kind,_,cursor=classify(SOFT)
--        if cursor and (kind=="herb" or kind=="ore") and r.epoch==world.epoch then
-+        if kind~="herb" and kind~="ore" then return end
-+        -- The native ADD token can have gathering art before softinteract.
-+        -- Bind the address only on an exact catalog match and ordinary false.
-+        -- Drawing still needs a fresh positive soft cursor in world.category.
-+        if not cursor then
-+            local record=catalogIDs[objectID(r.guid)]
-+            if cursor~=false or not record or record[1]~=kind or not world.join(r,u,p) then return end
-+            local tokenKind,_,painted=classify(u)
-+            if not painted or tokenKind~=kind or not world.join(r,u,p) then return end
-+        end
-+        if r.epoch==world.epoch and world.units[u]==e then
-             e.farPlate,e.farAPI,e.farReader,e.farKind=p,r.api,r.get,kind
-         end
-     end
-@@ -2040,7 +2051,12 @@
-         or not world.unseen(token) or world.units[token] or world.removed or read(canaccessvalue,token)~=true
-         or not world.join(r,token,r.plate)) then return false end
-     if detached and not r.unit and not r.cursorReader and not world.join(r,token,r.plate) then return false end
--    return nativeCenter(r.plate,r.screen or alpha==0) and r.epoch==world.epoch
-+    local visible,_,y,height,ratio=nativeCenter(r.plate,r.screen or alpha==0)
-+    r.down,r.up=nil,nil
-+    if not r.screen and y and height and ratio and ratio>0 and ratio<math.huge then
-+        r.down,r.up=y*ratio,(height-y)*ratio
-+    end
-+    return visible and r.epoch==world.epoch
- end
- function world.category(r)
-     if not r.near then
-@@ -2141,13 +2157,27 @@
- end
- function world.place(m,r,key,size,offset)
-     local base,point,x,y=r.plate,"CENTER",0,0
-+    local down,up=r.down,r.up
-     if r.screen then
--        local ok,sx,sy=nativeCenter(r.plate,true)
-+        local ok,sx,sy,height=nativeCenter(r.plate,true)
-         if not ok then return false end
-         base,point,x,y=UIParent,"BOTTOMLEFT",sx,sy
--    end
--    y=y+offset
--    if key=="arrow" then y=y+arrowY(size,clock()) end
-+        down,up=sy,height-sy
-+    end
-+    -- Limit only the outward offset at a visible viewport edge. Keep
-+    -- the native X, never reverse the shift or move an offscreen host.
-+    local shift=offset
-+    if key=="arrow" then shift=shift+arrowY(size,clock()) end
-+    if down and up then
-+        local half=size*.5
-+        if shift<0 and down+shift<half then shift=math.min(0,half-down)
-+        elseif shift>0 and up-shift<half then shift=math.max(0,up-half) end
-+    end
-+    if not r.screen and key~="arrow" then
-+        if r.placedShift==shift then return true end
-+        r.placedShift=shift
-+    end
-+    y=y+shift
-     if anchorIs(m,"CENTER",base,point,x,y)==true then return true end
-     local ok,denied=ownAttempt(m,"ClearAllPoints")
-     if not ok then return false,denied end
-@@ -2320,7 +2350,7 @@
-     local r,m=world.receipt,world.activeRoot
-     if not r or not m then return end
-     if not world.valid(r) or method(m,"GetParent")~=(r.screen and UIParent or r.plate)
--        or ((r.screen or activeStyle=="arrow") and not world.place(m,r,activeStyle,m.size,m.offset)) then
-+        or not world.place(m,r,activeStyle,m.size,m.offset) then
-         hide();return
-     end
-     pcall(pulseGlow,m.art[activeStyle],clock())
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2538
-+## Version: 1.5.2539
+-## Version: 1.5.2539
++## Version: 1.5.2540
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -602,6 +602,14 @@
+     if frame then frame:Hide() end
+ end
+ 
++-- Only an explicit ordinary nil is a missing heading. Errors, opaque
++-- values and absent results are not evidence for a new hold.
++function watchedSwitch.ink.headingRead(ok,...)
++    if not ok then return end
++    local angle=...
++    if finite(angle) then return angle end
++    if select("#",...)==1 and ordinary(angle) and angle==nil then return nil,true end
++end
+ local function rotateEnabled()
+     local uncertain
+     if C_Minimap and C_Minimap.IsRotateMinimapIgnored then
+@@ -1926,10 +1934,13 @@
+     if not (frac(px, py) and (px ~= 0 or py ~= 0) and finite(w) and finite(h) and w > 0 and h > 0) then return end
+     local rotating,uncertainRotation = rotateEnabled()
+     local minimapProjection=ordinary(rotating) and type(rotating)=="boolean"
+-    local heading = 0
++    local heading,missingFacing = 0,nil
+     if minimapProjection and rotating then
+-        heading = call(GetPlayerFacing)
+-        if not finite(heading) then minimapProjection,heading=false,0 end
++        if type(GetPlayerFacing)=="function" then
++            heading,missingFacing=watchedSwitch.ink.headingRead(pcall(GetPlayerFacing))
++        else heading=nil end
++        if not heading then minimapProjection,heading=false,0 end
++        if uncertainRotation then missingFacing=nil end
+     end
+     local origin = {map=playerMap,x=px,y=py,coldCapitalSource=coldCapital==true or nil,
+         surveyedNarrowOrigin=surveyedNarrow==true or nil,autoColdGoal=coldGoal,autoReadyBody=readyBody,
+@@ -2018,7 +2029,7 @@
+             return {insideTaskArea=true}
+         end
+     end
+-    return {quest=quest, origin=origin, w=w, h=h, cosine=math.cos(heading), sine=math.sin(heading),
++    local routeData={quest=quest, origin=origin, w=w, h=h, cosine=math.cos(heading), sine=math.sin(heading),
+         path=path, selected=original or selected, reason=why, minimapProjection=minimapProjection,
+         exactObjectPoint=selectionSource=="nearby" and exactObjectPoint==true and not (scopeWaypoint
+             or scopeGuide or scopeTurnIn or staging or recovered or metrics) and playerMap==rawChart,
+@@ -2029,6 +2040,8 @@
+         coldGround=coldGround==true,caveStaging=staging~=nil, rotating=minimapProjection and rotating,bodyX=bodyX,bodyY=bodyY,bodyCurrent=bodyCurrent,
+         rawPlayerChart=rawChart,freshX=freshX,freshY=freshY,freshZ=freshZ,freshWorld=freshWorld,
+         freshBody=freshBody,freshPosition=freshPosition,freshForward=freshForward,freshMaps=freshMaps}
++    if missingFacing then routeData.missingFacing=true end
++    return routeData
+ end
+ 
+ -- The retained values are only native drawing state. A fresh projection
+@@ -5875,7 +5888,7 @@
+ -- An ordinary empty automatic rank is not an instruction to cancel its
+ -- still positively held, same native layered objective. Trim the last
+ -- serialized signed suffix only; no planner or world-route publication.
+-function watchedSwitch.ink.readCommittedCamera(t)
++function watchedSwitch.ink.readCommittedCamera(t,requireGap)
+         if not (t and Minimap==t.host and ordinary(GetMinimapShape) and rawequal(GetMinimapShape,t.headingShape)
+             and rawequal(GetPlayerFacing,t.facing) and rawequal(Minimap.GetWidth,t.headingWidth)
+             and rawequal(Minimap.GetHeight,t.headingHeight) and rawequal(C_Minimap and C_Minimap.GetViewRadius,t.headingRadius)
+@@ -5892,7 +5905,10 @@
+             and ordinary(shape) and type(shape)=="string" and (shape=="ROUND" or shape=="SQUARE" or masks[shape])
+             and ordinary(rotating) and type(rotating)=="boolean" and not uncertain) then return end
+         local ok,facing=true,0
+-        if rotating then ok,facing=pcall(t.facing) end
++        if requireGap then
++            if not rotating then return end
++            facing,ok=watchedSwitch.ink.headingRead(pcall(t.facing))
++        elseif rotating then ok,facing=pcall(t.facing) end
+         if not ok or not ordinary(facing) or facing~=nil and not finite(facing) then return end
+         if not w or not h or w==0 or h==0 or not yards or not facing then
+             -- No transform is licensed. Preserve only already committed artwork.
+@@ -7404,6 +7420,13 @@
+ 
+ -- A hold preserves only previously painted regions. It cannot issue
+ -- coordinates, distance, arrival, solver ownership or an action.
++-- No heading means no new transform. Check the native camera independently
++-- of the published terrain proof, including after the last owner read.
++function watchedSwitch.ink.waitingForFacing(t)
++    local w,h,r,shape,rotating,angle=watchedSwitch.ink.readCommittedCamera(t,true)
++    return finite(w) and w>=42 and finite(h) and h>=42 and finite(r) and r>0
++        and ordinary(t.headingShapeValue) and shape==t.headingShapeValue and rotating==true and angle==nil
++end
+ function watchedSwitch.ink.pendingPaint(p,quest,pending,motion)
+     local ink=watchedSwitch.ink
+     if not (p and p==painted and p==ink.committed and p.snapshot and p.snapshot.path==ink.livePath
+@@ -7419,6 +7442,19 @@
+         -- exact published leg and a small move from the last physical paint.
+         -- The tighter off-chain bound for an unproved solve still applies.
+         local t=p.atomicInk
++        if pending=="heading" then
++            if not (motion.missingFacing and p.minimapRotating and p.minimapAt and not p.latestHeadingPose
++                and not (motion.atomicPending or motion.displayOnly or motion.metricWitness or motion.coldGround
++                    or motion.recoveredOrigin or motion.bodyX or motion.caveStaging or motion.blankXY or motion.blankChart
++                    or motion.ownerGap or motion.markerGap or motion.dualGap or p.minimapRecovering or p.shortVisible)
++                and mapRoute and mapRoute.path==motion.path and mapRoute.quest==quest and motion.selected
++                and ink.waitingForFacing(t)) then return false end
++            -- Validate only the previously drawn projection against the fresh
++            -- chart position. Never feed this geometry probe to a painter.
++            motion={quest=quest,origin=motion.origin,rawPlayerChart=motion.rawPlayerChart,
++                path=motion.path,selected=motion.selected,minimapSegment=mapRoute.segment,
++                minimapProjection=true,headingProbe=true}
++        end
+         local ok,x,y,z,w=pcall(t.body,"player")
+         if not (ok and finite(x) and finite(y) and finite(z) and finite(w) and w==t.world
+             and finite(t.x) and finite(t.y) and (x-t.x)^2+(y-t.y)^2<=3.5^2
+@@ -7428,6 +7464,7 @@
+             and call(AT.CheckPublishedDryWalk,motion.path,quest,motion.origin)==true
+             and ink.current(p,motion,false) and not motion.displayOnly and currentPath==motion.path
+             and not ink.retiring and not ink.plan and not AT.routeInkPair) then return false end
++        if pending=="heading" and (not ink.waitingForFacing(t) or currentPath~=motion.path or p.atomicInk~=t) then return false end
+     elseif pending=="pin" then
+         local owner,epoch=call(AT.GetSignedOverviewPinEpoch)
+         local t=p.atomicInk
+@@ -8064,6 +8101,9 @@
+     routeStatus=steadyStatus(d.path.roadAware and "road" or "routed",d.origin.map)
+     if not d.path.genericApproach and not d.blankChart and not d.ownerGap and not d.displayOnly then call(AT.NoteRouteNavigationResult,quest,d.origin.map,selectionSource,routeStatus) end
+     local now=call(GetTime) or 0
++    if not count and d.missingFacing and oldPaint and oldPaint==atomic.committed and atomic.pendingPaint(oldPaint,quest,"heading",d) then
++        return nil,nil,nil,nil,nil,true
++    end
+     local minimapAt=count and now
+     local pixelRotation,pixelCosine,pixelSine
+     if count then pixelRotation,pixelCosine,pixelSine=d.rotating,d.cosine,d.sine end
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -845,6 +845,65 @@
+         end
+     end
+     return current()
++end
++
++-- Use exactly the same forward-only merge for budgeting and drawing.
++function stockChartInk.extends(ax,ay,bx,by,x,y)
++    local dx,dy=bx-ax,by-ay
++    local ex,ey=x-bx,y-by
++    local dot=dx*ex+dy*ey
++    return dot>0 and math.abs(dx*ey-dy*ex)<=dot*1e-10
++end
++
++-- Only the private, fully projected same-zone run is folded. Its vertices
++-- are immutable {u,v,outside} tuples: retry replaces a slot, never edits it.
++-- Check every slot and waypoint map, and test a raw edge against the live
++-- viewport on every use. No frame, visibility or ownership evidence is saved.
++function stockChartInk.fold(cache,way,map,first,last,fraction)
++    local e=cache.idleEdges or {vertices={}}
++    cache.idleEdges=e
++    local vertices=e.vertices
++    local reuse=e.first==first and e.last==last and e.fraction==fraction
++    for i=first,last do
++        if way[i].map~=map or not cache[i] then return end
++        if vertices[i-first+1]~=cache[i] then reuse=false end
++    end
++    local hit,px,py,hx,hy
++    local runs=0
++    if not reuse then e.first=nil end
++    for i=first,last do
++        local p=cache[i]
++        local x,y=p[1],p[2]
++        if not reuse then
++            if p[3] or not finite(x) or not finite(y) or x<0 or x>1 or y<0 or y>1 then return end
++            vertices[i-first+1]=p
++        end
++        if px then
++            if i==first+1 then px,py=px+(x-px)*fraction,py+(y-py)*fraction end
++            if not reuse and (x~=px or y~=py) then
++                if not hx or not stockChartInk.extends(hx,hy,px,py,x,y) then
++                    runs=runs+1
++                    if runs>64 then return end
++                    if runs==1 then e.x,e.y=px,py end
++                    hx,hy=px,py
++                end
++                e[2*runs-1],e[2*runs]=x,y
++            end
++            if not hit then
++                local a,b,c,d=clip(px,py,x,y)
++                hit=a and math.abs(a-c)+math.abs(b-d)>=.00001
++                if hit and reuse then break end
++            end
++        end
++        px,py=x,y
++    end
++    if not hit then return end
++    if not reuse then
++        if runs==0 then return end
++        e.first,e.last,e.fraction,e.count=first,last,fraction,runs
++    end
++    cache.idleEdges=nil -- detached until all region writes have returned
++    return e
+ end
+ 
+ local function line(i,w,h,ax,ay,bx,by,turnIn,artScale,waypoint,bounds,path)
+@@ -5805,22 +5864,26 @@
+         -- A stock ScrollFrame already clips its child continuously during pan.
+         -- Keep bounded, verified same-chart runs on that child between paints.
+         -- Custom canvases and larger paths retain software viewport clipping.
+-        local nativeBounds
++        local nativeBounds,fold
+         if viewBounds~=stockChartInk.full and not (pad or m or stitch or ownCanvas or child or layered or flight)
+-            and path.current71542Graph==true and last-first<=64 and snapshot.selected
++            and path.current71542Graph==true and snapshot.selected
++            and (last-first<=64 or last-first<=128 and snapshot.selected.map==id)
+             and (snapshot.selected.map==id or (dryOverview and id==root and not (modeInk or chartInk)))
+             and measurable(port) and measurable(canvas) and rawequal(port.Child,canvas)
+             and stockChartInk.receipt(port.IsProtected,port,false)
+             and stockChartInk.receipt(call(frameMember,port,"GetScrollChild"),port,canvas)
+             and stockChartInk.receipt(canvas.GetParent,canvas,port) then
+             nativeBounds=stockChartInk.full
+-            for i=first,last do
+-                if path.waypoints[i].map~=snapshot.selected.map then nativeBounds=nil;break end
+-            end
+-            -- A small certified run can cross a corner of the continent viewport.
+-            -- Let the stock child reveal the adjacent segments during native pan,
+-            -- only for a complete one-zone projection with a visible intersection.
+-            if nativeBounds and snapshot.selected.map~=id then
++            local longer=last-first>64
++            if longer then
++                fold=stockChartInk.fold(points,path.waypoints,snapshot.selected.map,first,last,snapshot.fraction)
++                if not fold then nativeBounds=nil end
++            else
++                for i=first,last do
++                    if path.waypoints[i].map~=snapshot.selected.map then nativeBounds=nil;break end
++                end
++            end
++            if nativeBounds and not longer and snapshot.selected.map~=id then
+                 local hit,px,py
+                 for i=first,last do
+                     local x,y,out=at(i)
+@@ -5857,7 +5920,18 @@
+             end
+             headX,headY,tailX,tailY=nil,nil,nil,nil
+         end
+-        for i=first,last-1 do
++        if fold then
++            local owner,x,y=points,fold.x,fold.y
++            for i=1,fold.count do
++                headX,headY=x,y
++                tailX,tailY=fold[2*i-1],fold[2*i]
++                x,y=tailX,tailY
++                flush()
++            end
++            if points==owner then owner.idleEdges=fold end
++        end
++        local stop=fold and first or last
++        for i=first,stop-1 do
+             if child and child.localOnly and not a then break end
+             local u,v,outside=at(i+1)
+             if a and u then
+@@ -5881,10 +5955,7 @@
+                     if layered then flush() end
+                     local extends=false
+                     if headX and tailX==startX and tailY==startY then
+-                        local dx,dy=tailX-headX,tailY-headY
+-                        local ex,ey=u-startX,v-startY
+-                        local dot=dx*ex+dy*ey
+-                        extends=dot>0 and math.abs(dx*ey-dy*ex)<=dot*1e-10
++                        extends=stockChartInk.extends(headX,headY,tailX,tailY,u,v)
+                     end
+                     if not extends then flush();headX,headY=startX,startY end
+                     tailX,tailY=u,v
