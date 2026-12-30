@@ -2311,7 +2311,11 @@ local function evaluate()
     if not ok or not visible then hide() end
 end
 function world.change(u,add)
-    world.nextFocus=nil
+    -- Ignore an unrelated unindexed REMOVE only while awaiting focus
+    -- with no previous owner. The soft event must still revalidate the
+    -- exact entry, epoch, GUIDs, host and both live range readings.
+    local pending=world.nextFocus
+    if pending and (add or world.last or world.units[u] or pending.token==u) then world.nextFocus=nil end
     if world.unseen(u) then
         world.seen[u]=true
         world.seenCount=world.seenCount+1
