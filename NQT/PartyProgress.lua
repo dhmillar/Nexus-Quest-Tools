@@ -1928,8 +1928,11 @@ do
     -- fold this acceptance's other unsent credits into that same notice.
     -- Use only queued, sanitized text. No native reads during chat lockdown.
     local function exitDetail(qid,entry)
-        if not entry.finalBytes then return entry.message end
-        local count,extra=1,nil
+        if not entry.finalBytes then return (entry.credit or entry.folded) and entry.message end
+        -- Ready may follow an earlier scan which queued every finished
+        -- objective. Count only credits still waiting for this acceptance.
+        local last=entry.credit
+        local count,extra=last and 1 or 0,nil
         for _,pending in ipairs(queue) do
             local part=pending.parts and pending.parts[qid]
             local row=pending.qid==qid and not pending.whole and pending.credit
@@ -1943,10 +1946,13 @@ do
                 end
             end
         end
-        if not extra then return entry.message end
-        local last=entry.credit
-        local amount=last.total>0 and (": "..last.total.."/"..last.total) or ""
-        local summary=count.." objectives complete - "..clip(last.label..amount,46)..", "..table.concat(extra,", ")
+        if not extra then return last and entry.message end
+        local summary=table.concat(extra,", ")
+        if last then
+            local amount=last.total>0 and (": "..last.total.."/"..last.total) or ""
+            summary=clip(last.label..amount,46)..", "..summary
+        end
+        if count>1 then summary=count.." objectives complete - "..summary end
         return entry.message:sub(1,-entry.finalBytes-1)..clip(summary,125).." - Quest complete!"
     end
     -- A rate-limited message belongs to one acceptance of one quest.
@@ -1964,7 +1970,8 @@ do
                 if not next(entry.parts) then table.remove(queue,i) end
             elseif entry.qid==qid and rowsOnly and entry.whole then
                 if entry.finalBytes then
-                    entry.message=exitDetail(qid,entry)
+                    local detail=exitDetail(qid,entry)
+                    if detail then entry.message,entry.folded=detail,true end
                     entry.finalBytes=nil
                 end
                 pendingWhole=true
@@ -1988,7 +1995,7 @@ do
         local now=call(GetTime)
         if number(now) and type(rosterKey)=="string" and rosterIdentity()==rosterKey and is(GetTime,"function") then
             return {title=state and state.title,roster=rosterKey,at=now,clock=GetTime,settings=AT.db,character=AT.char,
-                finalText=queued and queued.credit and exitDetail(qid,queued),source=sessionProof}
+                finalText=queued and exitDetail(qid,queued),source=sessionProof}
         end
     end
     local function rememberRemoved(qid,proof)
@@ -2122,7 +2129,7 @@ do
         end
         local entry=announceCompletion(qid,state,detail,true)
         entry.index,entry.credit=lastIndex,last
-        if last then entry.finalBytes=#detail end
+        entry.finalBytes=#detail
         return entry
     end
     local function announceFinal(qid,state,held,confirmedRows)

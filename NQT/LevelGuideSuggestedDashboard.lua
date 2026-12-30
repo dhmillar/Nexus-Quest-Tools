@@ -234,6 +234,9 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
     fill(d,deep):SetAllPoints()
     d.head=fill(d,panel);d.accent=fill(d,gold,"ARTWORK")
     d.heading=text(d,ink,24);d.subtitle=text(d,muted,12);d.zoneSplit=text(d,muted,11);d.projectionLine=text(d,mint,11)
+    d.splitRail=fill(d,{.16,.23,.27,1},"BORDER")
+    d.splitRegular=fill(d,mint,"ARTWORK")
+    d.splitDungeon=fill(d,blue,"ARTWORK")
     d.steps=theme.button(d,"Plan  >",112,24,0,0,function()
         if not (d:IsShown() and d.area and d.snapshot) then return end
         if not sameCharacter(d.snapshot) then
@@ -256,6 +259,11 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
         local f=CreateFrame("Frame",nil,d)
         f.bg=fill(f,light);f.bg:SetAllPoints()
         f.line=fill(f,i==1 and gold or (i==2 and mint or i==3 and blue or gold),"ARTWORK")
+        f.seal=f:CreateTexture(nil,"ARTWORK")
+        f.seal:SetTexture("Interface\\AddOns\\NQT\\LevelGuideAtlas.tga")
+        local k=({2,0,6,7,5})[i]
+        local x,y=(k%4)*64,math.floor(k/4)*64
+        f.seal:SetTexCoord((x+.5)/256,(x+63.5)/256,(y+.5)/256,(y+63.5)/256)
         f.value=text(f,i==1 and gold or ink,20)
         f.label=text(f,muted,11)
         f.note=text(f,muted,11)
@@ -656,24 +664,32 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
         local t=z.total
         local o=z.optimal or t
         self.zoneTotals=z
-        lab(self.zoneSplit,self,8,128,width-16,15,"Regular: "..shortXP(z.outdoor).."  ·  Dungeon: "..shortXP(z.dungeon).."  ·  Deferred: "..shortXP(z.deferred or t))
+        lab(self.zoneSplit,self,8,126,width-16,15,"Regular: "..shortXP(z.outdoor).."  ·  Dungeon: "..shortXP(z.dungeon).."  ·  Deferred: "..shortXP(z.deferred or t))
+        local splitW=math.max(1,width-16)
+        local outside,inside=z.outdoor,z.dungeon
+        local splitKnown=outside and inside and outside.unknown==0 and inside.unknown==0 and number(outside.xp) and number(inside.xp) and outside.xp>=0 and inside.xp>=0 and outside.xp+inside.xp>0
+        local greenW=splitKnown and math.floor(splitW*outside.xp/(outside.xp+inside.xp)+.5) or 0
+        box(self.splitRail,self,8,141,splitW,7);self.splitRail:Show()
+        box(self.splitRegular,self,8,141,math.max(1,greenW),7);self.splitRegular:SetShown(not not splitKnown and greenW>0)
+        box(self.splitDungeon,self,8+greenW,141,math.max(1,splitW-greenW),7);self.splitDungeon:SetShown(not not splitKnown and greenW<splitW)
         local function count(g) return g.unavailable and "Total unavailable" or g.count.." quests" end
-        local specs={{"OPTIMAL NOW XP",shortXP(o),count(o)..((o.chainCount or 0)>0 and (" · "..o.chainCount.." follow-ups") or "")},
-            {"TOTAL QUEST XP",shortXP(t),count(t)},
-            {"OPTIMAL TIME",time(o),(o.prerequisiteCount or 0)>0 and "Includes prerequisite time" or "Estimated time"},
-            {"OPTIMAL XP / HOUR",(o.arrivalRate or o.xpHour) and fmt(o.arrivalRate or o.xpHour) or "Unknown",
+        local specs={{"XP NOW",shortXP(o),count(o)..((o.chainCount or 0)>0 and (" · "..o.chainCount.." follow-ups") or "")},
+            {"ALL QUEST XP",shortXP(t),count(t)},
+            {"EST. TIME",time(o),(o.prerequisiteCount or 0)>0 and "Includes prerequisite time" or "Estimated time"},
+            {"XP / HOUR",(o.arrivalRate or o.xpHour) and fmt(o.arrivalRate or o.xpHour) or "Unknown",
                 arrivalNote(o) or (o.unknown>0 and "Partial XP coverage" or "Current solo-fit quests")},
             {"LEVELS GAINED","—","From current XP"}}
         local cw=math.floor((width-24)/5)
         for i,f in ipairs(self.metrics) do
             local v=specs[i]
             box(f,self,4+(i-1)*(cw+4),61,cw,63)
-            box(f.line,f,0,0,cw,2)
-            lab(f.label,f,7,6,cw-14,14,v[1])
+            box(f.line,f,0,0,cw,3)
+            box(f.seal,f,cw-24,4,21,21);f.seal:Show()
+            lab(f.label,f,7,6,math.max(1,cw-32),14,v[1])
             lab(f.value,f,7,22,cw-14,24,v[2])
             lab(f.note,f,7,47,cw-14,13,v[3])
         end
-        box(self.projectionLine,self,8,145,width-16,15)
+        box(self.projectionLine,self,8,151,width-16,14)
         self:RefreshXPProjection()
         local top=166
         local actionTitle=clean(nextAction)

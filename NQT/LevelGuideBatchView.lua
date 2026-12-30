@@ -12015,13 +12015,14 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     end
     paint(desk,dark):SetAllPoints()
     local band=paint(desk,{.105,.088,.063,1})
+    atlas(band,12) -- existing shipped graphical panel
     local rose=seal(desk,6)
     local bearing=seal(desk,7)
     local seam1,seam2=paint(desk,{.31,.25,.18,1}),paint(desk,{.31,.25,.18,1})
     local right=paint(desk,slate)
     local rim=paint(desk,gold)
     local rule=paint(desk,{.23,.27,.26,1})
-    local trackGold=paint(desk,gold)
+    local trackGold=paint(desk,{.18,.28,.30,1})
     local trackLive=paint(desk,mint)
     desk.rank=ink(desk,12,mint);desk.zone=ink(desk,23,white)
     desk.mix=ink(desk,13,white);desk.risk=ink(desk,12,gold)
@@ -13258,9 +13259,9 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         box(self.estimate,self,rightKey,25,width-rightKey-8,14)
         box(self.gain,self,rightKey,41,width-rightKey-8,13);self:Progress()
         local n=#a.rows
-        box(trackGold,self,0,57,width,2)
-        box(trackLive,self,0,57,math.floor(width*a.confirmed/n),2)
-        trackLive:SetShown(a.confirmed>0)
+        box(trackGold,self,3,54,math.max(1,width-6),6)
+        box(trackLive,self,3,54,math.max(1,n>0 and math.floor((width-6)*math.min(n,a.confirmed)/n) or 0),6)
+        trackLive:SetShown(n>0 and a.confirmed>0)
         box(right,self,left+8,bodyTop,pane,foot-bodyTop-7)
         box(rim,self,left+8,bodyTop,2,50)
         local at=e.map==w.result.currentMap
@@ -20980,7 +20981,17 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         -- Card widgets consume the already-computed Top10 XP model only.
         -- They never search native data, change ranking, or own navigation.
         row.zoneCard={
-            back=theme.fill(row,"BACKGROUND",{.105,.103,.088,1}),
+            back=theme.fill(row,"BACKGROUND",{.068,.093,.106,1}),
+            header=theme.fill(row,"BORDER",{.10,.15,.17,1}),
+            rankSeal=row:CreateTexture(nil,"ARTWORK"),
+            rankValue=theme.label(row,"GameFontNormalLarge","",{1,.90,.66,1}),
+            ratioLabel=comparisonInk(row,"NOW / ALL XP",{.70,.82,.83,1}),
+            ratioBack=theme.fill(row,"BORDER",{.15,.24,.28,1}),
+            ratioFill=theme.fill(row,"ARTWORK",{.35,.85,.70,1}),
+            outdoorTrack=theme.fill(row,"BORDER",{.15,.24,.28,1}),
+            outdoorFill=theme.fill(row,"ARTWORK",{.36,.85,.67,1}),
+            dungeonTrack=theme.fill(row,"BORDER",{.15,.24,.28,1}),
+            dungeonFill=theme.fill(row,"ARTWORK",{.40,.66,1,1}),
             accent=theme.fill(row,"BORDER",{.53,.40,.22,1}),
             iconBack=theme.fill(row,"BORDER",{.23,.19,.14,1}),
             icon=row:CreateTexture(nil,"ARTWORK"),
@@ -21007,6 +21018,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             card.xp[#card.xp+1]=theme.fill(row,"ARTWORK",color)
         end
         card.dungeonNames:SetWordWrap(true);card.bands:SetWordWrap(true)
+        card.rankValue:SetJustifyH("CENTER")
+        if card.rankValue.SetJustifyV then card.rankValue:SetJustifyV("MIDDLE") end
+        do
+            local face,_,flags=read(card.rankValue.GetFont,card.rankValue)
+            if face then card.rankValue:SetFont(face,20,flags) end
+            face,_,flags=read(card.total.GetFont,card.total)
+            if face then card.total:SetFont(face,23,flags) end
+        end
+        card.rankSeal:SetTexture("Interface\\AddOns\\NQT\\LevelGuideAtlas.tga")
         card.total:SetWordWrap(false);card.total:SetJustifyH("RIGHT")
         card.totalTag:SetJustifyH("RIGHT");card.caution:SetJustifyH("RIGHT")
         card.hit=CreateFrame("Button",nil,row)
@@ -21149,7 +21169,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end)
         function card:Clear()
             self.view=nil;self.xpComparison=nil
-            for _,k in ipairs({"back","accent","iconBack","icon","total","totalTag","caution","live","catalog",
+            if self.originalNameFont then row.name:SetFont(unpack(self.originalNameFont));self.originalNameFont=nil end
+            for _,k in ipairs({"back","header","rankSeal","rankValue","ratioLabel","ratioBack","ratioFill","outdoorTrack","outdoorFill","dungeonTrack","dungeonFill","accent","iconBack","icon","total","totalTag","caution","live","catalog",
                 "liveBG","catalogBG","fit","fitMarker","xpBack","hit","splitOutdoor","splitDungeon","dungeonNames","timeRate","optimal","projection","bands"}) do self[k]:Hide() end
             for _,bar in ipairs(self.xp) do bar:Hide() end
         end
@@ -21159,16 +21180,25 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local color=ordinal and {.68,.55,.29,1} or refRank and {.39,.58,.81,1} or {.38,.37,.34,1}
             if ordinal==1 or refRank==1 then color=ordinal==1 and {.98,.75,.31,1} or {.58,.77,.98,1} end
             self.accent:SetColorTexture(unpack(color))
-            self.back:SetColorTexture(ordinal==1 and .16 or .105,ordinal==1 and .13 or .103,.088,1)
+            self.back:SetColorTexture(ordinal==1 and .105 or .068,ordinal==1 and .13 or .093,ordinal==1 and .14 or .106,1)
             column(self.back,row,0,0,width,height);self.back:Show()
-            column(self.accent,row,0,0,3,height);self.accent:Show()
-            column(self.iconBack,row,10,10,28,30);self.iconBack:Show()
-            column(self.icon,row,14,14,20,22)
-            self.icon:SetTexture(item.kind=="dungeon" and "Interface\\Icons\\INV_Misc_Head_Dragon_01" or "Interface\\Icons\\INV_Misc_Map_01")
-            self.icon:Show()
+            column(self.header,row,3,0,math.max(1,width-3),54);self.header:Show()
+            column(self.accent,row,0,0,4,height);self.accent:Show()
+            -- Existing local atlas ring: gold leader or teal rank seal.
+            local u=(ordinal==1 and 3 or 1)*64
+            self.rankSeal:SetTexCoord((u+.5)/256,(u+63.5)/256,.5/256,63.5/256)
+            column(self.rankSeal,row,7,6,43,43);self.rankSeal:Show()
+            column(self.rankValue,row,7,6,43,43);self.rankValue:SetText(tostring(ordinal or refRank or "—"));self.rankValue:Show()
+            self.iconBack:Hide();self.icon:Hide()
             local totalWidth=math.min(136,math.floor(width*.33))
-            column(row.name,row,45,8,width-totalWidth-61,22)
-            column(row.detail,row,45,30,width-totalWidth-61,16)
+            column(row.name,row,56,9,math.max(12,width-totalWidth-72),22)
+            row.name:SetText(safeTitle(item.name) or "Leveling area")
+            if not self.originalNameFont then
+                local face,size,flags=read(row.name.GetFont,row.name)
+                if face and type(size)=="number" then self.originalNameFont={face,size,flags} end
+            end
+            if self.originalNameFont then row.name:SetFont(self.originalNameFont[1],18,self.originalNameFont[3]) end
+            column(row.detail,row,56,31,math.max(12,width-totalWidth-72),16)
             column(self.totalTag,row,width-totalWidth-10,6,totalWidth,13);self.totalTag:Show()
             column(self.total,row,width-totalWidth-10,19,totalWidth,25)
             local amount=row.comparison[7]:GetText()
@@ -21185,8 +21215,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if band then
                 local length=math.max(12,math.min(100,width-totalWidth-62))
                 local location=math.max(0,math.min(1,(level-item.lo)/math.max(1,item.hi-item.lo)))
-                column(self.fit,row,45,47,length,2);self.fit:Show()
-                column(self.fitMarker,row,45+math.floor((length-3)*location+.5),45,3,6)
+                column(self.fit,row,56,47,length,2);self.fit:Show()
+                column(self.fitMarker,row,56+math.floor((length-3)*location+.5),45,3,6)
                 self.fitMarker:SetColorTexture(level>=item.lo and level<=item.hi and .49 or .92,
                     level>=item.lo and level<=item.hi and .82 or .65,.44,1);self.fitMarker:Show()
             else self.fit:Hide();self.fitMarker:Hide() end
@@ -21214,43 +21244,62 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local arrival=o.arrivalStatus=="approach" and (" + "..(o.arrivalMinutes>0 and AT.FormatLevelingQuestTime(o.arrivalMinutes):gsub("^Est%. ","") or "0m").." est. approach")
                     or o.arrivalStatus=="transfer" and " · transfer unknown" or o.arrivalStatus=="unknown" and " · approach unknown" or ""
                 self.timeRate:SetText("Current "..top10Duration(o)..arrival.."  ·  "..((o.arrivalRate or o.xpHour) and rewardNumber(o.arrivalRate or o.xpHour).." XP/hr" or "Rate unknown"));self.timeRate:Show()
-                column(self.optimal,row,10,114,width-20,16)
+                column(self.optimal,row,10,127,width-20,16)
                 self.optimal:SetText(("All levels · %s · %s"):format(top10XP(t),top10Duration(t)));self.optimal:Show()
-                column(self.splitOutdoor,row,10,132,width-20,15)
+                column(self.splitOutdoor,row,10,144,math.max(12,width-116),15)
                 self.splitOutdoor:SetText(("Regular · %d quests · %s"):format(z.outdoor.count,top10XP(z.outdoor)));self.splitOutdoor:Show()
-                column(self.splitDungeon,row,10,150,width-20,15)
+                column(self.splitDungeon,row,10,161,math.max(12,width-116),15)
                 self.splitDungeon:SetText(("Dungeon · %d quests · %s"):format(z.dungeon.count,top10XP(z.dungeon)));self.splitDungeon:Show()
                 local names={}
                 for n in pairs(z.dungeons) do names[#names+1]=n end
                 table.sort(names)
                 for i,n in ipairs(names) do names[i]=n.." · "..top10XP(z.dungeons[n]) end
-                column(self.dungeonNames,row,10,168,width-20,30)
+                column(self.dungeonNames,row,10,177,width-20,27)
                 self.dungeonNames:SetText(#names>0 and table.concat(names,"  •  ") or "No dungeon quests");self.dungeonNames:Show()
                 local projection=AT.GetLevelingXPComparison and AT.GetLevelingXPComparison(o,t,comparison.xpContext)
                 self.xpComparison=projection
-                column(self.projection,row,10,96,width-20,16)
+                column(self.projection,row,10,111,width-20,16)
                 self.projection:SetText(projection and ("Now "..projection.now.full.."  /  All "..projection.overall.full) or "XP projection unavailable");self.projection:Show()
                 local bands={}
                 for k=1,96,5 do local b=z.bands and z.bands[k]
                     if b then bands[#bands+1]=("%s: %d · %s"):format(b.label,b.total.count,top10XP(b.total)) end
                 end
-                column(self.bands,row,10,199,width-20,30)
+                column(self.bands,row,10,205,width-20,22)
                 local more=math.max(0,#bands-3)
                 while #bands>3 do bands[#bands]=nil end
                 self.bands:SetText(table.concat(bands,"  |  ")..(more>0 and ("  +"..more.." bands (hover)") or ""));self.bands:Show()
+                local ratioWidth=math.max(12,width-120)
+                column(self.ratioLabel,row,10,94,104,15);self.ratioLabel:Show()
+                column(self.ratioBack,row,114,98,ratioWidth,8);self.ratioBack:Show()
+                local knownRatio=o.unknown==0 and t.unknown==0 and type(t.xp)=="number" and type(o.xp)=="number"
+                    and t.xp>0 and o.xp>=0 and o.xp<=t.xp
+                local ratio=knownRatio and o.xp/t.xp or 0
+                self.ratioLabel:SetText(knownRatio and ("NOW / ALL "..math.floor(ratio*100+.5).."%") or "XP UNKNOWN")
+                column(self.ratioFill,row,114,98,math.max(1,math.floor(ratioWidth*ratio+.5)),8)
+                self.ratioFill:SetShown(knownRatio and ratio>0)
+                local knownSplit=z.outdoor.unknown==0 and z.dungeon.unknown==0 and type(z.outdoor.xp)=="number" and type(z.dungeon.xp)=="number"
+                    and z.outdoor.xp>=0 and z.dungeon.xp>=0 and z.outdoor.xp+z.dungeon.xp>0
+                local denom=knownSplit and z.outdoor.xp+z.dungeon.xp or 1
+                local sw=86
+                column(self.outdoorTrack,row,width-100,148,sw,8);self.outdoorTrack:Show()
+                column(self.dungeonTrack,row,width-100,165,sw,8);self.dungeonTrack:Show()
+                local ow=knownSplit and math.floor(sw*z.outdoor.xp/denom+.5) or 0
+                local dw=knownSplit and math.floor(sw*z.dungeon.xp/denom+.5) or 0
+                column(self.outdoorFill,row,width-100,148,math.max(1,ow),8);self.outdoorFill:SetShown(knownSplit and ow>0)
+                column(self.dungeonFill,row,width-100,165,math.max(1,dw),8);self.dungeonFill:SetShown(knownSplit and dw>0)
             else
-                for _,k in ipairs({"splitOutdoor","splitDungeon","dungeonNames","timeRate","optimal","projection","bands"}) do self[k]:Hide() end
+                for _,k in ipairs({"splitOutdoor","splitDungeon","dungeonNames","timeRate","optimal","projection","bands","ratioLabel","ratioBack","ratioFill","outdoorTrack","outdoorFill","dungeonTrack","dungeonFill"}) do self[k]:Hide() end
             end
             local denom=comparison.cardScale
             local bw=math.max(20,width-111)
             local parts=z and {z.optimal and z.optimal.xp or 0,0,0} or {0,0,0}
             local known=z and z.optimal and z.optimal.known>0 and id(denom)
-            column(self.xpBack,row,10,z and 238 or 82,bw,7);self.xpBack:SetShown(not not known)
+            column(self.xpBack,row,10,z and 238 or 82,bw,9);self.xpBack:Show()
             local progress=0
             for i,n in ipairs(parts) do
                 local next=known and math.min(denom,progress+math.max(0,n)) or 0
                 local left,right=known and math.floor(bw*progress/denom+.5) or 0,known and math.floor(bw*next/denom+.5) or 0
-                column(self.xp[i],row,10+left,z and 238 or 82,math.max(1,right-left),7)
+                column(self.xp[i],row,10+left,z and 238 or 82,math.max(1,right-left),9)
                 self.xp[i]:SetShown(not not known and right>left)
                 progress=next
             end

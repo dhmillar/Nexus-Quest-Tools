@@ -1,26 +1,335 @@
---- a/NQT/Gatherer.lua
-+++ b/NQT/Gatherer.lua
-@@ -2311,7 +2311,11 @@
-     if not ok or not visible then hide() end
- end
- function world.change(u,add)
--    world.nextFocus=nil
-+    -- Ignore an unrelated unindexed REMOVE only while awaiting focus
-+    -- with no previous owner. The soft event must still revalidate the
-+    -- exact entry, epoch, GUIDs, host and both live range readings.
-+    local pending=world.nextFocus
-+    if pending and (add or world.last or world.units[u] or pending.token==u) then world.nextFocus=nil end
-     if world.unseen(u) then
-         world.seen[u]=true
-         world.seenCount=world.seenCount+1
+diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -12015,13 +12015,14 @@
+     end
+     paint(desk,dark):SetAllPoints()
+     local band=paint(desk,{.105,.088,.063,1})
++    atlas(band,12) -- existing shipped graphical panel
+     local rose=seal(desk,6)
+     local bearing=seal(desk,7)
+     local seam1,seam2=paint(desk,{.31,.25,.18,1}),paint(desk,{.31,.25,.18,1})
+     local right=paint(desk,slate)
+     local rim=paint(desk,gold)
+     local rule=paint(desk,{.23,.27,.26,1})
+-    local trackGold=paint(desk,gold)
++    local trackGold=paint(desk,{.18,.28,.30,1})
+     local trackLive=paint(desk,mint)
+     desk.rank=ink(desk,12,mint);desk.zone=ink(desk,23,white)
+     desk.mix=ink(desk,13,white);desk.risk=ink(desk,12,gold)
+@@ -13258,9 +13259,9 @@
+         box(self.estimate,self,rightKey,25,width-rightKey-8,14)
+         box(self.gain,self,rightKey,41,width-rightKey-8,13);self:Progress()
+         local n=#a.rows
+-        box(trackGold,self,0,57,width,2)
+-        box(trackLive,self,0,57,math.floor(width*a.confirmed/n),2)
+-        trackLive:SetShown(a.confirmed>0)
++        box(trackGold,self,3,54,math.max(1,width-6),6)
++        box(trackLive,self,3,54,math.max(1,n>0 and math.floor((width-6)*math.min(n,a.confirmed)/n) or 0),6)
++        trackLive:SetShown(n>0 and a.confirmed>0)
+         box(right,self,left+8,bodyTop,pane,foot-bodyTop-7)
+         box(rim,self,left+8,bodyTop,2,50)
+         local at=e.map==w.result.currentMap
+@@ -20980,7 +20981,17 @@
+         -- Card widgets consume the already-computed Top10 XP model only.
+         -- They never search native data, change ranking, or own navigation.
+         row.zoneCard={
+-            back=theme.fill(row,"BACKGROUND",{.105,.103,.088,1}),
++            back=theme.fill(row,"BACKGROUND",{.068,.093,.106,1}),
++            header=theme.fill(row,"BORDER",{.10,.15,.17,1}),
++            rankSeal=row:CreateTexture(nil,"ARTWORK"),
++            rankValue=theme.label(row,"GameFontNormalLarge","",{1,.90,.66,1}),
++            ratioLabel=comparisonInk(row,"NOW / ALL XP",{.70,.82,.83,1}),
++            ratioBack=theme.fill(row,"BORDER",{.15,.24,.28,1}),
++            ratioFill=theme.fill(row,"ARTWORK",{.35,.85,.70,1}),
++            outdoorTrack=theme.fill(row,"BORDER",{.15,.24,.28,1}),
++            outdoorFill=theme.fill(row,"ARTWORK",{.36,.85,.67,1}),
++            dungeonTrack=theme.fill(row,"BORDER",{.15,.24,.28,1}),
++            dungeonFill=theme.fill(row,"ARTWORK",{.40,.66,1,1}),
+             accent=theme.fill(row,"BORDER",{.53,.40,.22,1}),
+             iconBack=theme.fill(row,"BORDER",{.23,.19,.14,1}),
+             icon=row:CreateTexture(nil,"ARTWORK"),
+@@ -21007,6 +21018,15 @@
+             card.xp[#card.xp+1]=theme.fill(row,"ARTWORK",color)
+         end
+         card.dungeonNames:SetWordWrap(true);card.bands:SetWordWrap(true)
++        card.rankValue:SetJustifyH("CENTER")
++        if card.rankValue.SetJustifyV then card.rankValue:SetJustifyV("MIDDLE") end
++        do
++            local face,_,flags=read(card.rankValue.GetFont,card.rankValue)
++            if face then card.rankValue:SetFont(face,20,flags) end
++            face,_,flags=read(card.total.GetFont,card.total)
++            if face then card.total:SetFont(face,23,flags) end
++        end
++        card.rankSeal:SetTexture("Interface\\AddOns\\NQT\\LevelGuideAtlas.tga")
+         card.total:SetWordWrap(false);card.total:SetJustifyH("RIGHT")
+         card.totalTag:SetJustifyH("RIGHT");card.caution:SetJustifyH("RIGHT")
+         card.hit=CreateFrame("Button",nil,row)
+@@ -21149,7 +21169,8 @@
+         end)
+         function card:Clear()
+             self.view=nil;self.xpComparison=nil
+-            for _,k in ipairs({"back","accent","iconBack","icon","total","totalTag","caution","live","catalog",
++            if self.originalNameFont then row.name:SetFont(unpack(self.originalNameFont));self.originalNameFont=nil end
++            for _,k in ipairs({"back","header","rankSeal","rankValue","ratioLabel","ratioBack","ratioFill","outdoorTrack","outdoorFill","dungeonTrack","dungeonFill","accent","iconBack","icon","total","totalTag","caution","live","catalog",
+                 "liveBG","catalogBG","fit","fitMarker","xpBack","hit","splitOutdoor","splitDungeon","dungeonNames","timeRate","optimal","projection","bands"}) do self[k]:Hide() end
+             for _,bar in ipairs(self.xp) do bar:Hide() end
+         end
+@@ -21159,16 +21180,25 @@
+             local color=ordinal and {.68,.55,.29,1} or refRank and {.39,.58,.81,1} or {.38,.37,.34,1}
+             if ordinal==1 or refRank==1 then color=ordinal==1 and {.98,.75,.31,1} or {.58,.77,.98,1} end
+             self.accent:SetColorTexture(unpack(color))
+-            self.back:SetColorTexture(ordinal==1 and .16 or .105,ordinal==1 and .13 or .103,.088,1)
++            self.back:SetColorTexture(ordinal==1 and .105 or .068,ordinal==1 and .13 or .093,ordinal==1 and .14 or .106,1)
+             column(self.back,row,0,0,width,height);self.back:Show()
+-            column(self.accent,row,0,0,3,height);self.accent:Show()
+-            column(self.iconBack,row,10,10,28,30);self.iconBack:Show()
+-            column(self.icon,row,14,14,20,22)
+-            self.icon:SetTexture(item.kind=="dungeon" and "Interface\\Icons\\INV_Misc_Head_Dragon_01" or "Interface\\Icons\\INV_Misc_Map_01")
+-            self.icon:Show()
++            column(self.header,row,3,0,math.max(1,width-3),54);self.header:Show()
++            column(self.accent,row,0,0,4,height);self.accent:Show()
++            -- Existing local atlas ring: gold leader or teal rank seal.
++            local u=(ordinal==1 and 3 or 1)*64
++            self.rankSeal:SetTexCoord((u+.5)/256,(u+63.5)/256,.5/256,63.5/256)
++            column(self.rankSeal,row,7,6,43,43);self.rankSeal:Show()
++            column(self.rankValue,row,7,6,43,43);self.rankValue:SetText(tostring(ordinal or refRank or "—"));self.rankValue:Show()
++            self.iconBack:Hide();self.icon:Hide()
+             local totalWidth=math.min(136,math.floor(width*.33))
+-            column(row.name,row,45,8,width-totalWidth-61,22)
+-            column(row.detail,row,45,30,width-totalWidth-61,16)
++            column(row.name,row,56,9,math.max(12,width-totalWidth-72),22)
++            row.name:SetText(safeTitle(item.name) or "Leveling area")
++            if not self.originalNameFont then
++                local face,size,flags=read(row.name.GetFont,row.name)
++                if face and type(size)=="number" then self.originalNameFont={face,size,flags} end
++            end
++            if self.originalNameFont then row.name:SetFont(self.originalNameFont[1],18,self.originalNameFont[3]) end
++            column(row.detail,row,56,31,math.max(12,width-totalWidth-72),16)
+             column(self.totalTag,row,width-totalWidth-10,6,totalWidth,13);self.totalTag:Show()
+             column(self.total,row,width-totalWidth-10,19,totalWidth,25)
+             local amount=row.comparison[7]:GetText()
+@@ -21185,8 +21215,8 @@
+             if band then
+                 local length=math.max(12,math.min(100,width-totalWidth-62))
+                 local location=math.max(0,math.min(1,(level-item.lo)/math.max(1,item.hi-item.lo)))
+-                column(self.fit,row,45,47,length,2);self.fit:Show()
+-                column(self.fitMarker,row,45+math.floor((length-3)*location+.5),45,3,6)
++                column(self.fit,row,56,47,length,2);self.fit:Show()
++                column(self.fitMarker,row,56+math.floor((length-3)*location+.5),45,3,6)
+                 self.fitMarker:SetColorTexture(level>=item.lo and level<=item.hi and .49 or .92,
+                     level>=item.lo and level<=item.hi and .82 or .65,.44,1);self.fitMarker:Show()
+             else self.fit:Hide();self.fitMarker:Hide() end
+@@ -21214,43 +21244,62 @@
+                 local arrival=o.arrivalStatus=="approach" and (" + "..(o.arrivalMinutes>0 and AT.FormatLevelingQuestTime(o.arrivalMinutes):gsub("^Est%. ","") or "0m").." est. approach")
+                     or o.arrivalStatus=="transfer" and " · transfer unknown" or o.arrivalStatus=="unknown" and " · approach unknown" or ""
+                 self.timeRate:SetText("Current "..top10Duration(o)..arrival.."  ·  "..((o.arrivalRate or o.xpHour) and rewardNumber(o.arrivalRate or o.xpHour).." XP/hr" or "Rate unknown"));self.timeRate:Show()
+-                column(self.optimal,row,10,114,width-20,16)
++                column(self.optimal,row,10,127,width-20,16)
+                 self.optimal:SetText(("All levels · %s · %s"):format(top10XP(t),top10Duration(t)));self.optimal:Show()
+-                column(self.splitOutdoor,row,10,132,width-20,15)
++                column(self.splitOutdoor,row,10,144,math.max(12,width-116),15)
+                 self.splitOutdoor:SetText(("Regular · %d quests · %s"):format(z.outdoor.count,top10XP(z.outdoor)));self.splitOutdoor:Show()
+-                column(self.splitDungeon,row,10,150,width-20,15)
++                column(self.splitDungeon,row,10,161,math.max(12,width-116),15)
+                 self.splitDungeon:SetText(("Dungeon · %d quests · %s"):format(z.dungeon.count,top10XP(z.dungeon)));self.splitDungeon:Show()
+                 local names={}
+                 for n in pairs(z.dungeons) do names[#names+1]=n end
+                 table.sort(names)
+                 for i,n in ipairs(names) do names[i]=n.." · "..top10XP(z.dungeons[n]) end
+-                column(self.dungeonNames,row,10,168,width-20,30)
++                column(self.dungeonNames,row,10,177,width-20,27)
+                 self.dungeonNames:SetText(#names>0 and table.concat(names,"  •  ") or "No dungeon quests");self.dungeonNames:Show()
+                 local projection=AT.GetLevelingXPComparison and AT.GetLevelingXPComparison(o,t,comparison.xpContext)
+                 self.xpComparison=projection
+-                column(self.projection,row,10,96,width-20,16)
++                column(self.projection,row,10,111,width-20,16)
+                 self.projection:SetText(projection and ("Now "..projection.now.full.."  /  All "..projection.overall.full) or "XP projection unavailable");self.projection:Show()
+                 local bands={}
+                 for k=1,96,5 do local b=z.bands and z.bands[k]
+                     if b then bands[#bands+1]=("%s: %d · %s"):format(b.label,b.total.count,top10XP(b.total)) end
+                 end
+-                column(self.bands,row,10,199,width-20,30)
++                column(self.bands,row,10,205,width-20,22)
+                 local more=math.max(0,#bands-3)
+                 while #bands>3 do bands[#bands]=nil end
+                 self.bands:SetText(table.concat(bands,"  |  ")..(more>0 and ("  +"..more.." bands (hover)") or ""));self.bands:Show()
++                local ratioWidth=math.max(12,width-120)
++                column(self.ratioLabel,row,10,94,104,15);self.ratioLabel:Show()
++                column(self.ratioBack,row,114,98,ratioWidth,8);self.ratioBack:Show()
++                local knownRatio=o.unknown==0 and t.unknown==0 and type(t.xp)=="number" and type(o.xp)=="number"
++                    and t.xp>0 and o.xp>=0 and o.xp<=t.xp
++                local ratio=knownRatio and o.xp/t.xp or 0
++                self.ratioLabel:SetText(knownRatio and ("NOW / ALL "..math.floor(ratio*100+.5).."%") or "XP UNKNOWN")
++                column(self.ratioFill,row,114,98,math.max(1,math.floor(ratioWidth*ratio+.5)),8)
++                self.ratioFill:SetShown(knownRatio and ratio>0)
++                local knownSplit=z.outdoor.unknown==0 and z.dungeon.unknown==0 and type(z.outdoor.xp)=="number" and type(z.dungeon.xp)=="number"
++                    and z.outdoor.xp>=0 and z.dungeon.xp>=0 and z.outdoor.xp+z.dungeon.xp>0
++                local denom=knownSplit and z.outdoor.xp+z.dungeon.xp or 1
++                local sw=86
++                column(self.outdoorTrack,row,width-100,148,sw,8);self.outdoorTrack:Show()
++                column(self.dungeonTrack,row,width-100,165,sw,8);self.dungeonTrack:Show()
++                local ow=knownSplit and math.floor(sw*z.outdoor.xp/denom+.5) or 0
++                local dw=knownSplit and math.floor(sw*z.dungeon.xp/denom+.5) or 0
++                column(self.outdoorFill,row,width-100,148,math.max(1,ow),8);self.outdoorFill:SetShown(knownSplit and ow>0)
++                column(self.dungeonFill,row,width-100,165,math.max(1,dw),8);self.dungeonFill:SetShown(knownSplit and dw>0)
+             else
+-                for _,k in ipairs({"splitOutdoor","splitDungeon","dungeonNames","timeRate","optimal","projection","bands"}) do self[k]:Hide() end
++                for _,k in ipairs({"splitOutdoor","splitDungeon","dungeonNames","timeRate","optimal","projection","bands","ratioLabel","ratioBack","ratioFill","outdoorTrack","outdoorFill","dungeonTrack","dungeonFill"}) do self[k]:Hide() end
+             end
+             local denom=comparison.cardScale
+             local bw=math.max(20,width-111)
+             local parts=z and {z.optimal and z.optimal.xp or 0,0,0} or {0,0,0}
+             local known=z and z.optimal and z.optimal.known>0 and id(denom)
+-            column(self.xpBack,row,10,z and 238 or 82,bw,7);self.xpBack:SetShown(not not known)
++            column(self.xpBack,row,10,z and 238 or 82,bw,9);self.xpBack:Show()
+             local progress=0
+             for i,n in ipairs(parts) do
+                 local next=known and math.min(denom,progress+math.max(0,n)) or 0
+                 local left,right=known and math.floor(bw*progress/denom+.5) or 0,known and math.floor(bw*next/denom+.5) or 0
+-                column(self.xp[i],row,10+left,z and 238 or 82,math.max(1,right-left),7)
++                column(self.xp[i],row,10+left,z and 238 or 82,math.max(1,right-left),9)
+                 self.xp[i]:SetShown(not not known and right>left)
+                 progress=next
+             end
+diff --git a/NQT/LevelGuideSuggestedDashboard.lua b/NQT/LevelGuideSuggestedDashboard.lua
+--- a/NQT/LevelGuideSuggestedDashboard.lua
++++ b/NQT/LevelGuideSuggestedDashboard.lua
+@@ -234,6 +234,9 @@
+     fill(d,deep):SetAllPoints()
+     d.head=fill(d,panel);d.accent=fill(d,gold,"ARTWORK")
+     d.heading=text(d,ink,24);d.subtitle=text(d,muted,12);d.zoneSplit=text(d,muted,11);d.projectionLine=text(d,mint,11)
++    d.splitRail=fill(d,{.16,.23,.27,1},"BORDER")
++    d.splitRegular=fill(d,mint,"ARTWORK")
++    d.splitDungeon=fill(d,blue,"ARTWORK")
+     d.steps=theme.button(d,"Plan  >",112,24,0,0,function()
+         if not (d:IsShown() and d.area and d.snapshot) then return end
+         if not sameCharacter(d.snapshot) then
+@@ -256,6 +259,11 @@
+         local f=CreateFrame("Frame",nil,d)
+         f.bg=fill(f,light);f.bg:SetAllPoints()
+         f.line=fill(f,i==1 and gold or (i==2 and mint or i==3 and blue or gold),"ARTWORK")
++        f.seal=f:CreateTexture(nil,"ARTWORK")
++        f.seal:SetTexture("Interface\\AddOns\\NQT\\LevelGuideAtlas.tga")
++        local k=({2,0,6,7,5})[i]
++        local x,y=(k%4)*64,math.floor(k/4)*64
++        f.seal:SetTexCoord((x+.5)/256,(x+63.5)/256,(y+.5)/256,(y+63.5)/256)
+         f.value=text(f,i==1 and gold or ink,20)
+         f.label=text(f,muted,11)
+         f.note=text(f,muted,11)
+@@ -656,24 +664,32 @@
+         local t=z.total
+         local o=z.optimal or t
+         self.zoneTotals=z
+-        lab(self.zoneSplit,self,8,128,width-16,15,"Regular: "..shortXP(z.outdoor).."  ·  Dungeon: "..shortXP(z.dungeon).."  ·  Deferred: "..shortXP(z.deferred or t))
++        lab(self.zoneSplit,self,8,126,width-16,15,"Regular: "..shortXP(z.outdoor).."  ·  Dungeon: "..shortXP(z.dungeon).."  ·  Deferred: "..shortXP(z.deferred or t))
++        local splitW=math.max(1,width-16)
++        local outside,inside=z.outdoor,z.dungeon
++        local splitKnown=outside and inside and outside.unknown==0 and inside.unknown==0 and number(outside.xp) and number(inside.xp) and outside.xp>=0 and inside.xp>=0 and outside.xp+inside.xp>0
++        local greenW=splitKnown and math.floor(splitW*outside.xp/(outside.xp+inside.xp)+.5) or 0
++        box(self.splitRail,self,8,141,splitW,7);self.splitRail:Show()
++        box(self.splitRegular,self,8,141,math.max(1,greenW),7);self.splitRegular:SetShown(not not splitKnown and greenW>0)
++        box(self.splitDungeon,self,8+greenW,141,math.max(1,splitW-greenW),7);self.splitDungeon:SetShown(not not splitKnown and greenW<splitW)
+         local function count(g) return g.unavailable and "Total unavailable" or g.count.." quests" end
+-        local specs={{"OPTIMAL NOW XP",shortXP(o),count(o)..((o.chainCount or 0)>0 and (" · "..o.chainCount.." follow-ups") or "")},
+-            {"TOTAL QUEST XP",shortXP(t),count(t)},
+-            {"OPTIMAL TIME",time(o),(o.prerequisiteCount or 0)>0 and "Includes prerequisite time" or "Estimated time"},
+-            {"OPTIMAL XP / HOUR",(o.arrivalRate or o.xpHour) and fmt(o.arrivalRate or o.xpHour) or "Unknown",
++        local specs={{"XP NOW",shortXP(o),count(o)..((o.chainCount or 0)>0 and (" · "..o.chainCount.." follow-ups") or "")},
++            {"ALL QUEST XP",shortXP(t),count(t)},
++            {"EST. TIME",time(o),(o.prerequisiteCount or 0)>0 and "Includes prerequisite time" or "Estimated time"},
++            {"XP / HOUR",(o.arrivalRate or o.xpHour) and fmt(o.arrivalRate or o.xpHour) or "Unknown",
+                 arrivalNote(o) or (o.unknown>0 and "Partial XP coverage" or "Current solo-fit quests")},
+             {"LEVELS GAINED","—","From current XP"}}
+         local cw=math.floor((width-24)/5)
+         for i,f in ipairs(self.metrics) do
+             local v=specs[i]
+             box(f,self,4+(i-1)*(cw+4),61,cw,63)
+-            box(f.line,f,0,0,cw,2)
+-            lab(f.label,f,7,6,cw-14,14,v[1])
++            box(f.line,f,0,0,cw,3)
++            box(f.seal,f,cw-24,4,21,21);f.seal:Show()
++            lab(f.label,f,7,6,math.max(1,cw-32),14,v[1])
+             lab(f.value,f,7,22,cw-14,24,v[2])
+             lab(f.note,f,7,47,cw-14,13,v[3])
+         end
+-        box(self.projectionLine,self,8,145,width-16,15)
++        box(self.projectionLine,self,8,151,width-16,14)
+         self:RefreshXPProjection()
+         local top=166
+         local actionTitle=clean(nextAction)
+diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2549
-+## Version: 1.5.2550
+-## Version: 1.5.2550
++## Version: 1.5.2551
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
+--- a/NQT/PartyProgress.lua
++++ b/NQT/PartyProgress.lua
+@@ -1928,8 +1928,11 @@
+     -- fold this acceptance's other unsent credits into that same notice.
+     -- Use only queued, sanitized text. No native reads during chat lockdown.
+     local function exitDetail(qid,entry)
+-        if not entry.finalBytes then return entry.message end
+-        local count,extra=1,nil
++        if not entry.finalBytes then return (entry.credit or entry.folded) and entry.message end
++        -- Ready may follow an earlier scan which queued every finished
++        -- objective. Count only credits still waiting for this acceptance.
++        local last=entry.credit
++        local count,extra=last and 1 or 0,nil
+         for _,pending in ipairs(queue) do
+             local part=pending.parts and pending.parts[qid]
+             local row=pending.qid==qid and not pending.whole and pending.credit
+@@ -1943,10 +1946,13 @@
+                 end
+             end
+         end
+-        if not extra then return entry.message end
+-        local last=entry.credit
+-        local amount=last.total>0 and (": "..last.total.."/"..last.total) or ""
+-        local summary=count.." objectives complete - "..clip(last.label..amount,46)..", "..table.concat(extra,", ")
++        if not extra then return last and entry.message end
++        local summary=table.concat(extra,", ")
++        if last then
++            local amount=last.total>0 and (": "..last.total.."/"..last.total) or ""
++            summary=clip(last.label..amount,46)..", "..summary
++        end
++        if count>1 then summary=count.." objectives complete - "..summary end
+         return entry.message:sub(1,-entry.finalBytes-1)..clip(summary,125).." - Quest complete!"
+     end
+     -- A rate-limited message belongs to one acceptance of one quest.
+@@ -1964,7 +1970,8 @@
+                 if not next(entry.parts) then table.remove(queue,i) end
+             elseif entry.qid==qid and rowsOnly and entry.whole then
+                 if entry.finalBytes then
+-                    entry.message=exitDetail(qid,entry)
++                    local detail=exitDetail(qid,entry)
++                    if detail then entry.message,entry.folded=detail,true end
+                     entry.finalBytes=nil
+                 end
+                 pendingWhole=true
+@@ -1988,7 +1995,7 @@
+         local now=call(GetTime)
+         if number(now) and type(rosterKey)=="string" and rosterIdentity()==rosterKey and is(GetTime,"function") then
+             return {title=state and state.title,roster=rosterKey,at=now,clock=GetTime,settings=AT.db,character=AT.char,
+-                finalText=queued and queued.credit and exitDetail(qid,queued),source=sessionProof}
++                finalText=queued and exitDetail(qid,queued),source=sessionProof}
+         end
+     end
+     local function rememberRemoved(qid,proof)
+@@ -2122,7 +2129,7 @@
+         end
+         local entry=announceCompletion(qid,state,detail,true)
+         entry.index,entry.credit=lastIndex,last
+-        if last then entry.finalBytes=#detail end
++        entry.finalBytes=#detail
+         return entry
+     end
+     local function announceFinal(qid,state,held,confirmedRows)
