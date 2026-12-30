@@ -1,4 +1,5 @@
-## Nearby Services reagent-merchant search correction
+## Flight countdown continuity
 
-- Nearby Services and Search All now apply the existing exact merchant-role aliases to category buttons and results. A qualified local reagent merchant no longer disappears when searching “Reagent Merchant” or “Reagent Vendor”.
-- Preserves ranking, faction checks, manual waypoint ownership and literal filters. Offline reference fixtures reproduced and corrected the missing Thunder Bluff merchant; the original wrong-zone report for an eligible Horde character remains unverified in game.
+- Preserve the verified destination and remaining-time estimate across repeated short, positively confirmed loading transitions and a late verified taxi speed receipt.
+- Display-only receipt never restores permission to record a flight time. Identity, speed, timing, and loss-of-taxi safeguards remain. Unknown trips remain explicitly uncertain.
+- Offline reference tests confirmed the repeated-transition defect; the original quest-title/feather report and real arrival timing remain unverified.
