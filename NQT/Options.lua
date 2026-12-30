@@ -1552,6 +1552,21 @@ function preferredRole.build(card)
             preferredRole.refreshBadge()
         elseif event=="ROLE_CHANGED_INFORM" then
             local receipt=pending
+            -- Another member can finish their own selection before our
+            -- readback. Leave the original deadline intact only while our
+            -- assignment is still unchanged. This event never saves a role.
+            if receipt and rawequal(receipt.owner,AT.char) and AT.db and AT.db.enabled==true
+                and type(canaccessvalue)=="function" and rolePublic(changed) and rolePublic(source)
+                and type(changed)=="string" and changed==source and changed:match("^[^%s%-]+$")
+                and rolePublic(old) and (old=="NONE" or roleValue(old)) and roleValue(new) and old~=new
+                and roleIdentityOpen() and miniRead(InCombatLockdown)==false and miniRead(IsInGroup)==true then
+                local player=miniRead(UnitName,"player")
+                if rolePublic(player) and type(player)=="string" and player~="" and changed~=player then
+                    local now=miniNumber(miniRead(GetTime))
+                    if now and now>=receipt.at and now-receipt.at<=2 and roleAssigned()==receipt.old then return end
+                end
+            end
+            if pending~=receipt then return end
             pending=nil
             if not receipt or not rawequal(receipt.owner,AT.char) then return end
             if type(canaccessvalue)~="function" or not canaccessvalue(changed) or not canaccessvalue(source)
