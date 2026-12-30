@@ -2221,7 +2221,7 @@ do
                     or previous.completed~=false or previous.label~=label
                     or state.rows[index]~=previous then return end
                 if signal.watch then
-                    if previous.partialTree~="watch" then return end
+                    if previous.partialTree~="watch" and previous.partialTree~="log" then return end
                 elseif signal.tree~=previous.partialTree or signal.label~=label
                     or signal.count~=previous.total or signal.total~=previous.total then return end
                 if signal.unique==nil then signal.unique=uniqueProgress(state.rows,false) end
@@ -2731,6 +2731,14 @@ do
                             and number(previous.observedCount) and count>previous.observedCount
                             and not state.inertProof and prior[qid]==state and sameProof(sessionProof) then
                             retryObjective(qid,state,i,previous,label,count)
+                            -- A bag or log scan may see a real partial advance
+                            -- before the next scoped watch notification. Retain
+                            -- only its held counter for that one bounded recheck.
+                            if logProgress and previous.heldSample and not quiet
+                                and not state.completed and previous.observedCount>=0
+                                and previous.earlyWakeCount==count and rows[i]==previous then
+                                previous.partialTree,previous.partialCount="log",count
+                            end
                         end
                     end
                     if allow and total>0 and count>=total and label and previous.label==label then
