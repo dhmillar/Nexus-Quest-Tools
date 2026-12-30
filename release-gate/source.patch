@@ -1,79 +1,37 @@
---- a/NQT/FlightCountdown.lua
-+++ b/NQT/FlightCountdown.lua
-@@ -802,7 +802,7 @@
-                 or UnitGUID~=trip.guidReader or UnitFactionGroup~=trip.sideReader
-                 or taxiReader~=trip.taxiReader or source~=trip.clockReader
-                 or t<trip.ownerAt or t-trip.ownerAt>1 or (trip.ownerGap or 0)>=7 then endTrip();return end
--            trip.key,trip.speedReceipt=nil,nil
-+            trip.key,trip.speedReceipt,trip.displayKey=nil,nil,nil
-             if guid==nil or side==nil then
-                 trip.ownerGap=(trip.ownerGap or 0)+1
-                 unavailableDisplay()
-@@ -854,6 +854,7 @@
-                     -- never be overwritten using this late speed witness.
-                     trip.key=table.concat({build,receipt.side,boost,chain},":")
-                     trip.duration,trip.community,trip.observedETA,trip.timingKind=lookup(trip)
-+                    trip.displayKey=trip.duration and trip.key or nil
-                     trip.key=nil
-                 elseif receipt.attempt>=4 then trip.speedReceipt=nil end
-             end
-@@ -871,7 +872,7 @@
-         -- holds the departure witness; sample the display at frame time.
-         draw(t)
-     elseif taxi == false then
--        trip.speedReceipt=nil
-+        trip.speedReceipt,trip.displayKey=nil,nil
-         if not trip.absent then trip.absent = t end
-         if t - trip.absent >= 0.45 then
-             if not trip.arrivalUnknown and trip.gainedAt and math.abs(trip.gainedAt - trip.absent) < 1.25 then
-@@ -884,7 +885,7 @@
-         -- ground time. Keep the current timer alive, restart the grounded
-         -- debounce on the next readable sample, and do not learn a
-         -- duration unless native ride evidence first recovers.
--        trip.speedReceipt=nil
-+        trip.speedReceipt,trip.displayKey=nil,nil
-         trip.absent,trip.arrivalUnknown=nil,true
-     end
- end
-@@ -1894,12 +1895,21 @@
- -- positively boarded. Never infer an itinerary from UnitOnTaxi alone.
- local function continuing(ride)
-     local t,reader=clock()
--    if not (ride and ride.confirmed and ride.booking and ride.key and ride.toName
-+    if not (ride and ride.confirmed and ride.booking and (ride.key or ride.displayKey) and ride.toName
-         and currentBuild and build=="71619" and not ride.early and not ride.dismissed and not ride.cancelled
-         and not ride.absent and not ride.ownerGap and not ride.gainedAt and not ride.arrivalUnknown
-         and t and reader==ride.clockReader and ride.lastClock and t>=ride.lastClock and t-ride.lastClock<=8
-         and UnitOnTaxi==ride.taxiReader and UnitGUID==ride.guidReader and UnitFactionGroup==ride.sideReader
-         and sameBookingOwner(ride.booking) and onTaxi()==true) then return false end
-+    -- A late speed witness or prior loading screen ends permission to
-+    -- learn, but an exact itinerary can still support the same estimate.
-+    -- Require the same ordinary speed and early landing observer on
-+    -- each side of a display-only transfer. Never restore the write key.
-+    if not ride.key then
-+        if ride.earlyHookChanged or not landingHookToken or TaxiRequestEarlyLanding~=earlyHook then return false end
-+        local factor,boost=speed()
-+        if not factor or factor~=ride.factor or boost~=ride.boost then return false end
-+    end
-     return ride.duration and ride.since and t-ride.since<ride.duration
- end
- flightEvent=function(_, event, initialLogin, reloading)
-@@ -2150,6 +2160,7 @@
-             or initialLogin~=false or reloading~=false) then riding=nil end
-         if crossing and not trip and not pending and continuing(riding) then
-             crossing=nil
-+            riding.displayKey=riding.key or riding.displayKey
-             riding.key,riding.speedReceipt,riding.ownsDisplay=nil,nil,nil
-             riding.departureObserved=false
-             trip=riding
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2545
-+## Version: 1.5.2546
+-## Version: 1.5.2546
++## Version: 1.5.2547
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+--- a/NQT/PartyProgress.lua
++++ b/NQT/PartyProgress.lua
+@@ -2221,7 +2221,7 @@
+                     or previous.completed~=false or previous.label~=label
+                     or state.rows[index]~=previous then return end
+                 if signal.watch then
+-                    if previous.partialTree~="watch" then return end
++                    if previous.partialTree~="watch" and previous.partialTree~="log" then return end
+                 elseif signal.tree~=previous.partialTree or signal.label~=label
+                     or signal.count~=previous.total or signal.total~=previous.total then return end
+                 if signal.unique==nil then signal.unique=uniqueProgress(state.rows,false) end
+@@ -2731,6 +2731,14 @@
+                             and number(previous.observedCount) and count>previous.observedCount
+                             and not state.inertProof and prior[qid]==state and sameProof(sessionProof) then
+                             retryObjective(qid,state,i,previous,label,count)
++                            -- A bag or log scan may see a real partial advance
++                            -- before the next scoped watch notification. Retain
++                            -- only its held counter for that one bounded recheck.
++                            if logProgress and previous.heldSample and not quiet
++                                and not state.completed and previous.observedCount>=0
++                                and previous.earlyWakeCount==count and rows[i]==previous then
++                                previous.partialTree,previous.partialCount="log",count
++                            end
+                         end
+                     end
+                     if allow and total>0 and count>=total and label and previous.label==label then

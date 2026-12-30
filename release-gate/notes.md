@@ -1,5 +1,5 @@
-## Flight countdown continuity
+## Party objective and quest completion announcements
 
-- Preserve the verified destination and remaining-time estimate across repeated short, positively confirmed loading transitions and a late verified taxi speed receipt.
-- Display-only receipt never restores permission to record a flight time. Identity, speed, timing, and loss-of-taxi safeguards remain. Unknown trips remain explicitly uncertain.
-- Offline reference tests confirmed the repeated-transition defect; the original quest-title/feather report and real arrival timing remain unverified.
+- Keep bounded confirmation for a positively observed, held partial objective advance reported by bag or quest-log updates before the next scoped quest-watch event.
+- Subsequent ordinary finished rows can confirm objective and final quest announcements before hand-in. Existing audience, held-row, unique identity and duplicate controls remain in force. No new polling.
+- Offline modeled event-order regressions corrected; live party chat delivery is not verified.
