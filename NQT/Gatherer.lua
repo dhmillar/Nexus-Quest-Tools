@@ -1812,6 +1812,7 @@ function world.forget(u)
     else world.unknown[u]=nil;world.waiting=world.waiting-1 end
 end
 function world.reset()
+    world.nextFocus=nil
     world.epoch=world.epoch+1
     world.last,world.removed,world.await,world.block,world.focusChanged=nil,nil,nil,nil,nil
     world.units,world.lookup,world.unknown={},{},{}
@@ -1901,16 +1902,30 @@ function world.join(r,u,plate)
 end
 -- A nil soft plate is never identity evidence. Bind only the visible native
 -- base of a fresh ADD while its public token and current soft object agree.
-function world.bindFar(u,e)
+function world.bindFar(u,e,prior)
     if world.busy or world.block or world.removed or not inWorld or not enabled() or not e.cursor or not e.guid or not e.positive
-        or pendingObject(SOFT)~=e.guid or read(UnitIsInInteractRange,SOFT)~=false then return end
+        or read(UnitIsInInteractRange,SOFT)~=false then return end
+    local focus=pendingObject(SOFT)
+    if not focus or focus=="" or prior and focus~=e.guid then return end
     local r=world.focus()
-    if not r or r.direct or r.near or r.guid~=e.guid or read(canaccessvalue,u)~=true then return end
+    if not r or r.direct or r.near or r.guid~=focus or read(canaccessvalue,u)~=true then return end
+    if prior and (not rawequal(prior.api,r.api) or not rawequal(prior.get,r.get) or prior.combat~=r.combat) then return end
     local p=inquiry(r.api,r.get,u)
     if not p then return end
     local good,alpha,detached=host(p)
-    if good and alpha>0 and not detached and nativeTokenOf(p)==u and nativeCenter(p,true)
-        and world.join(r,u,p) and r.epoch==world.epoch and world.units[u]==e then
+    if not good or alpha<=0 or detached or nativeTokenOf(p)~=u or not nativeCenter(p,true) then return end
+    if focus~=e.guid then
+        -- A visible object can acquire its plate before it takes soft focus.
+        -- Remember only its address for the next explicit object transition.
+        if not world.await and pendingReadable(u) and read(UnitIsUnit,SOFT,u)==false
+            and read(UnitIsInInteractRange,u)==false and pendingObject(u)==e.guid
+            and r.epoch==world.epoch and world.units[u]==e then
+            world.nextFocus={from=focus,entry=e,token=u,plate=p,api=r.api,get=r.get,combat=r.combat,epoch=r.epoch+1}
+        end
+        return
+    end
+    if prior and (not rawequal(prior.plate,p) or not rawequal(e.cursor,SetUnitCursorTexture)) then return end
+    if world.join(r,u,p) and r.epoch==world.epoch and world.units[u]==e then
         local kind,_,cursor=classify(SOFT)
         if cursor and (kind=="herb" or kind=="ore") and r.epoch==world.epoch then
             e.farPlate,e.farAPI,e.farReader,e.farKind=p,r.api,r.get,kind
@@ -2225,6 +2240,7 @@ local function evaluate()
     if not ok or not visible then hide() end
 end
 function world.change(u,add)
+    world.nextFocus=nil
     if world.unseen(u) then
         world.seen[u]=true
         world.seenCount=world.seenCount+1
@@ -2453,7 +2469,7 @@ function AT.RefreshGatherer(reset)
     hide()
     if not enabled() then
         world.epoch=world.epoch+1
-        world.last,world.removed,world.await=nil,nil,nil
+        world.last,world.removed,world.await,world.nextFocus=nil,nil,nil,nil
         for token,e in pairs(world.units) do
             if not e.positive then world.forget(token) end
         end
@@ -2514,12 +2530,19 @@ function AT.InitGatherer()
         elseif event=="PLAYER_SOFT_INTERACT_CHANGED" then
             if world.removed then world.removed.reader=nil end
             local outgoing=world.await or world.last and world.last.guid
+            local prior=world.nextFocus
+            world.nextFocus=nil
             world.epoch=world.epoch+1
             world.await=nil;world.focusChanged=true
-            if outgoing and type(canaccessvalue)=="function" and ordinary(unit) and ordinary(newTarget) then
+            if (outgoing or prior) and type(canaccessvalue)=="function" and ordinary(unit) and ordinary(newTarget) then
                 local ok,match=pcall(function()
                     if canaccessvalue(unit) and canaccessvalue(newTarget)
                         and objectID(unit) and objectID(newTarget) then
+                        if prior and prior.epoch+1==world.epoch and prior.from==unit
+                            and (not outgoing or outgoing==unit) and prior.entry.guid==newTarget
+                            and world.units[prior.token]==prior.entry then
+                            world.bindFar(prior.token,prior.entry,prior)
+                        end
                         return unit==outgoing and unit~=newTarget
                     end
                 end)
