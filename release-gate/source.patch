@@ -5,89 +5,257 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2535
-+## Version: 1.5.2536
+-## Version: 1.5.2536
++## Version: 1.5.2537
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
---- a/NQT/PartyProgress.lua
-+++ b/NQT/PartyProgress.lua
-@@ -2209,8 +2209,7 @@
-             if not previous or not label then return end
-             if early~=nil and previous.earlyWakeCount==early then
-                 local activeTicket=objectiveRetries[qid]
--                -- Share only the timer created during this same synchronous event.
--                if not signal or (activeTicket and activeTicket.signal~=signal) or not previous.heldSample
-+                if not signal or not previous.heldSample
-                     or previous.partialCount~=early or previous.observedCount~=early
-                     or previous.completed~=false or previous.label~=label
-                     or state.rows[index]~=previous then return end
-@@ -2220,6 +2219,18 @@
-                     or signal.count~=previous.total or signal.total~=previous.total then return end
-                 if signal.unique==nil then signal.unique=uniqueProgress(state.rows,false) end
-                 if not signal.unique or not signal.unique[index] then return end
-+                if activeTicket and activeTicket.signal~=signal then
-+                    -- The final criteria event can overtake the partial check.
-+                    -- Keep that exact row on its original clock. A watch alone
-+                    -- cannot extend the check, and the event never grants credit.
-+                    local slot=activeTicket.slots[index]
-+                    if signal.watch or activeTicket.state~=state or not slot or slot.row~=previous
-+                        or not slot.early or slot.earlyCount~=early or slot.label~=label then return end
-+                    previous.partialTree,previous.partialCount=nil,nil
-+                    activeTicket.reopened=true
-+                    slot.reopened,slot.late,slot.finalSignal=true,true,true
-+                    return
-+                end
-                 reopened=true
-             elseif previous.retryUsed then return end
+diff --git a/NQT/Options.lua b/NQT/Options.lua
+--- a/NQT/Options.lua
++++ b/NQT/Options.lua
+@@ -1339,7 +1339,7 @@
+     return a,b
+ end
+ -- Per-character intent is separate from a temporary group assignment.
+--- Camelot self-menu selection is the only native source of a new preference.
++-- Observe only explicit self selections on the stock portrait and group role menus.
+ local roleKeys={TANK="Tank",HEALER="Healer",DAMAGER="DPS"}
+ local function rolePublic(v)
+     return miniPlain(v) and (not canaccessvalue or miniRead(canaccessvalue,v)==true)
+@@ -1456,17 +1456,23 @@
+             help:SetText("Click to set one Finder role. Your group may assign you a different role.")
          end
-@@ -2276,6 +2287,18 @@
-             -- Keep the existing second check only for an ordinary missing
-             -- result. Never grant credit, restart a spent ticket or retry
-             -- through a denied reader, a changed audience or stale owner.
-+            local function armLate(slots)
-+                if not current() or lateRetries[qid] then finish();return end
-+                -- Free the regular lane for new objectives during this one
-+                -- last check. Neither ticket can retire the other.
-+                local n=0;for _ in pairs(lateRetries) do n=n+1 end
-+                if n>=16 then finish();return end
-+                finish()
-+                lane=lateRetries;lane[qid]=ticket
-+                ticket.slots,ticket.wholeRows,ticket.attempt=slots,nil,3
-+                if armAfter(.65,settle) then return end
-+                finish()
+     end
+-    local function save(owner,key)
++    local function save(owner,key,groupOnly)
+         if not miniPlain(owner) or type(owner)~="table" or not rawequal(owner,AT.char)
+             or not AT.db or AT.db.enabled~=true or not roleValue(key) or not rolePublic(owner.preferredRole) then return end
+         if owner.preferredRole~=key then
+             owner.preferredRole=key
+             preferredRole.refreshBadge()
+         end
+-        syncFinderChoice(owner,key,false)
++        -- The grouped listing radio assigns the player, not the solo Finder checkboxes.
++        if groupOnly then
++            if rolePublic(owner.groupRolePreference) and owner.groupRolePreference~=key then owner.groupRolePreference=key end
++        else
++            if rolePublic(owner.groupRolePreference) and owner.groupRolePreference~=nil then owner.groupRolePreference=nil end
++            syncFinderChoice(owner,key,false)
++        end
+         if card:IsVisible() then draw() end
+     end
+-    local function selected(context,key)
++    local function selected(context,key,groupOnly)
+         pending=nil
+         if not AT.db or AT.db.enabled~=true or not AT.char or not roleIdentityOpen() then return end
+         local unit=roleRead(context,"unit")
+@@ -1476,11 +1482,11 @@
+             and miniRead(UnitIsUnit,unit,"player")==true) then return end
+         local owner=AT.char
+         local role=roleAssigned()
+-        if role==key then save(owner,key);return end
++        if role==key then save(owner,key,groupOnly);return end
+         -- A delayed change requires both self-authored event names, the
+         -- requested transition and a current public role readback.
+         local now=miniNumber(miniRead(GetTime))
+-        if role and now then pending={owner=owner,key=key,old=role,at=now} end
++        if role and now then pending={owner=owner,key=key,old=role,at=now,groupOnly=groupOnly} end
+     end
+     local function install(key)
+         local name="UnitPopupSetRole"..(key=="DAMAGER" and "Dps" or roleKeys[key]).."Button"
+@@ -1492,10 +1498,38 @@
+         end)
+         if ok and miniPlain(result) and result~=false then observed[key]=entry end
+     end
++    local function groupMenu()
++        local listing=roleRead(_G,"LFGListingFrame")
++        if type(listing)=="table" and miniRead(issecurevariable,_G,"LFGListingFrame")==true then
++            return roleRead(roleRead(listing,"GroupRoleButtons"),"RoleDropdown")
++        end
++    end
++    local function observeGroupMenu()
++        local menu=roleRead(_G,"Menu")
++        local modify=roleRead(menu,"ModifyMenu")
++        if observed.listing or type(modify)~="function" or miniRead(issecurevariable,_G,"Menu")~=true
++            or miniRead(issecurevariable,menu,"ModifyMenu")~=true then return end
++        local tag="MENU_LFG_LISTING_ROLE"
++        local ok,handle=pcall(modify,tag,function(owner,root)
++            if not rolePublic(owner) or type(owner)~="table" or not rawequal(owner,(groupMenu()))
++                or miniRead(roleRead(root,"GetTag"),root)~=tag then return end
++            -- The stock responder runs first. Never call a role setter here.
++            miniRead(roleRead(root,"AddMenuResponseCallback"),root,function(_,choice)
++                local category=roleRead(_G,"LE_PARTY_CATEGORY_HOME")
++                if type(category)~="number" or miniRead(InCombatLockdown)~=false or miniRead(IsInGroup,category)~=true
++                    or not rawequal(owner,(groupMenu())) or miniRead(roleRead(owner,"IsVisible"),owner)~=true
++                    or miniRead(roleRead(choice,"IsRadio"),choice)~=true then return end
++                local key=roleValue(miniRead(roleRead(choice,"GetData"),choice))
++                if key then selected({unit="player"},key,true) end
++            end)
++        end)
++        if ok and rolePublic(handle) and handle then observed.listing=handle end
++    end
+     local function connect()
+         if miniRead(InCombatLockdown)~=false or type(hooksecurefunc)~="function" then return end
++        observeGroupMenu()
+         for key in pairs(roleKeys) do install(key) end
+-        if observed.TANK and observed.HEALER and observed.DAMAGER then
++        if observed.TANK and observed.HEALER and observed.DAMAGER and observed.listing then
+             card:UnregisterEvent("ADDON_LOADED")
+         end
+     end
+@@ -1512,9 +1546,9 @@
+         if event~="ADDON_LOADED" and card:IsVisible() and type(IsInGroup)=="function" then draw() end
+         if event=="LFG_LIST_ROLE_UPDATE" or event=="PLAYER_ROLES_ASSIGNED" or event=="PLAYER_REGEN_DISABLED" then return end
+         if event=="ADDON_LOADED" then
+-            if type(issecretvalue)=="function" and not issecretvalue(changed) and changed=="Blizzard_UnitPopupShared" then connect() end
++            if type(issecretvalue)=="function" and not issecretvalue(changed) and (changed=="Blizzard_UnitPopupShared" or changed=="Blizzard_Menu" or changed=="Blizzard_GroupFinder_VanillaStyle") then connect() end
+         elseif event=="PLAYER_REGEN_ENABLED" then
+-            if not (observed.TANK and observed.HEALER and observed.DAMAGER) then connect() end
++            if not (observed.TANK and observed.HEALER and observed.DAMAGER and observed.listing) then connect() end
+             preferredRole.refreshBadge()
+         elseif event=="ROLE_CHANGED_INFORM" then
+             local receipt=pending
+@@ -1525,15 +1559,22 @@
+                 or not miniPlain(changed) or not miniPlain(source) or type(changed)~="string" or changed=="" or changed~=source then return end
+             local now=miniNumber(miniRead(GetTime))
+             if not now or now<receipt.at or now-receipt.at>2 or not roleIdentityOpen() then return end
++            if receipt.groupOnly then
++                local category=roleRead(_G,"LE_PARTY_CATEGORY_HOME")
++                if type(category)~="number" or miniRead(InCombatLockdown)~=false or miniRead(IsInGroup,category)~=true then return end
 +            end
-             local function readRows()
-                 local ok,list=pcall(ticket.proof.objectives,qid)
-                 if ok and ordinary(list) and current() then
-@@ -2295,6 +2318,12 @@
-                     if list==nil and ticket.attempt<2 then
-                         ticket.attempt=ticket.attempt+1
-                         if armAfter(.65,settle) then return end
-+                    elseif list==nil and ticket.attempt==2 and ticket.reopened then
-+                        local late
-+                        for i,slot in pairs(ticket.slots) do
-+                            if slot.finalSignal then late=late or {};late[i]=slot end
-+                        end
-+                        if late then armLate(late);return end
-                     end
-                 end
-                 finish()
-@@ -2378,15 +2407,7 @@
-                 if witness then state.finalReadyTried=true;ticket.wholeRows=witness;pending=true end
-             end
-             if current() then sendNext() end
--            if late and ticket.attempt==2 and current() and not lateRetries[qid] then
--                -- Free the regular lane for new objectives during this one
--                -- last check. Neither ticket can retire the other.
--                local n=0;for _ in pairs(lateRetries) do n=n+1 end
--                if n>=16 then finish();return end
--                finish()
--                lane=lateRetries;lane[qid]=ticket
--                ticket.slots,ticket.wholeRows,ticket.attempt=late,nil,3
--                if armAfter(.65,settle) then return end
-+            if late and ticket.attempt==2 then armLate(late);return
-             elseif pending and ticket.attempt<2 and current() then
-                 ticket.attempt=ticket.attempt+1
-                 if armAfter(.65,settle) then return end
+             local player=miniRead(UnitName,"player")
+-            if rolePublic(player) and changed==player and roleAssigned()==receipt.key then save(receipt.owner,receipt.key) end
++            if rolePublic(player) and changed==player and roleAssigned()==receipt.key then save(receipt.owner,receipt.key,receipt.groupOnly) end
+         else pending=nil end
+     end)
+     for _,event in ipairs({"ADDON_LOADED","PLAYER_REGEN_ENABLED","ROLE_CHANGED_INFORM","PLAYER_ENTERING_WORLD","GROUP_ROSTER_UPDATE","PLAYER_ROLES_ASSIGNED","LFG_LIST_ROLE_UPDATE","PLAYER_REGEN_DISABLED"}) do
+         pcall(card.RegisterEvent,card,event)
+     end
+     connect()
+-    syncFinderChoice(AT.char,AT.GetPreferredRole(),true)
++    local preferred=AT.GetPreferredRole()
++    if preferred and rolePublic(AT.char.groupRolePreference) and AT.char.groupRolePreference~=preferred then
++        syncFinderChoice(AT.char,preferred,true)
++    end
+     draw()
+ end
+ 
+diff --git a/NQT/SmartBuff.lua b/NQT/SmartBuff.lua
+--- a/NQT/SmartBuff.lua
++++ b/NQT/SmartBuff.lua
+@@ -1801,7 +1801,8 @@
+         PLAYER_ENTERING_WORLD=reminders or hunter, PLAYER_DEAD=hunter, SPELLS_CHANGED=reminders or hunter,
+         GROUP_ROSTER_UPDATE=reminders or hunter, UNIT_AURA=reminders or hunter,
+         UNIT_SPELLCAST_SUCCEEDED=hunter, PLAYER_REGEN_ENABLED=reminders or hunter or restore,
+-        PLAYER_TARGET_CHANGED=reminders and hunter, UNIT_TARGET=reminders and hunter,
++        PLAYER_TARGET_CHANGED=reminders and hunter or debuff and call(InCombatLockdown)==true,
++        UNIT_TARGET=reminders and hunter,
+         PLAYER_REGEN_DISABLED=reminders, UNIT_CONNECTION=reminders, UPDATE_INVENTORY_ALERTS=reminders,
+         UNIT_INVENTORY_CHANGED=reminders, BAG_UPDATE_DELAYED=reminders, PLAYER_EQUIPMENT_CHANGED=reminders,
+         SPELL_UPDATE_COOLDOWN=debuff, SPELL_UPDATE_USABLE=debuff, UNIT_POWER_UPDATE=debuff,
+@@ -2108,8 +2109,14 @@
+         for i=first and -1 or 0,n do
+             local unit=i==-1 and first or i==0 and "player" or (raid and "raid" or "party")..i
+             local who=(i==-1 or unit~=first) and poison.recipient(unit,true)
+-            if who and poison.aura(unit,true,true,spell)
+-                and (unit=="player" or call(poison.field(C_Spell,"IsSpellInRange"),spell.id,unit)==true)
++            local removable=who and poison.aura(unit,true,true,spell)
++            -- Movement can change range without changing the harmful aura.
++            -- Keep only ordinary group tokens, never aura data or range results.
++            if removable and unit~="player" then
++                local units=poison.rangeUnits
++                if not units[unit] then units[unit]=true;units[#units+1]=unit end
++            end
++            if removable and (unit=="player" or call(poison.field(C_Spell,"IsSpellInRange"),spell.id,unit)==true)
+                 and poison.same(who,poison.recipient(unit,true))
+                 and poison.context(true) and ordinary(C_UnitAuras) and C_UnitAuras==provider
+                 and poison.field(provider,"GetAuraDataByIndex")==get and ordinary(C_Secrets) and C_Secrets==secrets
+@@ -2209,12 +2216,33 @@
+     bindDispelArt(slot)
+     bindDispelControls(slot)
+ end
++-- Match stock unit-frame range subscriptions only while a readable
++-- group dispel needs one. The event is a wake-up, never spell-range proof.
++local function syncDispelRange(slot)
++    if not watcher then return end
++    local units=slot.rangeUnits
++    local key=#units>0 and table.concat(units,",") or nil
++    if key==slot.rangeKey then return end
++    if slot.rangeKey then
++        if not watchWrite(watcher.UnregisterEvent,"UNIT_IN_RANGE_UPDATE",false) then return end
++        slot.rangeKey=nil
++    end
++    if key and call(watcher.RegisterUnitEvent,watcher,"UNIT_IN_RANGE_UPDATE",unpack(units))==true then
++        slot.rangeKey=key
++    end
++end
+ local function refreshColumn(poison,changedUnit)
+     local refreshDebuffAction,retireDebuff=poison.refresh,poison.retire
+     if poison.refreshing then poison.pending=true;return end
+     poison.refreshing=true;poison.pending=nil
++    local units=poison.rangeUnits or {}
++    poison.rangeUnits=units
++    for k in pairs(units) do units[k]=nil end
+     local ready=pcall(refreshDebuffAction,changedUnit)
+-    if ready and poison.pending then poison.pending=nil;ready=pcall(refreshDebuffAction) end
++    if ready and poison.pending then
++        for k in pairs(units) do units[k]=nil end
++        poison.pending=nil;ready=pcall(refreshDebuffAction)
++    end
+     -- A reload in combat cannot arm a protected button. Display the
+     -- learned icon without mouse input or a recipient until setup is legal.
+     if ready and not poison.pending and not poison.preview and not poison.lastNotice
+@@ -2230,7 +2258,11 @@
+     end
+     local again=poison.pending
+     poison.refreshing=nil;poison.pending=nil
+-    if not ready or again then retireDebuff() end
++    if not ready or again then
++        for k in pairs(units) do units[k]=nil end
++        retireDebuff()
++    end
++    syncDispelRange(poison)
+ end
+ local function refreshPoisonOnly(changedUnit)
+     if publication.busy then return end
+@@ -2452,7 +2484,13 @@
+             (event=="PLAYER_TARGET_CHANGED" or event=="UNIT_TARGET" and unit=="target")) then
+             AT.RefreshSmartBuff();return
+         end
+-        if event=="PLAYER_TARGET_CHANGED" or event=="UNIT_TARGET" then return end
++        local rangeOnly=event=="UNIT_IN_RANGE_UPDATE" or event=="PLAYER_TARGET_CHANGED"
++        if rangeOnly then
++            -- Ignore both potentially secret range payloads. Even a manual
++            -- target change must pass the normal aura and exact spell checks.
++            local units=channels[1].rangeUnits
++            if not debuff or not units or #units==0 or call(InCombatLockdown)~=true then return end
++        elseif event=="UNIT_TARGET" then return end
+         -- An accepted timer can lose its callback. An existing ordinary
+         -- event may retire that exact stale receipt and arm a new one.
+         local now=call(GetTime)
+@@ -2461,19 +2499,22 @@
+             if not queued.started then queued.started=now
+             elseif now<queued.started or now-queued.started>=.6 then queued=nil end
+         end
++        if queued and not rangeOnly then queued.rangeOnly=false end
+         if (not enabled and not hunter) or queued then return end
+-    local missed=debuff and event=="UNIT_AURA" and not affected(unit)
++    local missed=rangeOnly or debuff and event=="UNIT_AURA" and not affected(unit)
+     if not (C_Timer and C_Timer.After) then
+         if missed then missedPoisonAura(now) end
+         return
+     end
+-        local ticket,arming={started=now},true
++        local ticket,arming={started=now,rangeOnly=rangeOnly},true
+         queued=ticket
+         local gen=callbackGen
+         local ok,result=pcall(C_Timer.After,.3,function()
+             if gen~=callbackGen or queued~=ticket then return end
+             queued=nil
+-            if not arming then AT.RefreshSmartBuff() end
++            if arming then return end
++            if not ticket.rangeOnly then AT.RefreshSmartBuff()
++            elseif call(InCombatLockdown)==true then refreshPoisonOnly() end
+         end)
+         arming=false
+         if queued==ticket and (not ok or not ordinary(result) or result==false) then
