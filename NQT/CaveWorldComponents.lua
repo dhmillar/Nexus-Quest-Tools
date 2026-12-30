@@ -3,14 +3,14 @@
 local _,AT=...
 local S=AT.NQTCaveCoarseConnectivityStage
 AT.NQTCaveCoarseConnectivityStage=nil
-if type(S)~="table" or S.invalid or S.version~="a10689328ae804bff7a4f247" then return end
+if type(S)~="table" or S.invalid or S.version~="fe80043aeb6fc28ae354aecf" then return end
 local receipts={
- "628096a9ddb4d38065080950a49b9bedfdba2cda5fc7cc423a23913a57115e35",
- "82d7ffe609c1c81b49f8f6eee9f98e266545db2cf43c3a88a4c9b6edc7b5cca7",
- "3c13fe37021062b40645b9371138ca0e8b2f44083d3f086af97d4ac8f2dcc612",
- "05f2c49da4e92826ba4e9792f85981ffb044b1468b2c9f02d9bcb3bd16166459",
- "b73742f8bef33ec0abe4cd6267d8141e0ff768629e87d7c736dd2f52e85d1b38",
- "9b958cad127308f519ce12ee23e114cb2449b94a0c4fde2ee16e80b41e14622d",
+ "ff388d87d037ab21cf9bca390431a7ee9a840e1124f19ddce9fcfe66ab884626",
+ "f24cc765e99893d1f67760a9a9c3c546b578c0111a8bcda6009f0a8a5e00144e",
+ "042c10c644336d142d4b908407d7ff32455be3eb1bda20877f2e32de86b85231",
+ "f46577f176fe85d62d9365efc9202293c96f70ea5a89dccfe680fc4741987c2e",
+ "76a9a31b2efb63fce05218cdce590c72e5e7f9a331054f58429ba4680b037877",
+ "c4d04f309f932b2bee07bd28876efd50cd010d922328c86e981124b82e50ca14",
  "0b39cc03ccff3a32d3155dcdab58a239f1a8bf61d8daf779f499bfe387e07056",
 }
 if type(S.loaded)~="table" or S.nextChunk~=#receipts+1 then return end
@@ -77,13 +77,52 @@ local function current(w,D,P)
         and type(factory)=="function" and AT.GetCaveWorldReaders==factory
         and type(fallback)=="function" and AT.ReadNQTCaveBaseNode==fallback
 end
+-- Compact runs keep the original five-byte logical bin offsets. A
+-- nonzero span selects a local three-digit label. Zero selects a full
+-- five-digit record for long spans. No decoded row survives this call.
+local byte=string.byte
+local function compactComponent(row,offset,at,x,y)
+    local labels,long=digits[x],digits[y]
+    if not labels or not long then return end
+    local extended=4+3*labels
+    local first=extended+5*long
+    local pos=first+2*((offset-1)/5)
+    if pos>=#row or (#row-first+1)%2~=0 then return end
+    for k=pos,#row,2 do
+        local a,b=byte(row,k,k+1)
+        local span,slot=digits[a],digits[b]
+        if not span or not slot then return end
+        local p
+        if span==0 then
+            if slot>=long then return end
+            p=extended+5*slot
+            local hi,lo=byte(row,p,p+1)
+            local high,low=digits[hi],digits[lo]
+            if not high or high==0 or not low then return end
+            span=high*64+low
+            p=p+2
+        else
+            if slot>=labels then return end
+            p=4+3*slot
+        end
+        if at<span then
+            local c,d,e=byte(row,p,p+2)
+            local u,v,w=digits[c],digits[d],digits[e]
+            if not u or not v or not w then return end
+            local id=u*4096+v*64+w
+            if id>0 then return id end
+            return
+        end
+        at=at-span
+    end
+end
 local function component(D,i,j)
     if not ordinary(i) or not ordinary(j) or type(i)~="number" or type(j)~="number"
         or i~=i or j~=j or i%1~=0 or j%1~=0
         or i<0 or j<0 or i>=D.nx*67 or j>=D.ny*67 then return end
     local key=math.floor(i/67)*D.ny+math.floor(j/67)+1
     local row=D.tiles[key]
-    if not row or #row%5~=0 then return end
+    if not row then return end
     local at=(i%67)*67+j%67
     local bins=D.bins[key]
     if not bins or #bins~=497 then return end
@@ -93,8 +132,11 @@ local function component(D,i,j)
     if not(A and B and C and H and E and F and G) then return end
     local offset=A*262144+B*4096+C*64+H
     local start=E*4096+F*64+G
-    if offset<1 or offset>#row or offset%5~=1 or start>at then return end
+    if offset<1 or offset%5~=1 or start>at then return end
     at=at-start
+    local marker,x,y=byte(row,1,3)
+    if marker==33 then return compactComponent(row,offset,at,x,y) end
+    if #row%5~=0 or offset>#row then return end
     for k=offset,#row,5 do
         local a,b,c,e,f=row:byte(k,k+4)
         local A,B,C,E,F=digits[a],digits[b],digits[c],digits[e],digits[f]

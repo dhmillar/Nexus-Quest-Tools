@@ -1227,14 +1227,28 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipConto
     end
     local extra
     local function rangeAt(index)
-        local r=atlas.ranges[index]
-        if type(r)=="table" then return r end
-        if atlas.codec~="b64x4" or type(r)~="string" or #r~=32 then return end
+        local r
+        local offset=0
+        if atlas.codec=="b64x4p32" then
+            -- Each page starts with 32 directory bytes. ASCII 48 is absent,
+            -- 49..80 select a complete 32-byte record after the directory.
+            r=atlas.ranges[floor(index/32)]
+            if type(r)~="string" or #r<64 or #r>1056 or #r%32~=0 then return end
+            local slot=r:byte(index%32+1)
+            if not slot or slot<=48 or slot>80 then return end
+            offset=(slot-48)*32
+            if offset+32>#r then return end
+        else
+            r=atlas.ranges[index]
+            if type(r)=="table" then return r end
+            if atlas.codec~="b64x4" or type(r)~="string" or #r~=32 then return end
+        end
         local out={}
-        for i=1,32,4 do
+        for i=offset+1,offset+32,4 do
             local a,b,c,d=r:byte(i,i+3)
-            if not (digits[a] and digits[b] and digits[c] and digits[d]) then return end
-            out[#out+1]=((digits[a]*64+digits[b])*64+digits[c])*64+digits[d]
+            a,b,c,d=digits[a],digits[b],digits[c],digits[d]
+            if not (a and b and c and d) then return end
+            out[#out+1]=((a*64+b)*64+c)*64+d
         end
         if extra then
             local band=extra.runs[floor((index-1)/atlas.groups)]

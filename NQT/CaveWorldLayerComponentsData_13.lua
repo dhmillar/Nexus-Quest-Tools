@@ -2,7 +2,7 @@
 -- Exact-layer inert source chunk 13.
 local _,AT=...
 local S=AT.NQTCaveExactLayerDataStage
-if type(S)~="table" or S.version~="0b0fc537ebcd3434347d23bc" or S.invalid then return end
+if type(S)~="table" or S.version~="3ceeb702c0cb38417941caae" or S.invalid then return end
 if type(S.loaded)~="table" or type(S.groups)~="table" then S.invalid=true;return end
 if S.loaded[13]~=nil or S.nextChunk~=13 then S.invalid=true;return end
 local groups=S.groups

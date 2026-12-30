@@ -3,23 +3,23 @@
 local _,AT=...
 local S=AT.NQTCaveExactLayerDataStage
 AT.NQTCaveExactLayerDataStage=nil
-if type(S)~="table" or S.invalid or S.version~="0b0fc537ebcd3434347d23bc" then return end
+if type(S)~="table" or S.invalid or S.version~="3ceeb702c0cb38417941caae" then return end
 local receipts={
- "4674e90fde3e32ab8534dc066b80f5f5c7eeff459b57d384f50fd541f075493e",
- "e9bddad9c29c9b0dd6c152a7a0a4bb2d1c68fbf823c497019fe747b86375973a",
- "ea71cfdccf8e0be57638f69712012d84e6e7f9e1ba1c592d916ed60ba692d0c5",
+ "e58f1ad57359a96cae6fd447f07d83945782ba648d0199b1cc0dd8b5e8240961",
+ "a63099a8826fc44030a0f0b6a1132ffe0fc92f076e92222d04cabf713f812334",
+ "f9275e928de05d0cfd932eee8bbc28a99971fcc7e85c5cd74b06a5b83585a8e1",
  "cff5cff757ea5ecb7a9bab26e8a703186db3cb9967c055c2fa4bd6306dadc398",
  "5c2e1bbe13e2e9ce5a1c9c43422451920cb83a20cb3098a650fc4852f7a26b6c",
- "8692c54f4b43b611af76af85ea2ebaf669d9e7d01760928392397dc2c531fe04",
- "ab13c1a190104a4fa9c0ed30d48f64f0182fd44677fb7429cb166a0c4d064594",
- "9dd70cf7bf38a2f33c478d29d451f9c960cfb7913e5553bc21878a4ac736c385",
- "a8db954f25d085c8f0127db8f950431d7dfa74f95f4cecd095f96d9f6563e44b",
- "7dc11bdd905992b1e866ef44a2b8beb19e9c94074da16d0ca4054f49b65ed043",
+ "90ca09b2718a40a6fa80fb68c649e8988dcaa4e15e6ca5bbd24aa91918b9867f",
+ "519e1a1b0afb3a7fc159e3a79a46d5d1fe1f195b252d986c8c15b3d437d09d8f",
+ "9f0d3b2c61dab4eb8a20426542568c968b76bbed6f17c0d42f4c20be2018093e",
+ "7ed5394d14808c10354c7f9191fd9a67e8c68f64e44f6de157836823816c3744",
+ "71e1574e4554ed1cedb68376df6b29e98f704003865454780d704f1c5914bdbc",
  "c781e368cb9de74a45d5ebe526405907b303523bbb2cb5c6adf63a10fb119731",
  "b66cc96641b6c9512a280752069028b8564c7d2dcedc4f4813e29de77e82a670",
  "14f67c5a202e5f732c9172f56c6ae62df2f462bf11b8a28d4daa15f95d6c320d",
- "926a7e1bdb79f53082e68c44d4d3394e94a4d65a2be751e62dfec9cc9c9a4575",
- "6f1a193000502ca27d2eb707088e4b2f21f8a1f44db0cf58ca93352409ac78d7",
+ "68478d6eaf61e9f921a94333c9a6cd501132bfb272d7a95543839617f45a34bc",
+ "22f951116907332481bbab84e6d01d684dee8eb61272485b040594f0fa800722",
 }
 if type(S.loaded)~="table" or S.nextChunk~=#receipts+1 then return end
 for i=1,#receipts do if S.loaded[i]~=receipts[i] then return end end
@@ -97,21 +97,63 @@ local function current(w,D,P)
 end
 local floor=math.floor
 local function number(s,p,n)
-    local v=0
-    for i=p,p+n-1 do
-        local d=digits[s:byte(i)]
-        if not d then return end
-        v=v*64+d
+    local a,b,c,d=s:byte(p,p+n-1)
+    local x,y,z=digits[a],digits[b],digits[c]
+    if not (x and y and z) then return end
+    local value=x*4096+y*64+z
+    if n==3 then return value end
+    local last=digits[d]
+    if last then return value*64+last end
+end
+-- Compact runs keep the original five-byte logical bin offsets. A
+-- nonzero span selects a local three-digit label. Zero selects a full
+-- five-digit record for long spans. No decoded row survives this call.
+local byte=string.byte
+local function compactComponent(row,offset,at,x,y)
+    local labels,long=digits[x],digits[y]
+    if not labels or not long then return end
+    local extended=4+3*labels
+    local first=extended+5*long
+    local pos=first+2*((offset-1)/5)
+    if pos>=#row or (#row-first+1)%2~=0 then return end
+    for k=pos,#row,2 do
+        local a,b=byte(row,k,k+1)
+        local span,slot=digits[a],digits[b]
+        if not span or not slot then return end
+        local p
+        if span==0 then
+            if slot>=long then return end
+            p=extended+5*slot
+            local hi,lo=byte(row,p,p+1)
+            local high,low=digits[hi],digits[lo]
+            if not high or high==0 or not low then return end
+            span=high*64+low
+            p=p+2
+        else
+            if slot>=labels then return end
+            p=4+3*slot
+        end
+        if at<span then
+            local c,d,e=byte(row,p,p+2)
+            local u,v,w=digits[c],digits[d],digits[e]
+            if not u or not v or not w then return end
+            local id=u*4096+v*64+w
+            if id>0 then return id end
+            return
+        end
+        at=at-span
     end
-    return v
 end
 local function indexed(row,bins,at,count)
-    if not row or #row%5~=0 or not bins or #bins~=7*floor((count+63)/64)
+    if not row or not bins or #bins~=7*floor((count+63)/64)
         or at<0 or at>=count then return end
     local bo=floor(at/64)*7+1
     local offset,start=number(bins,bo,4),number(bins,bo+4,3)
-    if not offset or not start or offset<1 or offset>#row or offset%5~=1 or start>at then return end
+    if not offset or not start or offset<1 or offset%5~=1 or start>at then return end
     at=at-start
+    local marker,x,y=byte(row,1,3)
+    if marker==33 then return compactComponent(row,offset,at,x,y) end
+    if #row%5~=0 or offset>#row then return end
     for k=offset,#row,5 do
         local a,b,c,e,f=row:byte(k,k+4)
         local A,B,C,E,F=digits[a],digits[b],digits[c],digits[e],digits[f]

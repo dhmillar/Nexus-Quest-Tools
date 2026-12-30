@@ -2,7 +2,7 @@
 -- Coarse cell-connectivity inert source chunk 07.
 local _,AT=...
 local S=AT.NQTCaveCoarseConnectivityStage
-if type(S)~="table" or S.version~="a10689328ae804bff7a4f247" or S.invalid then return end
+if type(S)~="table" or S.version~="fe80043aeb6fc28ae354aecf" or S.invalid then return end
 if type(S.loaded)~="table" or type(S.groups)~="table" then S.invalid=true;return end
 if S.loaded[7]~=nil or S.nextChunk~=7 then S.invalid=true;return end
 local groups=S.groups
