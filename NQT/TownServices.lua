@@ -186,7 +186,7 @@ local exactVendorWindows71346={
 }
 local function dataset()
     if index then return index end
-    local list,byMap,seen,exactNames={}, {}, {}, {}
+    local services,byMap,seen,exactNames={}, {}, {}, {}
     local db=AT.NQTDB or {}
     local v,b=call(GetBuildInfo)
     b=(type(b)=="number" or type(b)=="string") and tonumber(b)
@@ -239,7 +239,16 @@ local function dataset()
             and faction==native[4] and map==native[5] and (group==nil or group==native[3]) then
             trainerTypes[row]={id=id,map=map,role=role,x=x,y=y,group=group,label=trainerTypeLabels[role]}
         end
-        list[#list+1]=row
+        -- Preserve insertion order for ties and vendor aliases, using the
+        -- same row objects as the map index. Only static pins live here.
+        local bucket=services[role] or {}
+        services[role]=bucket
+        bucket[#bucket+1]=row
+        if role~="vendor" and (shop or aliases[role]=="vendor") then
+            local vendorsForSearch=services.vendor or {}
+            services.vendor=vendorsForSearch
+            vendorsForSearch[#vendorsForSearch+1]=row
+        end
         local m=byMap[map] or {};byMap[map]=m;m[#m+1]=row
     end
     for _,r in ipairs(AT.TownServiceData or {}) do
@@ -300,7 +309,7 @@ local function dataset()
             rows[#rows+1]=r
         end
     end
-    index={rows=list,byMap=byMap,references=references}
+    index={services=services,byMap=byMap,references=references}
     return index
 end
 local function chartPosition(map)
@@ -697,6 +706,11 @@ local function searchTownServices(role,group,single,receipt)
         local key=table.concat({r.map,r.id and r.id>0 and r.id or r.name,("%.4f"):format(r.x),("%.4f"):format(r.y),specialty or ""},":")
         if seen[key] then return end
         seen[key]=true
+        -- Outside the list radius, only the best ordinary match can be
+        -- returned. Merchant fallback provenance and duplicate precedence
+        -- are already recorded above. Trainers still need per-NPC grouping.
+        local bestOnly=not trainerSearchRoles[role] and (single or distance>searchRadius^2)
+        if bestOnly and best and not less(r,best,distance) then return end
         -- Use normalized specialty for ranking/filtering, but preserve the
         -- recorded display spelling when it already names that specialty.
         local shownGroup=specialty and (clean(r.group)==specialty and r.group or specialty) or r.group
@@ -704,6 +718,7 @@ local function searchTownServices(role,group,single,receipt)
             x=r.x,y=r.y,rank=distance,localOnly=localOnly or nil,trainerBuild=r.trainerBuild,repairBuild=r.repairBuild,merchantBuild=r.merchantBuild,specialty=specialty}
         rememberMerchant(r,row)
         carryTrainerType(r,row,faction)
+        if bestOnly then best=row;return end
         if trainerSearchRoles[role] and finite(r.id) and r.id>0 then
             -- Multiple data samples of the same NPC are not multiple people.
             -- Different IDs with the same name, and anonymous placements, are
@@ -716,7 +731,8 @@ local function searchTownServices(role,group,single,receipt)
         else anonymous[#anonymous+1]=row end
 
     end
-    for _,r in ipairs(dataset().rows) do consider(r) end
+    local pins=dataset().services[role]
+    if pins then for _,r in ipairs(pins) do consider(r) end end
     for _,shop in pairs(observedMerchants) do
         for _,r in ipairs(shop.rows) do consider(r) end
     end
