@@ -1,34 +1,88 @@
-diff --git a/NQT/FlightCountdown.lua b/NQT/FlightCountdown.lua
---- a/NQT/FlightCountdown.lua
-+++ b/NQT/FlightCountdown.lua
-@@ -1413,6 +1413,7 @@
-         end
-         if not next(request) then board.incomplete=nil end
-     end
-+    if build=="71619" then board.retryOnClose=retry end
-     local after=C_Timer and C_Timer.After
-     if type(after)=="function" then safe(after,.10,retry);safe(after,.80,retry) end
+diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
+--- a/NQT/Gatherer.lua
++++ b/NQT/Gatherer.lua
+@@ -1812,6 +1812,7 @@
+     else world.unknown[u]=nil;world.waiting=world.waiting-1 end
  end
-@@ -1967,6 +1968,19 @@
-                 pending.profiles,pending.chain,pending.pooled,pending.compatible,pending.legEstimate=nil,nil,nil,nil,nil
-             end
-         end
-+        -- The synchronous close can precede the TakeTaxiNode posthook.
-+        -- Finish only unresolved ordinary legs on the same readable board
-+        -- within its original retry window. A close never selects a slot.
-+        local board=current
-+        if boardOpen and board and board.retryOnClose and not board.closed then
-+            local retry=board.retryOnClose
-+            board.retryOnClose=nil
-+            if board.incomplete then
-+                local revision=statusBookingRevision
-+                safe(retry)
-+                if revision~=statusBookingRevision or not boardOpen then return end
-+            end
+ function world.reset()
++    world.nextFocus=nil
+     world.epoch=world.epoch+1
+     world.last,world.removed,world.await,world.block,world.focusChanged=nil,nil,nil,nil,nil
+     world.units,world.lookup,world.unknown={},{},{}
+@@ -1901,16 +1902,30 @@
+ end
+ -- A nil soft plate is never identity evidence. Bind only the visible native
+ -- base of a fresh ADD while its public token and current soft object agree.
+-function world.bindFar(u,e)
++function world.bindFar(u,e,prior)
+     if world.busy or world.block or world.removed or not inWorld or not enabled() or not e.cursor or not e.guid or not e.positive
+-        or pendingObject(SOFT)~=e.guid or read(UnitIsInInteractRange,SOFT)~=false then return end
++        or read(UnitIsInInteractRange,SOFT)~=false then return end
++    local focus=pendingObject(SOFT)
++    if not focus or focus=="" or prior and focus~=e.guid then return end
+     local r=world.focus()
+-    if not r or r.direct or r.near or r.guid~=e.guid or read(canaccessvalue,u)~=true then return end
++    if not r or r.direct or r.near or r.guid~=focus or read(canaccessvalue,u)~=true then return end
++    if prior and (not rawequal(prior.api,r.api) or not rawequal(prior.get,r.get) or prior.combat~=r.combat) then return end
+     local p=inquiry(r.api,r.get,u)
+     if not p then return end
+     local good,alpha,detached=host(p)
+-    if good and alpha>0 and not detached and nativeTokenOf(p)==u and nativeCenter(p,true)
+-        and world.join(r,u,p) and r.epoch==world.epoch and world.units[u]==e then
++    if not good or alpha<=0 or detached or nativeTokenOf(p)~=u or not nativeCenter(p,true) then return end
++    if focus~=e.guid then
++        -- A visible object can acquire its plate before it takes soft focus.
++        -- Remember only its address for the next explicit object transition.
++        if not world.await and pendingReadable(u) and read(UnitIsUnit,SOFT,u)==false
++            and read(UnitIsInInteractRange,u)==false and pendingObject(u)==e.guid
++            and r.epoch==world.epoch and world.units[u]==e then
++            world.nextFocus={from=focus,entry=e,token=u,plate=p,api=r.api,get=r.get,combat=r.combat,epoch=r.epoch+1}
 +        end
-         local wasOpen=boardOpen==true
-         local r=statusColdBooking
-         local statusAt=clock()
++        return
++    end
++    if prior and (not rawequal(prior.plate,p) or not rawequal(e.cursor,SetUnitCursorTexture)) then return end
++    if world.join(r,u,p) and r.epoch==world.epoch and world.units[u]==e then
+         local kind,_,cursor=classify(SOFT)
+         if cursor and (kind=="herb" or kind=="ore") and r.epoch==world.epoch then
+             e.farPlate,e.farAPI,e.farReader,e.farKind=p,r.api,r.get,kind
+@@ -2225,6 +2240,7 @@
+     if not ok or not visible then hide() end
+ end
+ function world.change(u,add)
++    world.nextFocus=nil
+     if world.unseen(u) then
+         world.seen[u]=true
+         world.seenCount=world.seenCount+1
+@@ -2453,7 +2469,7 @@
+     hide()
+     if not enabled() then
+         world.epoch=world.epoch+1
+-        world.last,world.removed,world.await=nil,nil,nil
++        world.last,world.removed,world.await,world.nextFocus=nil,nil,nil,nil
+         for token,e in pairs(world.units) do
+             if not e.positive then world.forget(token) end
+         end
+@@ -2514,12 +2530,19 @@
+         elseif event=="PLAYER_SOFT_INTERACT_CHANGED" then
+             if world.removed then world.removed.reader=nil end
+             local outgoing=world.await or world.last and world.last.guid
++            local prior=world.nextFocus
++            world.nextFocus=nil
+             world.epoch=world.epoch+1
+             world.await=nil;world.focusChanged=true
+-            if outgoing and type(canaccessvalue)=="function" and ordinary(unit) and ordinary(newTarget) then
++            if (outgoing or prior) and type(canaccessvalue)=="function" and ordinary(unit) and ordinary(newTarget) then
+                 local ok,match=pcall(function()
+                     if canaccessvalue(unit) and canaccessvalue(newTarget)
+                         and objectID(unit) and objectID(newTarget) then
++                        if prior and prior.epoch+1==world.epoch and prior.from==unit
++                            and (not outgoing or outgoing==unit) and prior.entry.guid==newTarget
++                            and world.units[prior.token]==prior.entry then
++                            world.bindFar(prior.token,prior.entry,prior)
++                        end
+                         return unit==outgoing and unit~=newTarget
+                     end
+                 end)
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -36,97 +90,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2532
-+## Version: 1.5.2533
+-## Version: 1.5.2533
++## Version: 1.5.2534
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
---- a/NQT/PartyProgress.lua
-+++ b/NQT/PartyProgress.lua
-@@ -139,14 +139,10 @@
-         or text==status(_G.QUEST_OBJECTIVES_COMPLETE)
- end
- 
--local function parse(qid,roster,checkOmission)
-+local function parse(qid,index,checkOmission)
-     local types=Enum and Enum.TooltipDataLineType
-     if not types or not C_TooltipInfo then return {} end
--    local byGUID,byName={},{}
--    for _,m in ipairs(roster) do
--        byGUID[m.guid]=m
--        byName[m.name]=byName[m.name]==nil and m or false
--    end
-+    local byGUID,byName=index.byGUID,index.byName
-     -- Use the same mode as the stock hover and ignore the local row by GUID.
-     local myGUID=call(UnitGUID,"player")
-     local tooltip=C_TooltipInfo
-@@ -1116,6 +1112,37 @@
- -- Only recycle an unpublished cache-hit probe. Detach before the first
- -- native read so reentrant observers cannot share a mutable roster.
- local spareProbe
-+-- A HUD pass requests many quests for one party. Compare every fresh
-+-- ordinary roster before reusing its derived keys. Never retain the
-+-- mutable probe, published members, tooltip contents or quest results here.
-+local function snapshotRosterIndex(roster,channel)
-+    local scope=sharedScope
-+    local index=scope and scope.rosterIndex
-+    if index and scope.channel==channel and #index==#roster
-+        and ordinary(AT.char) and ordinary(AT.db)
-+        and rawequal(scope.owner,AT.char) and rawequal(scope.profile,AT.db) then
-+        local same=true
-+        for i=1,#roster do
-+            local a,b=index[i],roster[i]
-+            if a.guid~=b.guid or a.unit~=b.unit or a.name~=b.name
-+                or a.connected~=b.connected or a.offline~=b.offline then same=false;break end
-+        end
-+        if same then return index end
-+    end
-+    sharedRosterScope(roster,channel)
-+    local keys={}
-+    index={byGUID={},byName={}}
-+    for i,m in ipairs(roster) do
-+        local row={unit=m.unit,guid=m.guid,name=m.name,connected=m.connected,offline=m.offline}
-+        index[i]=row
-+        index.byGUID[m.guid]=row
-+        index.byName[m.name]=index.byName[m.name]==nil and row or false
-+        keys[i]=m.guid..(m.connected and "+" or m.offline and "-" or "?")
-+    end
-+    index.membership=table.concat(keys,"|")
-+    if sharedScope then sharedScope.rosterIndex=index end
-+    return index
-+end
- function AT.GetQuestPartySnapshot(qid,force)
-     if not number(qid) or qid<=0 then return end
-     local storage=spareProbe
-@@ -1123,15 +1150,14 @@
-     local roster=partyRoster(storage)
-     if #roster==0 then AT.ClearRankQuestPartyProgress(); return end
-     local channel=groupChannel()
--    sharedRosterScope(roster,channel)
-+    local index=snapshotRosterIndex(roster,channel)
-     local scope=sharedScope
--    local keys,checkOmission={}
--    for i,m in ipairs(roster) do
--        keys[i]=m.guid..(m.connected and "+" or m.offline and "-" or "?")
-+    local membership=index.membership
-+    local checkOmission
-+    for _,m in ipairs(roster) do
-         if m.connected and nativeDone[m.guid] and nativeDone[m.guid][qid]
--            and not (remote[m.guid] and remote[m.guid][qid]) then checkOmission=true end
--    end
--    local membership=table.concat(keys,"|")
-+            and not (remote[m.guid] and remote[m.guid][qid]) then checkOmission=true;break end
-+    end
-     local now=call(GetTime)
-     local oldCache=cache[qid]
-     if not force and number(now) and oldCache and oldCache.membership==membership
-@@ -1147,7 +1173,7 @@
-         spareProbe=roster
-         return oldCache.value
-     end
--    local reported,currentOmission=parse(qid,roster,checkOmission)
-+    local reported,currentOmission=parse(qid,index,checkOmission)
-     if scope~=sharedScope or not scope or not ordinary(AT.char) or not ordinary(AT.db)
-         or not rawequal(AT.char,scope.owner) or not rawequal(AT.db,scope.profile)
-         or groupChannel()~=channel then return end
