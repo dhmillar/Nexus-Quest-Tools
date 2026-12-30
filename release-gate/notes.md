@@ -1,6 +1,5 @@
-## Gatherer: delayed layout and confirmed object handoffs
+## Party quest progress announcements: delayed empty objective data
 
-- Retain only the verified gathering-object address when a nameplate is assigned before its first measurable position. Require fresh positive geometry before rendering.
-- Restore far markers on a released nameplate only after a distinct accessible, explicitly witnessed gathering-object identity transition, followed immediately by a matching fresh native assignment with confirmed cursor/category, host, range and position. Silent or ambiguous reuse stays blocked.
-- Both corrections retain existing identity/access/host/profession checks. No new timers, guessed positions, range changes, idle polling or interaction.
-- Exact-build offline verification covers delayed layout, catalog styles, repeated confirmed handoffs and adverse conditions; live behavior remains unconfirmed.
+- Extend the existing bounded confirmation path to ordinary empty native objective arrays received following a scoped notification for an already witnessed partial objective. Require a fresh matching row and complete count before an announcement attempt.
+- Preserve native chat permission and audience checks, no additional idle polling, new timers or sender paths; sparse or unreadable data and unknown first completions remain refused.
+- Exact offline tests cover home party, instance and mixed memberships with delayed objective and quest completion. Live message delivery remains unconfirmed.
