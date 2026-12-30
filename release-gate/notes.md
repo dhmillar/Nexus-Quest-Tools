@@ -1,5 +1,6 @@
-## Route display continuity
+## Route continuity during temporary missing player coordinates
 
-- Preserve the previous verified minimap and world-map route when an ordinary native rotating-minimap heading is temporarily unavailable, including during zoom, only while the existing movement, owner and terrain checks pass. Keep the last validated orientation and zoom and withhold distance until fresh camera input returns.
-- Preserve complete cached single-zone routes of 65–128 edges when they coalesce into no more than 64 strokes, allowing the stock map to reveal adjacent segments while panning. Reuse validated immutable projection tuples for collinear merging, without caching native visibility or ownership receipts.
-- Offline geometry, negative controls, and timing comparisons passed; this is not an in-game confirmation.
+- Keep the prior verified world-map and minimap lines when scoped player map coordinates return an ordinary explicit nil and the current owner, signed cell, leg, floor, published route and small movement remain positively verified.
+- Treat the hold as display-only and withhold route distance until normal coordinates return. Changed or invalid authority, actual removal and malformed position values still withdraw the route.
+- Reduce temporary allocation in the live waypoint/terrain read path without caching native proof or weakening both route validation passes.
+- Offline exact-build replay verified the specific cause and lower modeled allocation; live gameplay and FPS confirmation remain pending.

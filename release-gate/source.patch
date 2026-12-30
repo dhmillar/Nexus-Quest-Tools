@@ -4,269 +4,195 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2539
-+## Version: 1.5.2540
+-## Version: 1.5.2540
++## Version: 1.5.2541
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+--- a/NQT/NQTDBWalking.lua
++++ b/NQT/NQTDBWalking.lua
+@@ -708,7 +708,9 @@
+             local u,v
+             if pos and (not issecretvalue or not issecretvalue(pos)) then u,v=call(pos.GetXY,pos) end
+             local nativeMatch=finite(u) and finite(v) and abs(u-point.x)<=.000001 and abs(v-point.y)<=.000001
+-            if bodyDifference or not nativeMatch then
++            -- A confirmed blank has no u,v for the two-sample proof.
++            -- Preserve the independent body veto and the retained-XY checks.
++            if not blankOK and (bodyDifference or not nativeMatch) then
+                 -- The two native position readers can be sampled on
+                 -- different frames. Refusing a small, same-cell displacement
+                 -- discards the verified route throughout ordinary movement.
+@@ -750,8 +752,8 @@
+                     return true
+                 end
+                 if sameCellProof() then nativeMatch,near,bodyDifference=true,false,false end
+-                if bodyDifference then return end
+             end
++            if bodyDifference then return end
+             -- A positively readable contradictory parent sample is never
+             -- replaced. If the parent has no sample or a loading sentinel,
+             -- prove the same point through the active child chart.
 --- a/NQT/Route.lua
 +++ b/NQT/Route.lua
-@@ -602,6 +602,14 @@
-     if frame then frame:Hide() end
+@@ -5255,7 +5255,7 @@
+     local r=A>I and 2 or A<I and 1 or B>J and 8 or 4
+     return math.floor(m/f)%2==1 and math.floor(M/r)%2==1
  end
- 
-+-- Only an explicit ordinary nil is a missing heading. Errors, opaque
-+-- values and absent results are not evidence for a new hold.
-+function watchedSwitch.ink.headingRead(ok,...)
-+    if not ok then return end
-+    local angle=...
-+    if finite(angle) then return angle end
-+    if select("#",...)==1 and ordinary(angle) and angle==nil then return nil,true end
-+end
- local function rotateEnabled()
-     local uncertain
-     if C_Minimap and C_Minimap.IsRotateMinimapIgnored then
-@@ -1926,10 +1934,13 @@
-     if not (frac(px, py) and (px ~= 0 or py ~= 0) and finite(w) and finite(h) and w > 0 and h > 0) then return end
-     local rotating,uncertainRotation = rotateEnabled()
-     local minimapProjection=ordinary(rotating) and type(rotating)=="boolean"
--    local heading = 0
-+    local heading,missingFacing = 0,nil
-     if minimapProjection and rotating then
--        heading = call(GetPlayerFacing)
--        if not finite(heading) then minimapProjection,heading=false,0 end
-+        if type(GetPlayerFacing)=="function" then
-+            heading,missingFacing=watchedSwitch.ink.headingRead(pcall(GetPlayerFacing))
-+        else heading=nil end
-+        if not heading then minimapProjection,heading=false,0 end
-+        if uncertainRotation then missingFacing=nil end
-     end
-     local origin = {map=playerMap,x=px,y=py,coldCapitalSource=coldCapital==true or nil,
-         surveyedNarrowOrigin=surveyedNarrow==true or nil,autoColdGoal=coldGoal,autoReadyBody=readyBody,
-@@ -2018,7 +2029,7 @@
-             return {insideTaskArea=true}
-         end
-     end
--    return {quest=quest, origin=origin, w=w, h=h, cosine=math.cos(heading), sine=math.sin(heading),
-+    local routeData={quest=quest, origin=origin, w=w, h=h, cosine=math.cos(heading), sine=math.sin(heading),
-         path=path, selected=original or selected, reason=why, minimapProjection=minimapProjection,
-         exactObjectPoint=selectionSource=="nearby" and exactObjectPoint==true and not (scopeWaypoint
-             or scopeGuide or scopeTurnIn or staging or recovered or metrics) and playerMap==rawChart,
-@@ -2029,6 +2040,8 @@
-         coldGround=coldGround==true,caveStaging=staging~=nil, rotating=minimapProjection and rotating,bodyX=bodyX,bodyY=bodyY,bodyCurrent=bodyCurrent,
-         rawPlayerChart=rawChart,freshX=freshX,freshY=freshY,freshZ=freshZ,freshWorld=freshWorld,
-         freshBody=freshBody,freshPosition=freshPosition,freshForward=freshForward,freshMaps=freshMaps}
-+    if missingFacing then routeData.missingFacing=true end
-+    return routeData
- end
- 
- -- The retained values are only native drawing state. A fresh projection
-@@ -5875,7 +5888,7 @@
- -- An ordinary empty automatic rank is not an instruction to cancel its
- -- still positively held, same native layered objective. Trim the last
- -- serialized signed suffix only; no planner or world-route publication.
--function watchedSwitch.ink.readCommittedCamera(t)
-+function watchedSwitch.ink.readCommittedCamera(t,requireGap)
-         if not (t and Minimap==t.host and ordinary(GetMinimapShape) and rawequal(GetMinimapShape,t.headingShape)
-             and rawequal(GetPlayerFacing,t.facing) and rawequal(Minimap.GetWidth,t.headingWidth)
-             and rawequal(Minimap.GetHeight,t.headingHeight) and rawequal(C_Minimap and C_Minimap.GetViewRadius,t.headingRadius)
-@@ -5892,7 +5905,10 @@
-             and ordinary(shape) and type(shape)=="string" and (shape=="ROUND" or shape=="SQUARE" or masks[shape])
-             and ordinary(rotating) and type(rotating)=="boolean" and not uncertain) then return end
-         local ok,facing=true,0
--        if rotating then ok,facing=pcall(t.facing) end
-+        if requireGap then
-+            if not rotating then return end
-+            facing,ok=watchedSwitch.ink.headingRead(pcall(t.facing))
-+        elseif rotating then ok,facing=pcall(t.facing) end
-         if not ok or not ordinary(facing) or facing~=nil and not finite(facing) then return end
-         if not w or not h or w==0 or h==0 or not yards or not facing then
-             -- No transform is licensed. Preserve only already committed artwork.
-@@ -7404,6 +7420,13 @@
- 
- -- A hold preserves only previously painted regions. It cannot issue
- -- coordinates, distance, arrival, solver ownership or an action.
-+-- No heading means no new transform. Check the native camera independently
-+-- of the published terrain proof, including after the last owner read.
-+function watchedSwitch.ink.waitingForFacing(t)
-+    local w,h,r,shape,rotating,angle=watchedSwitch.ink.readCommittedCamera(t,true)
-+    return finite(w) and w>=42 and finite(h) and h>=42 and finite(r) and r>0
-+        and ordinary(t.headingShapeValue) and shape==t.headingShapeValue and rotating==true and angle==nil
-+end
- function watchedSwitch.ink.pendingPaint(p,quest,pending,motion)
-     local ink=watchedSwitch.ink
-     if not (p and p==painted and p==ink.committed and p.snapshot and p.snapshot.path==ink.livePath
-@@ -7419,6 +7442,19 @@
-         -- exact published leg and a small move from the last physical paint.
-         -- The tighter off-chain bound for an unproved solve still applies.
-         local t=p.atomicInk
-+        if pending=="heading" then
-+            if not (motion.missingFacing and p.minimapRotating and p.minimapAt and not p.latestHeadingPose
-+                and not (motion.atomicPending or motion.displayOnly or motion.metricWitness or motion.coldGround
-+                    or motion.recoveredOrigin or motion.bodyX or motion.caveStaging or motion.blankXY or motion.blankChart
-+                    or motion.ownerGap or motion.markerGap or motion.dualGap or p.minimapRecovering or p.shortVisible)
-+                and mapRoute and mapRoute.path==motion.path and mapRoute.quest==quest and motion.selected
-+                and ink.waitingForFacing(t)) then return false end
-+            -- Validate only the previously drawn projection against the fresh
-+            -- chart position. Never feed this geometry probe to a painter.
-+            motion={quest=quest,origin=motion.origin,rawPlayerChart=motion.rawPlayerChart,
-+                path=motion.path,selected=motion.selected,minimapSegment=mapRoute.segment,
-+                minimapProjection=true,headingProbe=true}
-+        end
-         local ok,x,y,z,w=pcall(t.body,"player")
-         if not (ok and finite(x) and finite(y) and finite(z) and finite(w) and w==t.world
-             and finite(t.x) and finite(t.y) and (x-t.x)^2+(y-t.y)^2<=3.5^2
-@@ -7428,6 +7464,7 @@
-             and call(AT.CheckPublishedDryWalk,motion.path,quest,motion.origin)==true
-             and ink.current(p,motion,false) and not motion.displayOnly and currentPath==motion.path
-             and not ink.retiring and not ink.plan and not AT.routeInkPair) then return false end
-+        if pending=="heading" and (not ink.waitingForFacing(t) or currentPath~=motion.path or p.atomicInk~=t) then return false end
-     elseif pending=="pin" then
-         local owner,epoch=call(AT.GetSignedOverviewPinEpoch)
-         local t=p.atomicInk
-@@ -8064,6 +8101,9 @@
-     routeStatus=steadyStatus(d.path.roadAware and "road" or "routed",d.origin.map)
-     if not d.path.genericApproach and not d.blankChart and not d.ownerGap and not d.displayOnly then call(AT.NoteRouteNavigationResult,quest,d.origin.map,selectionSource,routeStatus) end
-     local now=call(GetTime) or 0
-+    if not count and d.missingFacing and oldPaint and oldPaint==atomic.committed and atomic.pendingPaint(oldPaint,quest,"heading",d) then
-+        return nil,nil,nil,nil,nil,true
-+    end
-     local minimapAt=count and now
-     local pixelRotation,pixelCosine,pixelSine
-     if count then pixelRotation,pixelCosine,pixelSine=d.rotating,d.cosine,d.sine end
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -845,6 +845,65 @@
-         end
-     end
-     return current()
-+end
-+
-+-- Use exactly the same forward-only merge for budgeting and drawing.
-+function stockChartInk.extends(ax,ay,bx,by,x,y)
-+    local dx,dy=bx-ax,by-ay
-+    local ex,ey=x-bx,y-by
-+    local dot=dx*ex+dy*ey
-+    return dot>0 and math.abs(dx*ey-dy*ex)<=dot*1e-10
-+end
-+
-+-- Only the private, fully projected same-zone run is folded. Its vertices
-+-- are immutable {u,v,outside} tuples: retry replaces a slot, never edits it.
-+-- Check every slot and waypoint map, and test a raw edge against the live
-+-- viewport on every use. No frame, visibility or ownership evidence is saved.
-+function stockChartInk.fold(cache,way,map,first,last,fraction)
-+    local e=cache.idleEdges or {vertices={}}
-+    cache.idleEdges=e
-+    local vertices=e.vertices
-+    local reuse=e.first==first and e.last==last and e.fraction==fraction
-+    for i=first,last do
-+        if way[i].map~=map or not cache[i] then return end
-+        if vertices[i-first+1]~=cache[i] then reuse=false end
-+    end
-+    local hit,px,py,hx,hy
-+    local runs=0
-+    if not reuse then e.first=nil end
-+    for i=first,last do
-+        local p=cache[i]
-+        local x,y=p[1],p[2]
-+        if not reuse then
-+            if p[3] or not finite(x) or not finite(y) or x<0 or x>1 or y<0 or y>1 then return end
-+            vertices[i-first+1]=p
-+        end
-+        if px then
-+            if i==first+1 then px,py=px+(x-px)*fraction,py+(y-py)*fraction end
-+            if not reuse and (x~=px or y~=py) then
-+                if not hx or not stockChartInk.extends(hx,hy,px,py,x,y) then
-+                    runs=runs+1
-+                    if runs>64 then return end
-+                    if runs==1 then e.x,e.y=px,py end
-+                    hx,hy=px,py
-+                end
-+                e[2*runs-1],e[2*runs]=x,y
-+            end
-+            if not hit then
-+                local a,b,c,d=clip(px,py,x,y)
-+                hit=a and math.abs(a-c)+math.abs(b-d)>=.00001
-+                if hit and reuse then break end
-+            end
-+        end
-+        px,py=x,y
-+    end
-+    if not hit then return end
-+    if not reuse then
-+        if runs==0 then return end
-+        e.first,e.last,e.fraction,e.count=first,last,fraction,runs
-+    end
-+    cache.idleEdges=nil -- detached until all region writes have returned
-+    return e
- end
- 
- local function line(i,w,h,ax,ay,bx,by,turnIn,artScale,waypoint,bounds,path)
-@@ -5805,22 +5864,26 @@
-         -- A stock ScrollFrame already clips its child continuously during pan.
-         -- Keep bounded, verified same-chart runs on that child between paints.
-         -- Custom canvases and larger paths retain software viewport clipping.
--        local nativeBounds
-+        local nativeBounds,fold
-         if viewBounds~=stockChartInk.full and not (pad or m or stitch or ownCanvas or child or layered or flight)
--            and path.current71542Graph==true and last-first<=64 and snapshot.selected
-+            and path.current71542Graph==true and snapshot.selected
-+            and (last-first<=64 or last-first<=128 and snapshot.selected.map==id)
-             and (snapshot.selected.map==id or (dryOverview and id==root and not (modeInk or chartInk)))
-             and measurable(port) and measurable(canvas) and rawequal(port.Child,canvas)
-             and stockChartInk.receipt(port.IsProtected,port,false)
-             and stockChartInk.receipt(call(frameMember,port,"GetScrollChild"),port,canvas)
-             and stockChartInk.receipt(canvas.GetParent,canvas,port) then
-             nativeBounds=stockChartInk.full
--            for i=first,last do
--                if path.waypoints[i].map~=snapshot.selected.map then nativeBounds=nil;break end
--            end
--            -- A small certified run can cross a corner of the continent viewport.
--            -- Let the stock child reveal the adjacent segments during native pan,
--            -- only for a complete one-zone projection with a visible intersection.
--            if nativeBounds and snapshot.selected.map~=id then
-+            local longer=last-first>64
-+            if longer then
-+                fold=stockChartInk.fold(points,path.waypoints,snapshot.selected.map,first,last,snapshot.fraction)
-+                if not fold then nativeBounds=nil end
-+            else
-+                for i=first,last do
-+                    if path.waypoints[i].map~=snapshot.selected.map then nativeBounds=nil;break end
-+                end
-+            end
-+            if nativeBounds and not longer and snapshot.selected.map~=id then
-                 local hit,px,py
-                 for i=first,last do
-                     local x,y,out=at(i)
-@@ -5857,7 +5920,18 @@
+-function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap)
++function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap,checkLeg)
+     local t=p and p.atomicInk
+     local old=p and p.snapshot
+     local path=old and old.path
+@@ -5531,12 +5531,18 @@
+                 if finite(W) and W==w and finite(X) and finite(Y) then return X,Y end
              end
-             headX,headY,tailX,tailY=nil,nil,nil,nil
          end
--        for i=first,last-1 do
-+        if fold then
-+            local owner,x,y=points,fold.x,fold.y
-+            for i=1,fold.count do
-+                headX,headY=x,y
-+                tailX,tailY=fold[2*i-1],fold[2*i]
-+                x,y=tailX,tailY
-+                flush()
++        local priorLeg
+         for i=math.max(1,segment-3),math.min(#points-1,segment+8) do
+             local X,Y=ground(points[i]);local A,B=ground(points[i+1])
+             if X and A then
+                 local dx,dy=A-X,B-Y
+                 local len=dx*dx+dy*dy
+                 local f=len>0 and math.max(0,math.min(1,((bx-X)*dx+(by-Y)*dy)/len)) or 0
++                if (checkLeg or d.xyProbe) and i==segment and segment==p.minimapSegment and f>0 and f<1
++                    and points[i].map==p.map and points[i+1].map==p.map and finite(t.x) and finite(t.y) then
++                    local before=(t.x-X)*dx+(t.y-Y)*dy
++                    if before>0 and before<len then priorLeg=i end
++                end
+                 if (bx-X-dx*f)^2+(by-Y-dy*f)^2<=3.5^2 or i==1 and f==0 and d.committedDry and len>0
+                     and ((bx-X)*dy-(by-Y)*dx)^2<=3.5^2*len
+                     and watchedSwitch.ink.atHead(p,t,d,path,x,y,z,w) then
+@@ -5648,6 +5654,37 @@
+                 end
+             end
+         end
++        -- Hold only the already drawn pair. A published walk can be valid
++        -- beside its first diagonal while stock player XY alone is blank.
++        -- Require the very same signed cell and leg, never a pending solve.
++        if priorLeg and published and retainedXY and cleanBlank and t.markerReceipt
++            and not (stationary or d.atomicPending or d.markerGap or chartGap or ownerGap or t.micro)
++            and (t.source=="selected" or t.source=="nearby") and p==watchedSwitch.ink.committed
++            and math.floor(x/step-D.tx*D.cells)==math.floor(t.x/step-D.tx*D.cells)
++            and math.floor(y/step-D.ty*D.cells)==math.floor(t.y/step-D.ty*D.cells)
++            and (x-t.x)^2+(y-t.y)^2<=3.5^2 and providerCurrent() then
++            if checkLeg then
++                d.xyProbe,d.minimapSegment=true,priorLeg
++                return false
 +            end
-+            if points==owner then owner.idleEdges=fold end
++            if not (d.xyProbe and d.minimapSegment==priorLeg
++                and watchedSwitch.ink.markerCurrent(t,goal,false)=="current"
++                and call(watchedSwitch.ink.objectiveRows,t.log,q,t.markerReceipt.rows)==t.markerReceipt.rows) then return false end
++            local function blank(ok,...)
++                local value=...
++                return ok and select("#",...)==1 and ordinary(value) and value==nil
++            end
++            if not blank(pcall(t.position,p.map,"player")) then return false end
++            local q2,s2=watchedSwitch.ink.ownerNow(t,d)
++            local ok,a,b,c,e=pcall(t.body,"player")
++            d.xyConfirmed=true
++            return ok and finite(a) and finite(b) and finite(c) and finite(e)
++                and a==x and b==y and c==z and e==w and finite(q2) and q2==q and ordinary(s2) and s2==source
++                and currentChart() and p.atomicInk==t and AT.char==t.character and AT.db==t.settings
++                and C_Map==t.maps and t.maps.GetPlayerMapPosition==t.position and C_QuestLog==t.log
++                and AT.GetCaveWorldReaders==t.reader and AT.NQTDB==t.atlas and t.atlas.Current71542Worlds[w]==D
++                and providerCurrent()
 +        end
-+        local stop=fold and first or last
-+        for i=first,stop-1 do
-             if child and child.localOnly and not a then break end
-             local u,v,outside=at(i+1)
-             if a and u then
-@@ -5881,10 +5955,7 @@
-                     if layered then flush() end
-                     local extends=false
-                     if headX and tailX==startX and tailY==startY then
--                        local dx,dy=tailX-headX,tailY-headY
--                        local ex,ey=u-startX,v-startY
--                        local dot=dx*ex+dy*ey
--                        extends=dot>0 and math.abs(dx*ey-dy*ex)<=dot*1e-10
-+                        extends=stockChartInk.extends(headX,headY,tailX,tailY,u,v)
-                     end
-                     if not extends then flush();headX,headY=startX,startY end
-                     tailX,tailY=u,v
+         return watchedSwitch.diag.reject("atomic-old-corridor-not-reproved")
+     end
+     if not chartGap and not blankPosition and published and finite(now) then
+@@ -5716,7 +5753,12 @@
+         d.markerGap=t.markerReceipt;d.dualGap=true;d.atomicPending=true
+         return d
+     end
+-    if watchedSwitch.ink.current(p,d,false,true) and painted==p and currentPath==path then return d end
++    if watchedSwitch.ink.current(p,d,false,true,nil,not deferDualProof) and painted==p and currentPath==path then return d end
++    if d.xyProbe and painted==p and currentPath==path then
++        -- A second result is exclusively for pendingPaint, never a drawable
++        -- replacement or a source of route progress or distance.
++        return nil,d
++    end
+ end
+ 
+ -- A raw chart gap is different from a blank scoped position. Only
+@@ -7476,6 +7518,14 @@
+         if not d then return false end
+         d.holdPlacement=owner.placement
+         if not ink.current(p,d,false) then return false end
++    elseif type(pending)=="table" and pending.xyProbe then
++        -- Repeat the complete blank-position proof after both live bank
++        -- checks. Neither a generic corridor pass nor a new plan suffices.
++        local d=pending
++        if not (d.path==currentPath and d.path==p.snapshot.path
++            and d.minimapSegment==p.minimapSegment and p.minimapSegment==p.snapshot.segment
++            and ink.current(p,d,false,true) and d.xyConfirmed and d.path==currentPath
++            and not ink.retiring and not ink.plan and not AT.routeInkPair) then return false end
+     elseif not ink.layeredOwnerGap(p,quest,true,pending) then return false end
+     if p~=painted or p~=ink.committed or map~=WorldMapFrame or scopeQuest~=quest then return false end
+     watchedSwitch.frozenInk=true
+@@ -7674,7 +7724,10 @@
+         and oldPaint and oldPaint.atomicInk and (oldPaint.atomicInk.source=="selected" or oldPaint.atomicInk.source=="nearby" or oldPaint.atomicInk.source=="hud" or oldPaint.atomicInk.source=="order" or oldPaint.atomicInk.source=="watched" or oldPaint.atomicInk.source=="waypoint" and scopeWaypoint)
+         and not (scopeGuide or scopeTurnIn or exteriorWake) then
+         if watchedSwitch.ink.holdBlank(oldPaint,quest) then return end
+-        local recovered=watchedSwitch.ink.blankData(oldPaint,quest)
++        local recovered,probe=watchedSwitch.ink.blankData(oldPaint,quest)
++        if probe and watchedSwitch.ink.pendingPaint(oldPaint,quest,probe) then
++            return nil,nil,nil,nil,nil,true
++        end
+         if not recovered then
+             if watchedSwitch.ink.holdBlankChart(oldPaint,quest) then return end
+             recovered=watchedSwitch.ink.blankChartData(oldPaint,quest)
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -93,26 +93,33 @@
+ 
+ -- On Forever a native pin can still be placed after Blizzard switches which
+ -- thing is super-tracked. Placement, not super-tracking, owns navigation.
++-- A missing pin is common during quest travel. Keep the read protected
++-- and live, without creating a per-read closure or an empty point.
++local function readNativePinXY(pin)
++    local pos=pin.position
++    if not clean(pos) or not pos then return end
++    local x,y=pos:GetXY()
++    return x,y
++end
++local function readNativePin()
++    local pin=C_Map and C_Map.GetUserWaypoint and C_Map.GetUserWaypoint()
++    if not clean(pin) then return nil,nil,true end
++    if not pin then return nil,nil,nil,pin==nil end
++    local chart=pin.uiMapID
++    -- Preserve a known chart even when a later position getter throws.
++    local ok,x,y=pcall(readNativePinXY,pin)
++    if not finite(chart) or chart<=0 or chart%1~=0 then return nil,nil,true end
++    if not ok or not finite(x) or not finite(y) or x<0 or x>1 or y<0 or y>1 or (x==0 and y==0) then
++        return nil,chart
++    end
++    return {map=chart,x=x,y=y}
++end
+ local function rawNativeWaypoint()
+-    local chart,hidden,definiteNil
+-    local ok,id,x,y=pcall(function()
+-        local pin=C_Map and C_Map.GetUserWaypoint and C_Map.GetUserWaypoint()
+-        if not clean(pin) then hidden=true;return end
+-        if not pin then definiteNil=pin==nil;return end
+-        chart=pin.uiMapID
+-        local pos=pin.position
+-        -- A returned waypoint object is not the same as a readable nil.
+-        -- Scoped projection still gets first refusal when its chart is known.
+-        if not clean(pos) or not pos then hidden=true;return end
+-        local x,y=pos:GetXY()
+-        if not finite(chart) or chart<=0 or chart%1~=0
+-            or not finite(x) or not finite(y) then hidden=true end
+-        return chart,x,y
+-    end)
+-    local point={map=id,x=x,y=y}
+-    if ok and goodPlace(point) and (x~=0 or y~=0) then return point end
+-    if finite(chart) and chart>0 and chart%1==0 then return nil,chart end
+-    return nil,nil,not ok or hidden,definiteNil
++    local ok,point,chart,hidden,definiteNil=pcall(readNativePin)
++    if not ok then return nil,nil,true,nil end
++    if point then return point end
++    if chart then return nil,chart end
++    return nil,nil,hidden,definiteNil
+ end
+ 
+ local nativeEventGuard,nativeClearedReceipt
