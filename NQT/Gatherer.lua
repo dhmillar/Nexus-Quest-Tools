@@ -1733,11 +1733,22 @@ end
 -- Native relative anchoring does not require screen coordinates (Lueur
 -- Attach). Inspect an optional ordinary center only to reject a concrete
 -- offscreen host or explicitly withheld geometry; never invent a location.
-local function nativeCenter(p,screen)
+local function centerResult(ok,...)
+    return ok,select("#",...)==0,...
+end
+local function nativeCenter(p,screen,expected,binding)
     local got,fn=pcall(member,p,"GetCenter")
     if not got or not ordinary(fn) or fn~=nil and type(fn)~="function" then return false end
     if fn==nil then return not screen end
-    local ok,x,y=pcall(fn,p)
+    if expected and not rawequal(expected,fn) then return false end
+    local ok,x,y,empty
+    if binding then
+        ok,empty,x,y=centerResult(pcall(fn,p))
+        -- Only a successful zero-result GetCenter can identify pending layout.
+        if ok and empty then return false,nil,nil,nil,nil,fn end
+    else
+        ok,x,y=pcall(fn,p)
+    end
     if not ok or not ordinary(x) or not ordinary(y) then return false end
     if x==nil and y==nil then return not screen end
     if type(x)~="number" or type(y)~="number" or x~=x or y~=y then return false end
@@ -1904,7 +1915,12 @@ end
 -- A nil soft plate is never identity evidence. Bind only the visible native
 -- base of a fresh ADD while its public token and current soft object agree.
 function world.bindFar(u,e,prior)
-    if world.busy or world.block or world.removed or not inWorld or not enabled() or not e.cursor or not e.guid or not e.positive
+    local old=world.removed
+    -- A cleared far token may be reused for a different, explicitly
+    -- witnessed soft target. Only the immediately following ADD qualifies.
+    if old and (prior or not old.nextGUID or old.nextGUID~=e.guid or old.token~=u
+        or old.epoch+1~=world.epoch or e.epoch~=world.epoch or old.rebound) then return end
+    if world.busy or world.block or not inWorld or not enabled() or not e.cursor or not e.guid or not e.positive
         or read(UnitIsInInteractRange,SOFT)~=false then return end
     local focus=pendingObject(SOFT)
     if not focus or focus=="" or prior and focus~=e.guid then return end
@@ -1914,7 +1930,16 @@ function world.bindFar(u,e,prior)
     local p=inquiry(r.api,r.get,u)
     if not p then return end
     local good,alpha,detached=host(p)
-    if not good or alpha<=0 or detached or nativeTokenOf(p)~=u or not nativeCenter(p,true) then return end
+    if not good or alpha<=0 or detached or nativeTokenOf(p)~=u then return end
+    local placed,_,_,_,_,reader=nativeCenter(p,true,nil,true)
+    if old then
+        local bucket=world.lookup[e.guid]
+        if not placed or r.combat or focus~=e.guid or not rawequal(p,old.plate)
+            or not rawequal(r.api,old.api) or not rawequal(r.get,old.get)
+            or not rawequal(old.clearedBy,skillField(p,"GetUnit"))
+            or not bucket or next(bucket)~=u or bucket[u]~=e or next(bucket,u) then return end
+    end
+    if not placed and (not reader or focus~=e.guid or prior or r.combat) then return end
     if focus~=e.guid then
         -- A visible object can acquire its plate before it takes soft focus.
         -- Remember only its address for the next explicit object transition.
@@ -1932,13 +1957,21 @@ function world.bindFar(u,e,prior)
         -- The native ADD token can have gathering art before softinteract.
         -- Bind the address only on an exact catalog match and ordinary false.
         -- Drawing still needs a fresh positive soft cursor in world.category.
-        if not cursor then
+        -- The plate can be assigned before its first layout. Keep only the
+        -- address, with both cursors live and the same center reader required.
+        if old or not placed or not cursor then
+            if (old or not placed) and not cursor then return end
             local record=catalogIDs[objectID(r.guid)]
-            if cursor~=false or not record or record[1]~=kind or not world.join(r,u,p) then return end
+            if cursor==nil or not record or record[1]~=kind or not world.join(r,u,p) then return end
             local tokenKind,_,painted=classify(u)
             if not painted or tokenKind~=kind or not world.join(r,u,p) then return end
         end
         if r.epoch==world.epoch and world.units[u]==e then
+            if old then
+                if world.removed~=old or not rawequal(old.clearedBy,skillField(p,"GetUnit")) then return end
+                old.rebound=e
+            end
+            if not placed then e.layoutReader=reader end
             e.farPlate,e.farAPI,e.farReader,e.farKind=p,r.api,r.get,kind
         end
     end
@@ -1948,7 +1981,7 @@ function world.farBinding(r,u,e,p)
     return bucket and next(bucket)==u and bucket[u]==e and not next(bucket,u)
         and e and e.farPlate==p and rawequal(e.farAPI,r.api) and rawequal(e.farReader,r.get)
         and ordinary(SetUnitCursorTexture) and rawequal(e.cursor,SetUnitCursorTexture)
-        and read(canaccessvalue,u)==true and nativeCenter(p,true)
+        and read(canaccessvalue,u)==true and nativeCenter(p,true,e.layoutReader)
 end
 function world.lookupHost(r)
     local p=r.direct
@@ -1966,7 +1999,10 @@ function world.lookupHost(r)
     if not r.near then
         if r.cold or p and not token then return end
         if not p then
-            if removed then return end
+            if removed and (same or not removed.rebound or removed.nextGUID~=r.guid
+                or removed.epoch+2~=world.epoch or r.combat
+                or world.units[removed.token]~=removed.rebound or not host(removed.plate)
+                or not rawequal(removed.clearedBy,skillField(removed.plate,"GetUnit"))) then return end
             local bucket=world.lookup[r.guid]
             if not bucket then return end
             token=next(bucket)
@@ -2290,6 +2326,10 @@ function world.change(u,add)
         local t,ok=nativeTokenOf(r.plate)
         if ok and not t and host(r.plate) and type(canaccessvalue)=="function" and read(canaccessvalue,u)==true then
             world.removed.reader=skillField(r.plate,"GetUnit")
+            if world.receipt==r and type(world.removed.reader)=="function" and not r.near and not r.direct and not r.combat
+                and r.alias==SOFT and r.unit==u and r.token==u and r.entry and r.entry.farPlate==r.plate then
+                world.removed.clearedBy=world.removed.reader
+            end
         end
         world.last=nil
         hide()
@@ -2558,16 +2598,27 @@ function AT.InitGatherer()
         elseif event=="PLAYER_REGEN_DISABLED" then world.epoch=world.epoch+1;hide()
         elseif event=="SKILL_LINES_CHANGED" or event=="SPELLS_CHANGED" then professionDirty=true
         elseif event=="PLAYER_SOFT_INTERACT_CHANGED" then
-            if world.removed then world.removed.reader=nil end
+            local old=world.removed
+            if old then old.reader=nil end
             local outgoing=world.await or world.last and world.last.guid
             local prior=world.nextFocus
             world.nextFocus=nil
             world.epoch=world.epoch+1
             world.await=nil;world.focusChanged=true
-            if (outgoing or prior) and type(canaccessvalue)=="function" and ordinary(unit) and ordinary(newTarget) then
+            local cleared=old and old.clearedBy and old.epoch+1==world.epoch and not outgoing and not prior
+            if (outgoing or prior or cleared) and type(canaccessvalue)=="function" and ordinary(unit) and ordinary(newTarget) then
                 local ok,match=pcall(function()
                     if canaccessvalue(unit) and canaccessvalue(newTarget)
                         and objectID(unit) and objectID(newTarget) then
+                        if cleared and unit==old.guid and newTarget~=unit
+                            and pendingObject(SOFT)==newTarget and read(UnitIsGameObject,SOFT)==true
+                            and read(UnitIsInInteractRange,SOFT)==false and outOfCombat()
+                            and host(old.plate) and rawequal(old.clearedBy,skillField(old.plate,"GetUnit")) then
+                            local token,known=nativeTokenOf(old.plate)
+                            if known and not token and world.removed==old and old.epoch+1==world.epoch then
+                                old.nextGUID=newTarget
+                            end
+                        end
                         if prior and prior.epoch+1==world.epoch and prior.from==unit
                             and (not outgoing or outgoing==unit) and prior.entry.guid==newTarget
                             and world.units[prior.token]==prior.entry then
