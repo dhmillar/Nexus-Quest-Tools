@@ -2200,6 +2200,13 @@ do
         end
         return unique
     end
+    -- An ordinary empty objective array can precede publication. A sparse
+    -- or unreadable table is not evidence of an empty list.
+    local function emptyObjectives(list)
+        if not is(list,"table") then return false end
+        local ok,key=pcall(next,list)
+        return ok and ordinary(key) and key==nil
+    end
     local function retryObjective(qid,state,index,previous,label,early,wholeRows,signal)
         local reopened
         if state.completed or accepting[qid] or unknownPause then return end
@@ -2302,6 +2309,7 @@ do
             local function readRows()
                 local ok,list=pcall(ticket.proof.objectives,qid)
                 if ok and ordinary(list) and current() then
+                    if ticket.reopened and emptyObjectives(list) then list=nil end
                     if type(list)=="table" then
                         if ticket.reopened then
                             local unique=uniqueProgress(list,true)
@@ -2583,18 +2591,22 @@ do
         if not partyChat() then pause();return false end
         if guard and not guard() then return end
         if not inertCurrent(state) then reset();return false end
-        if not readOK or not is(list,"table") then
+        -- Only a scoped notification may reopen a witnessed partial row.
+        -- Use the same clock and fresh credit proof as a missing result.
+        local empty=readOK and criterion and scopeWake and allow and not quiet and emptyObjectives(list)
+        if empty or not readOK or not is(list,"table") then
             if guard then publishWatch(qid,state,guard)
             -- A scoped native wake can precede the entire objective list.
             -- Use the existing bounded early check only for a witnessed
             -- unfinished counter. A missing result never grants credit.
-            elseif readOK and ordinary(list) and list==nil and scopeWake and allow and eq(held,true)
+            elseif readOK and ordinary(list) and (list==nil or empty) and scopeWake and allow and eq(held,true)
                 and not quiet and not state.inertProof and type(rosterKey)=="string"
                 and sameProof(sessionProof) and rosterIdentity()==rosterKey and partyChat()
                 and prior[qid]==state and not departed[qid] and not accepting[qid] then
                 for i,row in pairs(state.rows) do
                     if row.completed==false and row.label and number(row.observedCount)
-                        and row.observedCount<row.total then
+                        and row.observedCount<row.total and (not empty or row.heldSample
+                            and row.partialCount==row.observedCount and row.earlyWakeCount==row.observedCount) then
                         retryObjective(qid,state,i,row,row.label,row.observedCount,nil,criterion)
                     end
                 end
