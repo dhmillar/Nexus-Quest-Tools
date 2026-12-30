@@ -614,7 +614,7 @@ local merchantHook,merchantBuybackHook,merchantFrameHook
 local merchantEvents,merchantActive,merchantHandler
 local merchantJobs={}
 local merchantEventNames={"MERCHANT_SHOW","MERCHANT_CLOSED","MERCHANT_UPDATE",
-    "QUEST_LOG_UPDATE","BAG_UPDATE_DELAYED","GET_ITEM_INFO_RECEIVED"}
+    "QUEST_LOG_UPDATE","BAG_UPDATE_DELAYED"}
 local function cancelMerchantJob(key)
     local job=merchantJobs[key]
     if not job then return end
@@ -810,6 +810,17 @@ local function merchantWrite(key,...)
     local ok,result=pcall(fn,merchantEvents,...)
     return ok and (not issecretvalue or not issecretvalue(result)) and result~=false
 end
+-- Keep the native show/close hooks live. A closed merchant has no item
+-- art to refresh and should not receive every auction item cache event.
+local function merchantItemEvents(want)
+    local event="GET_ITEM_INFO_RECEIVED"
+    if observed(merchantEvents,"IsForbidden")~=false then return false end
+    local current=observed(merchantEvents,"IsEventRegistered",event)
+    if not readable(current,"boolean") then return false end
+    if current==want then return true end
+    return merchantWrite(want and "RegisterEvent" or "UnregisterEvent",event)
+        and observed(merchantEvents,"IsEventRegistered",event)==want
+end
 local function refreshMerchantActivity()
     if not merchantEvents then return end
     local want=rankEnabled() and true or false
@@ -822,6 +833,9 @@ local function refreshMerchantActivity()
                 or observed(merchantEvents,"IsEventRegistered",event)~=want then complete=false end
         end
     end
+    local host=_G.MerchantFrame
+    local watchItems=want and (not complete or (host and observed(host,"IsShown")~=false)) or false
+    if not merchantItemEvents(watchItems) then complete=false end
     if complete then merchantActive=want else merchantActive=nil end
     if not want then
         cancelMerchantJob("scan");cancelMerchantJob("hud")
@@ -839,8 +853,12 @@ function AT.InitRankQuestMerchantHighlights()
     merchantHandler=function(_,event)
         if merchantActive==nil then refreshMerchantActivity() end
         if not rankEnabled() then return end
-        if event=="MERCHANT_CLOSED" then cancelMerchantJob("scan");clearMerchantArt();return end
+        if event=="MERCHANT_CLOSED" then
+            if merchantActive and not merchantItemEvents(false) then merchantActive=nil end
+            cancelMerchantJob("scan");clearMerchantArt();return
+        end
         if event=="MERCHANT_SHOW" then
+            if not merchantItemEvents(true) then merchantActive=nil end
             bindMerchantArt()
         elseif not _G.MerchantFrame or observed(_G.MerchantFrame,"IsShown")~=true then
             return

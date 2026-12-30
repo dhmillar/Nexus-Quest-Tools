@@ -1863,6 +1863,21 @@ function lifecycle.metadataScope(reset)
     end
     return scope
 end
+-- Cache broadcasts include items unrelated to this character. Arm both
+-- receipts before a cold read can issue a synchronous request. Only the
+-- normal watcher reconciliation can retire them after the last interest.
+function lifecycle.setMetadataEvents(want)
+    if lifecycle.metadataListening==want then return end
+    local watcher=lifecycle.watcher
+    if not watcher then return end
+    local forbidden=call(watcher.IsForbidden,watcher)
+    if not is(forbidden,"boolean") or forbidden~=false then lifecycle.eventsPending=true;return end
+    lifecycle.baseEventRetry=lifecycle.baseEventRetry or {}
+    local legacy=lifecycle.eventReceipt(watcher,"GET_ITEM_INFO_RECEIVED",want,lifecycle.baseEventRetry)
+    local modern=lifecycle.eventReceipt(watcher,"ITEM_DATA_LOAD_RESULT",want,lifecycle.baseEventRetry)
+    if legacy and modern then lifecycle.metadataListening=want
+    else lifecycle.metadataListening=nil;lifecycle.eventsPending=true end
+end
 function lifecycle.noteMetadataItem(item,force)
     if not id(item) or not lifecycle.wants() then return end
     if not force then
@@ -1870,13 +1885,14 @@ function lifecycle.noteMetadataItem(item,force)
         if is(cached,"boolean") and cached then return end
     end
     local scope=lifecycle.metadataScope()
-    if scope then scope.ids[item]=true end
+    if scope then scope.ids[item]=true;lifecycle.setMetadataEvents(true) end
 end
 function lifecycle.noteMetadataLabel(label,qid)
     if not is(label,"string") or label=="" or not id(qid) then return end
     local scope=lifecycle.metadataScope()
     if scope then
         local refs=scope.labels[label] or {};scope.labels[label]=refs;refs[qid]=true
+        lifecycle.setMetadataEvents(true)
     end
 end
 function lifecycle.resolveMetadataLabel(label,qid)
@@ -10703,7 +10719,12 @@ function lifecycle.sync()
         if not lifecycle.dynamicEvent(key,tickerWanted and lifecycle.dynamicWants[key]==true) then dynamicReady=false end
     end
     local restore=not active and (next(hiddenStock)~=nil or next(stockOpacity)~=nil or not dynamicReady)
+    local interest=lifecycle.metadataInterest
+    local metadata=active and not not ((pendingItemData and next(pendingItemData))
+        or (interest and (next(interest.ids) or next(interest.labels))))
+    if metadata~=lifecycle.metadataListening then lifecycle.setMetadataEvents(metadata) end
     local function expected(event)
+        if event=="GET_ITEM_INFO_RECEIVED" or event=="ITEM_DATA_LOAD_RESULT" then return metadata end
         return active or restore and (event=="PLAYER_REGEN_ENABLED" or event=="PLAYER_ENTERING_WORLD") or false
     end
     local forbidden=call(watcher.IsForbidden,watcher)
@@ -10745,6 +10766,7 @@ function lifecycle.sync()
             end
         end
         lifecycle.eventsPending=not complete
+        if not complete then lifecycle.metadataListening=nil end
     end
     if lifecycle.ticker then
         local ticket=lifecycle.tickerTicket
