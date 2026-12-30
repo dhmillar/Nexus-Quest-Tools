@@ -1,5 +1,5 @@
-## Party quest progress announcements: delayed empty objective data
+## Character preferred role: preserve pending manual choice
 
-- Extend the existing bounded confirmation path to ordinary empty native objective arrays received following a scoped notification for an already witnessed partial objective. Require a fresh matching row and complete count before an announcement attempt.
-- Preserve native chat permission and audience checks, no additional idle polling, new timers or sender paths; sparse or unreadable data and unknown first completions remain refused.
-- Exact offline tests cover home party, instance and mixed memberships with delayed objective and quest completion. Live message delivery remains unconfirmed.
+- A separate member confirming their own role no longer discards your pending manual selection when your current assignment and existing confirmation window remain valid.
+- Your own matching native confirmation and role readback remain required. A later group assignment may still differ from your saved preference; no automatic role forcing or new polling.
+- Exact-build offline role and reload regressions passed; live role behavior remains unconfirmed.
