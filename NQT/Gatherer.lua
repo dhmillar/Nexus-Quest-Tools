@@ -26,13 +26,11 @@ local _, AT = ...
 -- protected minimap tooltips, derives world coordinates, or interacts.
 local SOFT = "softinteract"
 local watch, marker, probe, activePlate, activeUnit, activeStyle
-local probeReady,probeRetryAt,probeResetMode,probeColorFailedAt
 local ownVisualWritable
 local syncUpdate
 local anchorIs,anchor
 local livePreview
 local samplePreviews={}
-local markerStage="idle"
 local learnedGathering={}
 local professionDirty=true
 local professionElapsed=0
@@ -48,235 +46,6 @@ local sessionPaused, changing, started, elapsed, cvarElapsed = false, false, fal
 local inWorld=true
 local retryDormant,retryHadUnready,retryBaseline=false,false,nil
 local styles = {arrow=true,circle=true,triangle=true}
--- Gathering-object classification facts only. No terrain, node positions, artwork
--- or source-addon implementation are included.
--- Efficient Games (https://efficient.games), CC BY 4.0:
--- https://github.com/JIVESCORP/eg-link-output-wowf/tree/ae3e0bd6a490924fc550dc2e6e4ec3224945d630/data/wowf
--- 15 exact observed live Forever builds 70532–71619, latest record per ID.
--- Type 3 chest/50 gathering node, current Lock table skill 2 Herbalism / 3 Mining.
--- Spell-lock 4522 variants require same exact name, display ID and loot record as
--- a lock-proven gathering object. These are category evidence, not spawn evidence.
--- Distinct factual names crosschecked with ForeverNodes, MIT, Lvcid/Wuild:
--- https://github.com/LvcidLabs/ForeverNodes/tree/b06ef1d7fc22ce76e8b3cb2831abc7f27923d4f9
--- No GPL implementation or language tables copied.
-local catalogIDs={
- [324]={"ore","small thorium vein",71619},
- [1610]={"ore","incendicite mineral vein",71542},
- [1617]={"herb","silverleaf",71619},
- [1618]={"herb","peacebloom",71619},
- [1619]={"herb","earthroot",71619},
- [1620]={"herb","mageroyal",71619},
- [1621]={"herb","briarthorn",71619},
- [1622]={"herb","bruiseweed",71619},
- [1623]={"herb","wild steelbloom",71619},
- [1624]={"herb","kingsblood",71619},
- [1628]={"herb","grave moss",71542},
- [1667]={"ore","incendicite mineral vein",71542},
- [1731]={"ore","copper vein",71619},
- [1732]={"ore","tin vein",71619},
- [1733]={"ore","silver vein",71619},
- [1734]={"ore","gold vein",71619},
- [1735]={"ore","iron deposit",71619},
- [2040]={"ore","mithril deposit",71619},
- [2041]={"herb","liferoot",71619},
- [2042]={"herb","fadeleaf",71619},
- [2043]={"herb","khadgar's whisker",71619},
- [2044]={"herb","wintersbite",71542},
- [2045]={"herb","stranglekelp",71619},
- [2046]={"herb","goldthorn",71619},
- [2047]={"ore","truesilver deposit",71619},
- [2054]={"ore","tin vein",71309},
- [2055]={"ore","copper vein",71309},
- [2653]={"ore","lesser bloodstone deposit",71542},
- [2866]={"herb","firebloom",71619},
- [3724]={"herb","peacebloom",71542},
- [3725]={"herb","silverleaf",71542},
- [3726]={"herb","earthroot",71619},
- [3727]={"herb","mageroyal",71542},
- [3729]={"herb","briarthorn",71619},
- [3730]={"herb","bruiseweed",71542},
- [3763]={"ore","copper vein",71542},
- [3764]={"ore","tin vein",71542},
- [13891]={"herb","serpentbloom",71542},
- [19903]={"ore","indurium mineral vein",71542},
- [73940]={"ore","ooze covered silver vein",71139},
- [73941]={"ore","ooze covered gold vein",71427},
- [103711]={"ore","tin vein",71542},
- [103713]={"ore","copper vein",71542},
- [105569]={"ore","silver vein",71542},
- [123309]={"ore","ooze covered truesilver deposit",71542},
- [123310]={"ore","ooze covered mithril deposit",71542},
- [123848]={"ore","ooze covered thorium vein",71427},
- [141853]={"herb","violet tragan",71427},
- [142140]={"herb","purple lotus",71619},
- [142141]={"herb","arthas' tears",71542},
- [142142]={"herb","sungrass",71619},
- [142143]={"herb","blindweed",71542},
- [142144]={"herb","ghost mushroom",71542},
- [142145]={"herb","gromsblood",71542},
- [150079]={"ore","mithril deposit",71542},
- [150080]={"ore","gold vein",71346},
- [150081]={"ore","truesilver deposit",71542},
- [150082]={"ore","small thorium vein",71542},
- [165658]={"ore","dark iron deposit",71619},
- [175207]={"herb","beached sea creature",71542},
- [175404]={"ore","rich thorium vein",71619},
- [175566]={"herb","gloom weed",71542},
- [175928]={"herb","incendia agave",71542},
- [176189]={"herb","skeletal sea turtle",71542},
- [176583]={"herb","golden sansam",71619},
- [176584]={"herb","dreamfoil",71619},
- [176586]={"herb","mountain silversage",71619},
- [176587]={"herb","plaguebloom",71542},
- [176588]={"herb","icecap",71619},
- [176589]={"herb","black lotus",71542},
- [176636]={"herb","sungrass",71542},
- [176637]={"herb","gromsblood",71542},
- [176638]={"herb","golden sansam",71542},
- [176639]={"herb","dreamfoil",71542},
- [176640]={"herb","mountain silversage",71346},
- [176641]={"herb","plaguebloom",71542},
- [176642]={"herb","arthas' tears",71542},
- [176643]={"ore","small thorium vein",71542},
- [176645]={"ore","mithril deposit",71542},
- [176753]={"herb","doom weed",71542},
- [177388]={"ore","ooze covered rich thorium vein",71542},
- [181108]={"ore","truesilver deposit",71309},
- [181109]={"ore","gold vein",71139},
- [562111]={"ore","poor copper vein",71619},
- [566779]={"ore","heavy thorium vein",71619},
- [566786]={"herb","demonsage",71542},
- [566788]={"herb","marefoil",71542},
- [618987]={"herb","stranglekelp",71542},
- [619105]={"herb","icecap",71427},
- [654624]={"herb","hyjal silphium",71427},
- [656160]={"herb","wilted peacebloom",71619},
- [656161]={"herb","stunted silverleaf",71619},
- [656333]={"ore","large chunk of amber",71139},
- [657380]={"herb","silverleaf",71139},
- [657382]={"herb","peacebloom",71542},
- [657383]={"herb","earthroot",71542},
- [657384]={"herb","mageroyal",71427},
- [657385]={"herb","briarthorn",71139},
- [657386]={"herb","bruiseweed",70862},
- [657387]={"herb","wild steelbloom",70862},
- [657388]={"herb","kingsblood",71542},
- [657390]={"herb","liferoot",71542},
- [657391]={"herb","fadeleaf",71346},
- [657392]={"herb","khadgar's whisker",71427},
- [657394]={"herb","stranglekelp",71037},
- [657395]={"herb","firebloom",71542},
- [657396]={"herb","purple lotus",71346},
- [657397]={"herb","goldthorn",71542},
- [657399]={"herb","sungrass",71139},
- [657400]={"herb","blindweed",71309},
- [657401]={"herb","ghost mushroom",71542},
- [657402]={"herb","gromsblood",71139},
- [657403]={"herb","golden sansam",71346},
- [657404]={"herb","dreamfoil",71542},
- [657405]={"herb","mountain silversage",71542},
- [657408]={"herb","plaguebloom",71346},
- [657409]={"herb","black lotus",71542},
- [657454]={"herb","wilted peacebloom",71139},
- [657455]={"herb","stunted silverleaf",71139},
- [657456]={"herb","peacebloom",71542},
- [657457]={"herb","silverleaf",71542},
- [657458]={"herb","earthroot",71346},
- [657459]={"herb","mageroyal",71346},
- [657460]={"herb","briarthorn",71346},
- [677486]={"herb","wilting dreamfoil",71619},
- [677487]={"herb","wilting mountain silversage",71619},
- [694732]={"herb","tomb weed",71542},
-}
-local catalogNames={
- ["arthas' tears"]="herb",
- ["black lotus"]="herb",
- ["blindweed"]="herb",
- ["briarthorn"]="herb",
- ["bruiseweed"]="herb",
- ["chunk of amber"]="ore",
- ["cold iron deposit"]="ore",
- ["copper vein"]="ore",
- ["dark iron deposit"]="ore",
- ["demonsage"]="herb",
- ["doom weed"]="herb",
- ["dreamfoil"]="herb",
- ["dreamroot"]="herb",
- ["earthroot"]="herb",
- ["fadeleaf"]="herb",
- ["firebloom"]="herb",
- ["fool's gold vein"]="ore",
- ["ghost mushroom"]="herb",
- ["gloom weed"]="herb",
- ["gold vein"]="ore",
- ["golden sansam"]="herb",
- ["goldthorn"]="herb",
- ["grave moss"]="herb",
- ["greater moonstone formation"]="ore",
- ["gromsblood"]="herb",
- ["heavy thorium vein"]="ore",
- ["hyjal silphium"]="herb",
- ["icecap"]="herb",
- ["incendia agave"]="herb",
- ["incendicite mineral vein"]="ore",
- ["indurium mineral vein"]="ore",
- ["iron deposit"]="ore",
- ["khadgar's whisker"]="herb",
- ["kingsblood"]="herb",
- ["large chunk of amber"]="ore",
- ["large obsidian chunk"]="ore",
- ["lesser bloodstone deposit"]="ore",
- ["lesser copper vein"]="ore",
- ["liferoot"]="herb",
- ["mageroyal"]="herb",
- ["marefoil"]="herb",
- ["minor copper vein"]="ore",
- ["mithril deposit"]="ore",
- ["moonroot"]="herb",
- ["mountain silversage"]="herb",
- ["nightmare moss"]="herb",
- ["ooze covered gold vein"]="ore",
- ["ooze covered iron deposit"]="ore",
- ["ooze covered mithril deposit"]="ore",
- ["ooze covered rich thorium vein"]="ore",
- ["ooze covered silver vein"]="ore",
- ["ooze covered thorium vein"]="ore",
- ["ooze covered truesilver deposit"]="ore",
- ["peacebloom"]="herb",
- ["plaguebloom"]="herb",
- ["poor copper vein"]="ore",
- ["purple lotus"]="herb",
- ["rich thorium vein"]="ore",
- ["silver vein"]="ore",
- ["silverleaf"]="herb",
- ["skeletal sea turtle"]="herb",
- ["small copper vein"]="ore",
- ["small obsidian chunk"]="ore",
- ["small thorium vein"]="ore",
- ["star lotus"]="herb",
- ["starsilver vein"]="ore",
- ["stranglekelp"]="herb",
- ["stunted silverleaf"]="herb",
- ["sungrass"]="herb",
- ["tin vein"]="ore",
- ["tomb weed"]="herb",
- ["truesilver deposit"]="ore",
- ["violet tragan"]="herb",
- ["weak copper vein"]="ore",
- ["wild steelbloom"]="herb",
- ["wilted peacebloom"]="herb",
- ["wilting dreamfoil"]="herb",
- ["wilting mountain silversage"]="herb",
- ["wintersbite"]="herb",
-}
-
-local nativeIDs={}
-local cursorIDAttempts,cursorIDRetryAt=0,0
-local nativeCursors = {
-    GatherHerbs="herb", GatherHerb="herb", Gather="herb", Mine="ore", Mining="ore",
-    Quest="quest", QuestInteract="quest", QuestTurnIn="quest",
-    PickLock="loot", LootAll="loot", Pickup="loot",
-}
 local function ordinary(v)
     if type(issecretvalue)~="function" then return true end
     local ok,s=pcall(issecretvalue,v)
@@ -300,89 +69,48 @@ local function skillField(row,key)
     local ok,v=pcall(member,row,key)
     if ok and ordinary(v) then return v end
 end
-local function learnedLine(id)
-    -- Distinguish an ordinary missing skill row from an explicit,
-    -- incomplete/contradictory or withheld result. Only the first can
-    -- independently be recovered from tracking spells or the primary book.
-    if not ordinary(C_SkillInfo) then return false,"blocked" end
-    if C_SkillInfo==nil then return false,"absent" end
-    if type(C_SkillInfo)~="table" then return false,"blocked" end
-    local ok,fn=pcall(function()return C_SkillInfo.GetSkillLineInfoByID end)
-    if not ok or not ordinary(fn) then return false,"blocked" end
-    if fn==nil then return false,"absent" end
-    if type(fn)~="function" then return false,"blocked" end
-    local got,row=pcall(fn,id)
-    if not got or not ordinary(row) then return false,"blocked" end
-    if row==nil then return false,"absent" end
-    local rank,cap=skillField(row,"rank"),skillField(row,"maxRank")
-    local learned=skillField(row,"skillID")==id and skillField(row,"isHeader")==false
-        and type(rank)=="number" and rank>=1 and rank<=1000 and rank%1==0
-        and type(cap)=="number" and cap>=rank and cap<=1000 and cap%1==0
-    return learned,learned and "skill" or "blocked"
-end
-local function knownGatheringSpell(ids)
-    -- These four current tracking spells belong to the relevant
-    -- profession (Find Herbs/Find Minerals, ranks 1 and 2).
-    -- Use only the explicit player spellbook, never auras, pet spells,
-    -- castability, names, or ambiguous legacy knowledge.
-    local book=C_SpellBook
-    if not ordinary(book) or book~=nil and type(book)~="table" then return false,"blocked" end
-    if book==nil then return false,"unknown" end
-    local got,fn,bank=pcall(function()return book.IsSpellKnown,Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player end)
-    if not got or not ordinary(fn) or not ordinary(bank) then return false,"blocked" end
-    if fn==nil or bank==nil then return false,"unknown" end
-    if type(fn)~="function" or type(bank)~="number" or bank<0 or bank%1~=0 then return false,"blocked" end
+-- Lueur Classify.lua Trained: the learned tracking spell, primary
+-- profession book, or learned skill row can each prove the profession.
+-- Unlike the prior NQT chain, a not-yet-populated skill row does not mask
+-- an independently positive player spellbook check.
+local function Trained(category)
+    local ids=gatheringLines[category]
+    if not ids then return false,"not-gathering" end
+    local book=skillField(C_SpellBook,"IsSpellKnown")
+    local bank=skillField(skillField(Enum,"SpellBookSpellBank"),"Player")
     for i=3,4 do
-        local ok,known=pcall(fn,ids[i],bank)
-        if not ok or not ordinary(known) or type(known)~="boolean" then return false,"blocked" end
-        if known then return true,"tracking-spell" end
+        if read(book,ids[i],bank)==true or read(IsPlayerSpell,ids[i])==true then
+            return true,"tracking-spell"
+        end
     end
-    return false,"unknown"
-end
--- Forever's profession book exposes two primary indices. An index or
--- localized title alone says nothing about the learned skill. Read both
--- slots once per fallback refresh and confirm the mapping is still current.
-local function primaryLine(info,index)
-    if index==nil then return end
-    local ok,_,_,rank,cap,_,_,line=pcall(info,index)
-    if not ok or not ordinary(line) or not ordinary(rank) or not ordinary(cap) then return end
-    if type(line)=="number" and type(rank)=="number" and rank>=1 and rank<=1000 and rank%1==0
-        and type(cap)=="number" and cap>=rank and cap<=1000 and cap%1==0 then return line end
-end
-local function primaryLines()
-    local list,info=GetProfessions,GetProfessionInfo
-    if not ordinary(list) or type(list)~="function" or not ordinary(info) or type(info)~="function" then return end
-    local ok,a,b=pcall(list)
-    if not ok or not ordinary(a) or not ordinary(b) or rawequal(a,b)
-        or a~=nil and (type(a)~="number" or a<=0 or a%1~=0)
-        or b~=nil and (type(b)~="number" or b<=0 or b%1~=0) then return end
-    local first,second=primaryLine(info,a),primaryLine(info,b)
-    if not first and not second then return end
-    local current,x,y=pcall(list)
-    if current and ordinary(x) and ordinary(y) and a==x and b==y
-        and ordinary(GetProfessions) and rawequal(list,GetProfessions)
-        and ordinary(GetProfessionInfo) and rawequal(info,GetProfessionInfo) then return first,second end
+    if type(GetProfessions)=="function" and type(GetProfessionInfo)=="function" then
+        local ok,first,second=pcall(GetProfessions)
+        if ok and ordinary(first) and ordinary(second) then
+            for _,index in pairs({first=first,second=second}) do
+                if type(index)=="number" then
+                    local got,_,_,rank,cap,_,_,line=pcall(GetProfessionInfo,index)
+                    if got and ordinary(line) and ordinary(rank) and ordinary(cap)
+                        and line==ids[1] and type(rank)=="number" and rank>0
+                        and type(cap)=="number" and cap>=rank then return true,"profession-book" end
+                end
+            end
+        end
+    end
+    local skill=skillField(C_SkillInfo,"GetSkillLineInfoByID")
+    for i=1,2 do
+        local row=read(skill,ids[i])
+        if type(row)=="table" then
+            local got,line,header,rank,cap=pcall(function()return row.skillID,row.isHeader,row.rank,row.maxRank end)
+            if got and ordinary(line) and ordinary(header) and ordinary(rank) and ordinary(cap) and (line==nil or line==ids[i]) and header~=true and type(cap)=="number" and cap>0
+                and (rank==nil or type(rank)=="number" and rank>0 and rank<=cap) then return true,"skill" end
+        end
+    end
+    return false,"untrained-or-unavailable"
 end
 local function refreshProfessions()
-    local checked,first,second
-    for kind,ids in pairs(gatheringLines) do
-        -- Either exact positive native skill row remains authoritative.
-        -- The independent fallbacks apply only when BOTH native
-        -- rows are ordinarily absent, not a declined or negative row.
-        local yes,evidence=learnedLine(ids[1])
-        if not yes then
-            local child,childEvidence=learnedLine(ids[2])
-            if child then yes,evidence=true,childEvidence
-            elseif evidence=="absent" and childEvidence=="absent" then
-                yes,evidence=knownGatheringSpell(ids)
-                if not yes and evidence=="unknown" then
-                    if not checked then first,second=primaryLines();checked=true end
-                    if first==ids[1] or second==ids[1] then yes,evidence=true,"profession-book" end
-                end
-            else evidence="blocked" end
-        end
-        learnedGathering[kind]=yes
-        learnedGathering[kind.."Evidence"]=evidence
+    for kind in pairs(gatheringLines) do
+        local trained,evidence=Trained(kind)
+        learnedGathering[kind],learnedGathering[kind.."Evidence"]=trained,evidence
     end
     professionDirty=false;professionElapsed=0
 end
@@ -720,7 +448,10 @@ local function apply()
         elseif not cvars.skipped(spec) then
             local current=cget(k)
             if lueurConflict() then return false end
-            if k=="SoftTargetInteract" and sameValue(current,"0") then
+            -- Lueur enables the game's own Interact input on an explicit
+            -- object-feed opt-in. Do not confuse a cold/default zero with
+            -- a later user change; an existing nativePreference still wins.
+            if k=="SoftTargetInteract" and sameValue(current,"0") and AT.db.gathererObjectFeed~=true then
                 preservePreference(spec,current)
             elseif not current then
                 cvarNote(spec,spec.optional and "optional-unavailable" or "essential-unavailable",nil,spec.optional)
@@ -886,235 +617,123 @@ local function recoverNative()
     started=false;initialRetry=false
     apply()
 end
-local function refreshCursorIDs(unclassifiedNumeric)
-    -- Native file-ID metadata can settle after the initial three passes.
-    -- Only a positively returned, ordinary unclassified numeric cursor
-    -- can earn either of two later bounded retries in the same world
-    -- session. Never retry a protected/errored cursor, inspect hidden
-    -- objects, or poll the art registry once the cue is classified.
-    if type(GetFileIDFromPath)~="function" or cursorIDAttempts>=5
-        or cursorIDAttempts>=3 and unclassifiedNumeric~=true then return end
-    local t=read(GetTime)
-    if type(t)~="number" or t~=t or t>=math.huge or t<cursorIDRetryAt then return end
-    cursorIDAttempts=cursorIDAttempts+1
-    local delays={1,3,15,30,math.huge}
-    cursorIDRetryAt=t+delays[cursorIDAttempts]
-    for k,category in pairs(nativeCursors) do
-        for _,prefix in ipairs({"","Unable"}) do
-            local path="Interface\\Cursor\\"..prefix..k
-            local id=read(GetFileIDFromPath,path)
-            if type(id)~="number" or id<=0 then id=read(GetFileIDFromPath,path..".blp") end
-            if type(id)=="number" and id>0 then nativeIDs[id]={category,prefix~=""} end
-        end
-    end
-end
-local function prepareCursor()
-    local available=ordinary(probe) and (type(probe)=="table" or type(probe)=="userdata")
-    if available and probeReady then return true end
-    if not UIParent or type(SetUnitCursorTexture)~="function" then return false end
-    local t=read(GetTime)
-    if type(t)=="number" and t==t and t>=0 and t<math.huge then
-        if probeRetryAt and t>=probeRetryAt and t-probeRetryAt<.25 then return available end
-        probeRetryAt=t
-    end
-    -- Scratch art is addon-owned. Keep an ordinary draft across a
-    -- transient layout refusal, but never cache an opaque constructor
-    -- result as the permanent cursor probe.
-    if not ordinary(probe) or type(probe)~="table" and type(probe)~="userdata" then
-        probe,probeReady,probeResetMode,probeColorFailedAt=nil,nil,nil,nil
-        local ok,texture=pcall(UIParent.CreateTexture,UIParent,nil,"BACKGROUND")
-        if not ok or not ordinary(texture) or type(texture)~="table" and type(texture)~="userdata" then return false end
-        probe=texture
-    end
-    local ok,hidden=pcall(function()
-        local fn=probe.Hide
-        if not ordinary(fn) or type(fn)~="function" then return false end
-        local result=fn(probe)
-        if not ordinary(result) or result==false then return false end
-        local getter=probe.IsShown
-        if not ordinary(getter) or getter~=nil and type(getter)~="function" then return false end
-        return getter==nil or read(getter,probe)==false
-    end)
-    if ok and hidden==true then probeReady=true;probeRetryAt=nil end
-    -- Scratch geometry is never anchored or sized. Its optional Hide
-    -- receipt must not suppress a usable, exact native cursor sample.
-    -- resetProbe/classify still require fresh ordinary asset evidence.
-    refreshCursorIDs()
-    return true
-end
--- Cursor classification by documented SetUnitCursorTexture; only readable
--- native cursor art, never tooltips from protected minimap pixels.
-local function classifyArt(val)
-    if type(val)=="number" then local x=nativeIDs[val];if x then return x[1],x[2] end end
-    if type(val)~="string" then return nil end
-    local name=val:lower()
-    local blocked=name:find("unable",1,true)~=nil
-    -- GetTexture may return the ordinary asset path, not its numeric ID.
-    -- Recognize the exact stock Cursor/Gather asset (including its Unable
-    -- variant) the same way as the existing native numeric mapping.
-    -- Do not treat arbitrary filenames containing "gather" as this cue.
-    local normalized=name:gsub("\\","/")
-    local basename=normalized:match("^interface/cursor/([^/]+)$")
-    if basename then basename=basename:gsub("%.blp$",""):gsub("%.dds$","") end
-    if basename=="gather" or basename=="unablegather" then return "herb",basename=="unablegather" end
-    if name:find("gatherherb",1,true) or name:match("^gather$") or name:match("^unablegather$") or name:find("_gather_",1,true) or name:find("_unablegather_",1,true) then return "herb",blocked end
-    if name:find("mine",1,true) or name:find("mining",1,true) then return "ore",blocked end
-    if name:find("quest",1,true) then return "quest",blocked end
-    if name:find("picklock",1,true) or name:find("lootall",1,true) or name:find("pickup",1,true) then return "loot",blocked end
-end
--- A native gathering icon is strongest evidence and supports all locales.
--- Seeded and alternate gathering-node variants sometimes expose a generic
--- cursor instead. Use independently exposed exact GameObject identity, not
--- hidden world/minimap data, when the native cursor legitimately returns false.
-local function identityValue(f,unit)
-    if type(f)~="function" then return nil,true end
-    local ok,v=pcall(f,unit)
-    if not ok or not ordinary(v) then return nil,false end
-    return v,true
-end
-local function objectID(guid)
-    if type(guid)~="string" then return nil end
-    local id=guid:match("^GameObject%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[%x]+$")
-    return id and tonumber(id) or nil
-end
-local function normalizedName(n)
-    if not ordinary(n) or type(n)~="string" then return nil end
-    n=n:lower():match("^%s*(.-)%s*$")
-    return n~="" and n or nil
-end
-local function catalogKind(unit,preferID)
-    local guid,ok=identityValue(UnitGUID,unit)
-    if not ok then return nil,true end
-    local name,nameOK=identityValue(UnitName,unit)
-    if not nameOK then return nil,true end
-    local id=objectID(guid)
-    -- A provided non-gameobject GUID is a contradiction, not a fallback.
-    if guid and guid~="" and not id then return nil,true end
-    local n=normalizedName(name)
-    local row=id and catalogIDs[id]
-    if row then
-        local locale=read(GetLocale)
-        -- IDs are global; compare the English name only where it is meaningful.
-        if (locale=="enUS" or locale=="enGB") and n and row[2]~="" and n~=row[2] then return nil,true end
-        return row[1]
-    end
-    if preferID then return nil end
-    if n then return catalogNames[n] end
-end
-local function probeBlank()
-    for _,key in ipairs({"GetTexture","GetAtlas"})do
-        local got,getter=pcall(function()return probe[key]end)
-        if not got or not ordinary(getter) then return false end
-        if getter==nil and key~="GetTexture" then
-            -- A historical ordinary absent atlas accessor is not read below.
-        else
-            if type(getter)~="function" then return false end
-            local readOK,value=pcall(getter,probe)
-            if not readOK or not ordinary(value) or value~=nil and value~="" and value~=0 then return false end
-        end
-    end
-    return true
-end
-local function colorResetProbe()
-    -- Only our exact hidden UIParent scratch region, positively ordinary
-    -- writable. A transparent native color may clear an unavailable nil
-    -- asset setter; independent getters must then prove no old cursor or
-    -- atlas remains. Refused/opaque/stale reads do not classify anything.
-    local now=read(GetTime)
-    if type(now)~="number" or now~=now or now<0 or now>=math.huge then now=nil end
-    if probeColorFailedAt and (not now or probeColorFailedAt==math.huge
-        or now>=probeColorFailedAt and now-probeColorFailedAt<.25) then return false end
-    local function failed() probeColorFailedAt=now or math.huge;return false end
-    if not ownVisualWritable or not ownVisualWritable(probe) or method(probe,"GetParent")~=UIParent
-        or method(probe,"IsShown")~=false then return failed() end
-    local ok,setter=pcall(function()return probe.SetColorTexture end)
-    if not ok or not ordinary(setter) or type(setter)~="function" then return failed() end
-    local done,result=pcall(setter,probe,0,0,0,0)
-    if not done or not ordinary(result) or result~=nil and result~=true then return failed() end
-    if not ownVisualWritable(probe) or method(probe,"GetParent")~=UIParent
-        or method(probe,"IsShown")~=false or not probeBlank() then return failed() end
-    probeColorFailedAt=nil
-    probeResetMode="transparent"
-    return true
-end
-local function resetProbe()
-    if probeResetMode=="transparent" then return colorResetProbe() end
-    -- Preserve the ordinary native clear path. Only an explicit false on
-    -- our own scratch can select an independent positive transparent blank
-    -- proof; secret/throws, accepted-but-stale values or unreadable getters
-    -- never enter the alternative path.
-    local ok,setter=pcall(function()return probe.SetTexture end)
-    if not ok or not ordinary(setter) or type(setter)~="function" then return false end
-    local cleared,result=pcall(setter,probe,nil)
-    if not cleared or not ordinary(result) then return false end
-    if result==false then return colorResetProbe() end
-    if result~=nil and result~=true and result~=1 then return false end
-    return probeBlank()
+-- Lueur 2.3.0 Classify.lua: actual MIT cursor classifier (see license above).
+local SafeCall,IsSecret=read,function(v)return not ordinary(v)end
+local CURSOR_CATEGORY = {
+	Mine = "ore",
+	GatherHerbs = "herb",
+	Quest = "quest", QuestRepeatable = "quest", QuestTurnIn = "quest", QuestInteract = "quest",
+	CampaignQuest = "quest", CampaignQuestTurnIn = "quest", LegendaryQuest = "quest", LegendaryQuestTurnIn = "quest",
+	Important = "quest", ImportantTurnIn = "quest", Recurring = "quest", Recurringturnin = "quest",
+	Wrapper = "quest", Wrapperturnin = "quest",
+	PickLock = "chest", LootAll = "chest", Pickup = "chest",
+	Fishing = "bobber", FishingCursor = "bobber",
+	Interact = "other", GamepadInteract = "other", Inspect = "other",
+	Mail = "service", Speak = "service", Buy = "service", Trainer = "service", Taxi = "service", Innkeeper = "service",
+	Repair = "service", RepairNPC = "service", Stablemaster = "service",
+}
+
+local cursorLookup = {}      -- fileID -> { catégorie, grisé }
+
+local cursorLookupAttempts,cursorLookupAt=0,0
+local function BuildCursorLookup()
+    cursorLookupAttempts=cursorLookupAttempts+1;cursorLookupAt=read(GetTime) or 0
+	if not GetFileIDFromPath then return end
+	for name, category in pairs(CURSOR_CATEGORY) do
+		for _, prefix in ipairs({ "", "Unable" }) do
+			local path = "Interface\\Cursor\\" .. prefix .. name
+			local id = SafeCall(GetFileIDFromPath, path) or SafeCall(GetFileIDFromPath, path .. ".blp")
+			if id then cursorLookup[id] = { category, prefix ~= "", name:lower() } end
+		end
+	end
 end
 
-local function classify(unit)
-    if read(UnitIsGameObject,unit)~=true then return nil end
-    if not prepareCursor() or type(SetUnitCursorTexture)~="function" then return nil end
-    -- Reused native cursor probes can retain the previous target's art
-    -- during a handoff. Clear only our own scratch texture before asking
-    -- the native API to paint the current unit.
-    if not resetProbe() then return nil end
-    local called,hasCursor=pcall(SetUnitCursorTexture,probe,unit,nil,true,false)
-    if not called or not ordinary(hasCursor) or type(hasCursor)~="boolean" then return nil end
-    local kind,blocked
-    if hasCursor then
-        local ok,raw=pcall(probe.GetTexture,probe)
-        if not ok or not ordinary(raw) then return nil end
-        local atlas
-        if type(probe.GetAtlas)=="function" then
-            local a,b=pcall(probe.GetAtlas,probe);if not a or not ordinary(b) then return nil end;atlas=b
-        end
-        kind,blocked=classifyArt(raw)
-        local atlasKind,atlasBlocked=classifyArt(atlas)
-        if kind and atlasKind and kind~=atlasKind then return nil end
-        if not kind then kind,blocked=atlasKind,atlasBlocked
-        elseif atlasKind==kind then blocked=blocked or atlasBlocked end
-        if not kind and type(raw)=="number" and raw>0 and raw<math.huge and raw%1==0 then
-            refreshCursorIDs(true)
-            kind,blocked=classifyArt(raw)
-        end
-        if kind=="herb" or kind=="ore" then
-            local exact,contradiction=catalogKind(unit,true)
-            -- Two contradictory ordinary category receipts are not
-            -- permission to draw for the wrong learned profession.
-            if contradiction or exact and exact~=kind then return nil end
-            return kind,blocked,true
-        end
-    end
-    -- No stale probe texture read after false; no fallback on a secret
-    -- cursor/identity. A conflicting explicit category requires exact ID.
-    local known,contradiction=catalogKind(unit,kind=="quest" or kind=="loot")
-    if contradiction then return nil end
-    if known and not hasCursor then return known,false,false end
-    if known then return known,blocked==true end
-    -- A cursor is an artwork receipt, not a quest relationship. With
-    -- ordinary false, require a positively identified interactable object
-    -- and native active-quest evidence. Never infer loot from this path.
-    if AT.db.gathererQuestObjects==true then
-        if not hasCursor then
-            local guid,ok=identityValue(UnitGUID,unit)
-            if not ok or not objectID(guid) then return nil end
-            local interactable,readable=identityValue(UnitIsInteractable,unit)
-            if not readable then return nil end
-            if interactable~=true then return nil,nil,nil,true,interactable==false end
-        end
-        local related,ok=identityValue(skillField(C_QuestLog,"UnitIsRelatedToActiveQuest"),unit)
-        if related==true then return "quest",blocked,hasCursor and (kind=="quest" or kind=="loot") end
-        if not hasCursor and not ok then return nil end
-    end
-    if kind=="loot" and AT.db.gathererLootables==true then return kind,blocked,true end
-    return nil,nil,nil,not hasCursor
+-- Au chargement des réglages : la texture de lecture et la table des curseurs
+local function PrepareCursors()
+	if probe then return true end
+    probe = method(UIParent,"CreateTexture",nil,"BACKGROUND")
+    if not probe then return false end
+    local ok=pcall(probe.Hide,probe)
+    if not ok then probe=nil;return false end
+	BuildCursorLookup()
+    return true
 end
-local function plateAccess(p,explicit)
-    if not ordinary(p) or type(p)~="table" and type(p)~="userdata" then return false end
-    local ok,access=pcall(member,p,"CanBeAccessedInContext")
-    return ok and ordinary(access) and (access==nil and not explicit or read(access,p)==true)
+
+local CURSOR_KEYWORDS = {
+	{ "gather",    "herb" },
+	{ "mine",      "ore" },
+	{ "quest",     "quest" },
+	{ "important", "quest" },  -- les quêtes que le jeu distingue ont leur curseur, sans le mot « quest »
+	{ "recurring", "quest" },
+	{ "wrapper",   "quest" },
+	{ "lootall",   "chest" },
+	{ "pickup",    "chest" },
+	{ "picklock",  "chest" },
+	{ "fishing",   "bobber" },
+	{ "mail",      "service" },
+	{ "speak",     "service" },
+	{ "buy",       "service" },
+	{ "trainer",   "service" },
+	{ "taxi",      "service" },
+	{ "innkeeper", "service" },
+	{ "repair",    "service" },
+	{ "stable",    "service" },
+	{ "interact",  "other" },
+	{ "inspect",   "other" },  -- la loupe : un écriteau, un livre
+}
+
+-- Renvoie la catégorie et l'indicateur "grisé" (variante Unable : interaction impossible
+-- pour l'instant) lus dans un nom de curseur, et le mot qui l'a reconnu
+local function ReadCursorName(name)
+	if type(name) ~= "string" then return nil end
+	name = name:lower()
+	local blocked = name:find("unable", 1, true) ~= nil
+	for _, entry in ipairs(CURSOR_KEYWORDS) do
+		if name:find(entry[1], 1, true) then return entry[2], blocked, entry[1] end
+	end
+	return nil, blocked
 end
+
+-- Renvoie : l'objet a-t-il une icône de curseur, sa catégorie, grisée ou non, le nom brut du
+-- curseur (pour le debug) et le mot qui l'a reconnu ("inspect" : la loupe d'un livre, d'un écriteau).
+-- Le cinquième argument, preferGamepadIcon (UnitDocumentation, build 1.60.1.71139), est donné faux :
+-- en interface manette, c'est le curseur qu'il faut lire, pas l'image d'un bouton.
+local function ReadCursor(unit)
+	if not PrepareCursors() then return false end
+    -- Clear only our own hidden texture; never read a stale cursor after a failed call.
+    local reset=pcall(probe.SetTexture,probe,nil)
+    if not reset then return false end
+    local cleared,old=pcall(probe.GetTexture,probe)
+    if not cleared or not ordinary(old) or old~=nil and old~="" then return false end
+    if type(probe.GetAtlas)=="function" then
+        local ok,atlas=pcall(probe.GetAtlas,probe)
+        if not ok or not ordinary(atlas) or atlas~=nil and atlas~="" then return false end
+    end
+    if SafeCall(SetUnitCursorTexture, probe, unit, nil, true, false)~=true then return false end
+	local texture = method(probe,"GetTexture")
+	local atlas = method(probe,"GetAtlas")
+	if IsSecret(texture) then texture = nil end
+	if IsSecret(atlas) then atlas = nil end
+
+	local category, blocked, kind
+	local known = type(texture) == "number" and cursorLookup[texture]
+    if not known and type(texture)=="number" and cursorLookupAttempts<3 then
+        local now=read(GetTime)
+        if type(now)=="number" and now-cursorLookupAt>=1 then BuildCursorLookup();known=cursorLookup[texture] end
+    end
+	if known then
+		category, blocked = known[1], known[2]
+		kind = select(3, ReadCursorName(known[3]))
+	else
+		category, blocked, kind = ReadCursorName(texture)
+		if not category then
+			local fromAtlas, atlasBlocked, atlasKind = ReadCursorName(atlas)
+			category, blocked, kind = fromAtlas, blocked or atlasBlocked, atlasKind
+		end
+	end
+	return true, category, blocked or false, atlas or texture, kind
+end
+
 local assets={
     arrow="Interface\\AddOns\\NQT\\GathererArrowHD.tga",
     circle="Interface\\AddOns\\NQT\\GathererCircleHD.tga",
@@ -1672,720 +1291,227 @@ anchor=function(obj,point,relative,relativePoint,x,y)
         and ownedWrite(obj,"SetPoint",point,relative,relativePoint,x,y)
         and anchorIs(obj,point,relative,relativePoint,x,y)~=false
 end
-local function host(p)
-    if not ownedObject(p) or method(p,"IsForbidden")~=false or not plateAccess(p,true) then return false end
-    local ok,protected,explicit=pcall(function()return p:IsProtected() end)
-    if not ok or not ordinary(protected) or type(protected)~="boolean" or not ordinary(explicit)
-        or protected and (type(explicit)~="boolean" or not outOfCombat())
-        or not protected and explicit~=nil and explicit~=false
-        or method(p,"IsAnchoringSecret")~=false or method(p,"IsAnchoringRestricted")~=false
-        or method(p,"IsShown")~=true or method(p,"IsVisible")~=true then return false end
-    -- Protection is never permission to attach. Only use an exposed ordinary
-    -- centre out of combat, on a completely independent UIParent marker.
-    local a=method(p,"GetEffectiveAlpha")
-    return type(a)=="number" and a>=0 and a<=1 and (not protected or a>0),a,protected
-end
-local function inquiry(api,get,u)
-    local ok,p=pcall(get,u,false)
-    if not ok or not ordinary(p) or p~=nil and not ownedObject(p) then return nil,false end
-    if not ordinary(C_NamePlate) or not rawequal(C_NamePlate,api)
-        or not rawequal(skillField(api,"GetNamePlateForUnit"),get) then return nil,false end
-    return p,true
-end
-local function fingerprint(u)
-    if type(UnitGUID)~="function" or type(UnitIsGameObject)~="function" then return nil,false end
-    local g,ok=identityValue(UnitGUID,u)
-    local is,ordinaryBit=identityValue(UnitIsGameObject,u)
-    if not ok or not ordinaryBit or is~=true or g~=nil and not objectID(g) then return nil,false end
-    local name,nameOK=identityValue(UnitName,u)
-    if not nameOK or name~=nil and type(name)~="string" then return nil,false end
-    return g,true,name
-end
--- Native SoftTargetExists can report an ordinary unit receipt before
--- the soft alias's object bit becomes true. Only a different, positively
--- native nameplate object token with the same ordinary GameObject GUID
--- and positive native alias match may render that current object.
-local function coldAliasFingerprint(u)
-    local bit,bitOK=identityValue(UnitIsGameObject,u)
-    if not bitOK or bit~=true and bit~=false and bit~=nil then return nil,false end
-    if bit~=true and read(UnitExists,u)~=true then return nil,false end
-    local g,gOK=identityValue(UnitGUID,u)
-    local name,nameOK=identityValue(UnitName,u)
-    if not gOK or not objectID(g) or not nameOK or name~=nil and type(name)~="string" then return nil,false end
-    return g,true,name
-end
-local function nativeTokenOf(p)
-    local ok,get=pcall(member,p,"GetUnit")
-    if not ok or not ordinary(get) or get~=nil and type(get)~="function" then return nil,false end
-    if get==nil then return nil,true end -- direct public lookup is sufficient
-    local got,u=pcall(get,p)
-    if not got or not ordinary(u) or u~=nil and (type(u)~="string" or not u:match("^nameplate%d+$")) then return nil,false end
-    return u,true
-end
-local function screenMetric(o,k)
-    local got,fn=pcall(member,o,k)
-    if not got or not ordinary(fn) or fn~=nil and type(fn)~="function" then return nil,false end
-    if not fn then return nil,true end
-    local ok,v=pcall(fn,o)
-    if not ok or not ordinary(v) then return nil,false end
-    return v,true
-end
--- Native relative anchoring does not require screen coordinates (Lueur
--- Attach). Inspect an optional ordinary center only to reject a concrete
--- offscreen host or explicitly withheld geometry; never invent a location.
-local function centerResult(ok,...)
-    return ok,select("#",...)==0,...
-end
-local function nativeCenter(p,screen,expected,binding)
-    local got,fn=pcall(member,p,"GetCenter")
-    if not got or not ordinary(fn) or fn~=nil and type(fn)~="function" then return false end
-    if fn==nil then return not screen end
-    if expected and not rawequal(expected,fn) then return false end
-    local ok,x,y,empty
-    if binding then
-        ok,empty,x,y=centerResult(pcall(fn,p))
-        -- Only a successful zero-result GetCenter can identify pending layout.
-        if ok and empty then return false,nil,nil,nil,nil,fn end
-    else
-        ok,x,y=pcall(fn,p)
-    end
-    if not ok or not ordinary(x) or not ordinary(y) then return false end
-    if x==nil and y==nil then return not screen end
-    if type(x)~="number" or type(y)~="number" or x~=x or y~=y then return false end
-    local ps,a=screenMetric(p,"GetEffectiveScale");local us,b=screenMetric(UIParent,"GetEffectiveScale")
-    local w,c=screenMetric(UIParent,"GetWidth");local h,d=screenMetric(UIParent,"GetHeight")
-    if not a or not b or not c or not d then return false end
-    if type(ps)~="number" or type(us)~="number" or ps<=0 or us<=0
-        or type(w)~="number" or type(h)~="number" then return not screen end
-    x,y=x*ps/us,y*ps/us
-    if not (w>0 and w<math.huge and h>0 and h<math.huge and ps<math.huge and us<math.huge
-        and x>=0 and y>=0 and x<=w and y<=h) then return false end
-    return true,x,y,h,us/ps
-end
-local function exactToken(api,get,p,alias,g,token)
-    if not token then return true end
-    local mapped,ok=inquiry(api,get,token)
-    if not ok or mapped~=nil and mapped~=p then return false end
-    local tg,tok=identityValue(UnitGUID,token)
-    local object,objectOK=identityValue(UnitIsGameObject,token)
-    if not tok or not objectOK or tg~=nil and not objectID(tg)
-        or g and tg and g~=tg or object==false then return false end
-    -- Exact direct native alias may settle before its token bit/lookup.
-    -- Contradictory concrete identity is never accepted.
-    if object~=nil and type(object)~="boolean" then return false end
-    return true
-end
-local function pendingObject(u)
-    if not enabled() or not inWorld or type(UnitGUID)~="function" then return end
-    local secrets=C_Secrets
-    if not ordinary(secrets) or type(secrets)~="table" then return end
-    local has=read(skillField(secrets,"HasSecretRestrictions"))
-    if has~=false and (has~=true or read(skillField(secrets,"ShouldUnitIdentityBeSecret"),u)~=false) then return end
-    local g,ok=identityValue(UnitGUID,u)
-    if ok and (g==nil or objectID(g)) then return g or "" end
-end
-local function pendingReadable(u)
-    -- 71619 CompactUnitFrame_UpdateVisible handles game objects separately
-    -- from UnitExists. A false unit result still needs a positive object,
-    -- fresh matching GUIDs, UnitIsUnit and an accessible current host.
-    local exists=read(UnitExists,u)
-    if exists~=true and (exists~=false or read(UnitIsGameObject,u)~=true) then return false end
-    local secrets=C_Secrets
-    if not ordinary(secrets) then return false end
-    if type(secrets)~="table" then return false end
-    if read(skillField(secrets,"CanCompareUnitTokens"),SOFT,u)~=true then return false end
-    local has=read(skillField(secrets,"HasSecretRestrictions"))
-    return has==false or has==true and read(skillField(secrets,"ShouldUnitIdentityBeSecret"),u)==false
-        and read(skillField(secrets,"ShouldUnitComparisonBeSecret"),SOFT,u)==false
-end
--- World markers use an event index, never a census of native plates.
--- A hint is only an address. Each display needs a current focus and host.
-local world={stage="idle",epoch=0,units={},lookup={},unknown={},count=0,waiting=0}
-local combatMarker
--- Negative evidence only. Once a token has any ADD or REMOVE in this
--- world, its event history is authoritative. Saturation closes this
--- startup path without changing ordinary event-indexed classification.
-world.seen,world.seenCount={},0
-function world.unseen(u)
-    return world.seenCount<128 and not world.seen[u]
-end
-function world.forget(u)
-    local e=world.units[u]
-    if not e then return end
-    world.units[u]=nil
-    -- A repeated ADD or a second REMOVE invalidates the candidate address,
-    -- even if it was never drawable. It cannot block the next assignment.
-    local old=world.removed
-    if old and old.successor==e then old.successor,old.host,old.awaitingGUID=nil,nil,nil end
-    if e.guid then
-        local rows=world.lookup[e.guid]
-        rows[u]=nil;if not next(rows) then world.lookup[e.guid]=nil end
-        world.count=world.count-1;world.block=nil
-    else world.unknown[u]=nil;world.waiting=world.waiting-1 end
-end
-function world.reset()
-    world.nextFocus=nil
-    world.epoch=world.epoch+1
-    world.last,world.removed,world.await,world.block,world.focusChanged=nil,nil,nil,nil,nil
-    world.units,world.lookup,world.unknown={},{},{}
-    world.count,world.waiting=0,0
-    world.seen,world.seenCount={},0
-end
--- A positive object ADD can precede its GUID. Reclaim one pending
--- slot only under pressure, without evicting a still-unresolved token.
--- Indexing never substitutes for the current alias, host and range checks.
-function world.promote()
-    if world.block or world.count>=128 then return end
-    local epoch=world.epoch
-    for token,entry in pairs(world.unknown) do
-        if entry.positive then
-            local guid=pendingObject(token)
-            local current=guid and guid~="" and read(UnitIsGameObject,token)==true
-            if world.epoch~=epoch or world.unknown[token]~=entry or world.units[token]~=entry then return end
-            if current then
-                world.unknown[token]=nil
-                world.waiting=world.waiting-1
-                entry.guid=guid
-                local bucket=world.lookup[guid] or {}
-                bucket[token]=entry
-                world.lookup[guid]=bucket
-                world.count=world.count+1
-                return true
-            end
-        end
-    end
-end
-function world.add(u)
-    world.forget(u)
-    local bit,ok=identityValue(UnitIsGameObject,u)
-    if not ok or (bit~=false and bit~=true) then return end
-    local guid=pendingObject(u)
-    if not guid and bit~=true then return end
-    local awaitingGUID=guid==""
-    if awaitingGUID then
-        if world.waiting>=16 and bit==true and not world.promote() then return end
-        guid=nil
-    end
-    local e={guid=guid,positive=bit,epoch=world.epoch}
-    if bit and guid and ordinary(SetUnitCursorTexture) and type(SetUnitCursorTexture)=="function" then
-        e.cursor=SetUnitCursorTexture
-    end
-    if guid then
-        if world.count>=128 then world.block=true;return end
-        local list=world.lookup[guid] or {}
-        list[u]=e;world.lookup[guid]=list;world.count=world.count+1
-    else
-        if world.waiting>=16 then return end
-        world.unknown[u]=e;world.waiting=world.waiting+1
-    end
-    world.units[u]=e
-    return awaitingGUID
-end
-function world.focus()
-    local bit,ok=identityValue(UnitIsGameObject,SOFT)
-    if not ok then return end
-    local alias,cold=SOFT,false
-    if bit~=true then
-        if bit~=nil and bit~=false then return end
-        local exists=read(UnitExists,SOFT)
-        if exists==true then cold=true
-        elseif exists==false then alias="mouseover"
-        else return end
-    end
-    local g,valid=(cold and coldAliasFingerprint or fingerprint)(alias)
-    if not valid or not g or world.await and world.await~=g then return end
-    -- Distance governs interaction, not whether a directly exposed
-    -- gathering node can be marked. No proxy or cold alias gains range.
-    local near=read(UnitIsInInteractRange,alias)
-    if near~=true and (near~=false or alias~=SOFT or cold or world.block) then return end
+-- Lueur 2.3.0: direct-first target resolution (Classify.lua ResolveTarget),
+-- NAME_PLATE_UNIT_ADDED / REMOVED and PLAYER_SOFT_INTERACT_CHANGED
+-- lifecycle (Lueur.lua), and Attach / Present (Glow.lua).
+-- NQT uses its own three styles. No native art is hidden, no interaction,
+-- and no protected or forbidden plate access. A direct public lookup is
+-- authoritative; no GUID, prior ADD event or interaction range gate.
+local world={stage="idle",activeUnits={},count=0,directWorks=false}
+local function GetNamePlate(unit)
     local api=C_NamePlate
-    local get=skillField(api,"GetNamePlateForUnit")
-    if type(get)~="function" then return end
-    local p,mapped=inquiry(api,get,alias)
-    local combat=read(InCombatLockdown)
-    if not mapped or type(combat)~="boolean" then return end
-    return {near=near,alias=alias,guid=g,cold=cold,api=api,get=get,direct=p,epoch=world.epoch,combat=combat}
+    local fn=skillField(api,"GetNamePlateForUnit")
+    local p=read(fn,unit)
+    if not ordinary(p) or p==nil or not rawequal(api,C_NamePlate)
+        or not rawequal(fn,skillField(api,"GetNamePlateForUnit")) then return nil end
+    return p
 end
-function world.join(r,u,plate)
-    return not world.block and pendingReadable(u) and read(UnitIsGameObject,u)==true
-        and pendingObject(u)==r.guid and pendingObject(r.alias)==r.guid
-        and read(UnitIsUnit,r.alias,u)==true and read(UnitIsInInteractRange,u)==r.near
-        and inquiry(r.api,r.get,u)==plate
+local function SoftTargetExists()
+    local isUnit,isObject=SafeCall(UnitExists,SOFT),SafeCall(UnitIsGameObject,SOFT)
+    if isUnit==true or isObject==true then return true end
+    if isUnit==false and isObject==false then return false end
 end
--- A nil soft plate is never identity evidence. Bind only the visible native
--- base of a fresh ADD while its public token and current soft object agree.
-function world.bindFar(u,e,prior)
-    local old=world.removed
-    -- A cleared far token may be reused for a different, explicitly
-    -- witnessed soft target. Only the immediately following ADD qualifies.
-    if old and (prior or not old.nextGUID or old.nextGUID~=e.guid or old.token~=u
-        or old.epoch+1~=world.epoch or e.epoch~=world.epoch or old.rebound) then return end
-    if world.busy or world.block or not inWorld or not enabled() or not e.cursor or not e.guid or not e.positive then return end
-    local range=read(UnitIsInInteractRange,SOFT)
-    -- An ADD can identify a different, farther node while the outgoing
-    -- object is still within reach. Keep only the address for a matching
-    -- focus change. Both current ranges must then prove far as usual.
-    if range~=false and (range~=true or prior or old or not outOfCombat()
-        or read(UnitIsInInteractRange,u)~=false) then return end
-    local focus=pendingObject(SOFT)
-    if not focus or focus=="" or prior and focus~=e.guid or range and focus==e.guid then return end
-    local r=world.focus()
-    if not r or r.direct or r.near~=range or range and r.combat or r.guid~=focus or read(canaccessvalue,u)~=true then return end
-    if prior and (not rawequal(prior.api,r.api) or not rawequal(prior.get,r.get) or prior.combat~=r.combat) then return end
-    local p=inquiry(r.api,r.get,u)
-    if not p then return end
-    local good,alpha,detached=host(p)
-    if not good or alpha<=0 or detached or nativeTokenOf(p)~=u then return end
-    local placed,_,_,_,_,reader=nativeCenter(p,true,nil,true)
-    if old then
-        local bucket=world.lookup[e.guid]
-        if not placed or r.combat or focus~=e.guid or not rawequal(p,old.plate)
-            or not rawequal(r.api,old.api) or not rawequal(r.get,old.get)
-            or not rawequal(old.clearedBy,skillField(p,"GetUnit"))
-            or not bucket or next(bucket)~=u or bucket[u]~=e or next(bucket,u) then return end
+local function resolveTarget()
+    local exists=SoftTargetExists()
+    if exists==false then return nil end
+    local plate=GetNamePlate(SOFT)
+    if plate and SafeCall(UnitIsGameObject,SOFT)==true then
+        world.directWorks=true
+        return SOFT,plate
     end
-    if not placed and (not reader or focus~=e.guid or prior or r.combat) then return end
-    if focus~=e.guid then
-        -- A visible object can acquire its plate before it takes soft focus.
-        -- Remember only its address for the next explicit object transition.
-        if not world.await and pendingReadable(u) and read(UnitIsUnit,SOFT,u)==false
-            and read(UnitIsInInteractRange,u)==false and pendingObject(u)==e.guid
-            and r.epoch==world.epoch and world.units[u]==e then
-            world.nextFocus={from=focus,entry=e,token=u,plate=p,api=r.api,get=r.get,combat=r.combat,epoch=r.epoch+1}
-        end
-        return
-    end
-    if prior and (not rawequal(prior.plate,p) or not rawequal(e.cursor,SetUnitCursorTexture)) then return end
-    if world.join(r,u,p) and r.epoch==world.epoch and world.units[u]==e then
-        local kind,_,cursor=classify(SOFT)
-        if kind~="herb" and kind~="ore" then return end
-        -- The native ADD token can have gathering art before softinteract.
-        -- Bind the address only on an exact catalog match and ordinary false.
-        -- Drawing still needs a fresh positive soft cursor in world.category.
-        -- The plate can be assigned before its first layout. Keep only the
-        -- address, with both cursors live and the same center reader required.
-        if old or not placed or not cursor then
-            if (old or not placed) and not cursor then return end
-            local record=catalogIDs[objectID(r.guid)]
-            if cursor==nil or not record or record[1]~=kind or not world.join(r,u,p) then return end
-            local tokenKind,_,painted=classify(u)
-            if not painted or tokenKind~=kind or not world.join(r,u,p) then return end
-        end
-        if r.epoch==world.epoch and world.units[u]==e then
-            if old then
-                if world.removed~=old or not rawequal(old.clearedBy,skillField(p,"GetUnit")) then return end
-                old.rebound=e
+    if not world.directWorks and exists==true then
+        -- Lueur sweeps its event-owned active unit tokens only until direct
+        -- works; require an ordinary positive native alias comparison to
+        -- avoid attaching to the wrong object among several candidates.
+        local unit,chosenPlate
+        for u in pairs(world.activeUnits) do
+            if SafeCall(UnitIsGameObject,u)==true and SafeCall(UnitIsUnit,u,SOFT)==true then
+                local p=GetNamePlate(u)
+                if p then
+                    if unit then return nil end
+                    unit,chosenPlate=u,p
+                end
             end
-            if not placed then e.layoutReader=reader end
-            e.farPlate,e.farAPI,e.farReader,e.farKind=p,r.api,r.get,kind
         end
+        return unit,chosenPlate
     end
 end
-function world.farBinding(r,u,e,p)
-    local bucket=world.lookup[r.guid]
-    return bucket and next(bucket)==u and bucket[u]==e and not next(bucket,u)
-        and e and e.farPlate==p and rawequal(e.farAPI,r.api) and rawequal(e.farReader,r.get)
-        and ordinary(SetUnitCursorTexture) and rawequal(e.cursor,SetUnitCursorTexture)
-        and read(canaccessvalue,u)==true and nativeCenter(p,true,e.layoutReader)
+local function optionalFrameFlag(p,key)
+    local ok,f=pcall(member,p,key)
+    if not ok or not ordinary(f) then return false,false end
+    if f==nil then return false,true end
+    if type(f)~="function" then return false,false end
+    local v=read(f,p)
+    return v,type(v)=="boolean"
 end
-function world.lookupHost(r)
-    local p=r.direct
-    local token,ok
-    if p then
-        if not host(p) then return end
-        token,ok=nativeTokenOf(p)
-        if not ok or not exactToken(r.api,r.get,p,r.alias,r.guid,token) then return end
-    end
-    local last=world.last
-    local removed=world.removed
-    local same=removed and removed.guid==r.guid
-    local requireJoin=not p or r.cold or same
-    if r.alias~=SOFT and requireJoin then return end
-    if not r.near then
-        if r.cold or p and not token then return end
-        if not p then
-            if removed and (same or not removed.rebound or removed.nextGUID~=r.guid
-                or removed.epoch+2~=world.epoch or r.combat
-                or world.units[removed.token]~=removed.rebound or not host(removed.plate)
-                or not rawequal(removed.clearedBy,skillField(removed.plate,"GetUnit"))) then return end
-            local bucket=world.lookup[r.guid]
-            if not bucket then return end
-            token=next(bucket)
-            if not token or not bucket[token].farPlate then return end
-        end
-        -- A returning far node must use the same direct soft host and
-        -- address. The join and fresh admitted ADD below still apply.
-        if same and (not removed.trusted or removed.alias~=SOFT or removed.direct~=p
-            or removed.plate~=p or removed.token~=token or removed.hadToken~=token) then return end
-    end
-    if not p and not same then
-        local before=last or removed
-        if before and before.alias==SOFT and (before.direct and before.guid==r.guid
-            or before.guid~=r.guid and not world.focusChanged) then return end
-    end
-    local unit,entry
-    if r.alias==SOFT and not world.block then
-        local function try(u,e)
-            if token and token~=u or not e or (e.guid and e.guid~=r.guid) then return end
-            if not pendingReadable(u) or read(UnitIsGameObject,u)~=true or pendingObject(u)~=r.guid then return end
-            local q=inquiry(r.api,r.get,u)
-            if not q or r.direct and q~=r.direct or not host(q) then return end
-            local native,known=nativeTokenOf(q)
-            if not known or native and native~=u or not world.join(r,u,q) then return end
-            if not r.near and not r.direct and (native~=u or not world.farBinding(r,u,e,q)) then return end
-            if unit and unit~=u then r.ambiguous=true;return end
-            p,unit,entry=q,u,e
-        end
-        if token then try(token,world.units[token])
-        else
-            local bucket=world.lookup[r.guid]
-            if bucket then for u,e in pairs(bucket) do try(u,e) end end
-            for u,e in pairs(world.unknown) do try(u,e) end
-        end
-    end
-    if r.ambiguous or not p or requireJoin and not unit then return end
-    local good,alpha,detached=host(p)
-    if not good or (alpha==0 and (r.combat or r.alias~=SOFT)) then return end
-    if not r.near and (alpha==0 or detached or not unit or unit~=token or entry.guid~=r.guid) then return end
-    token,ok=nativeTokenOf(p)
-    if not ok or token and unit and token~=unit then return end
-    if same then
-        if not entry or entry.epoch<=removed.epoch or not rawequal(removed.api,r.api)
-            or not rawequal(removed.get,r.get) then return end
-        if not r.near and (entry.positive~=true or not entry.admitted or world.units[unit]~=entry) then return end
-        if p~=removed.plate then
-            -- A new plate must still own the fresh ADD address. The join
-            -- above rechecks the current object, both GUIDs and both ranges.
-            -- A late identity needs that same direct mapping as well as
-            -- the full live GUID, range, token and comparison proof above.
-            if entry~=removed.successor or p~=removed.host or token~=unit or r.cold
-                or removed.awaitingGUID and r.direct~=p
-                or world.units[removed.token] or read(canaccessvalue,unit)~=true then return end
-        elseif not entry.admitted or (token~=unit and (not r.direct or token or removed.hadToken)) then return end
-        if not r.direct and removed.direct and removed.token==unit
-            and (not removed.reader or not rawequal(removed.reader,skillField(p,"GetUnit"))) then return end
-    end
-    if detached and (r.alias~=SOFT or not (token or unit) or not world.join(r,token or unit,p)) then return end
-    if not r.direct and alpha==0 and token~=unit then return end
-    r.plate,r.token,r.unit,r.entry=p,token,unit,entry
-    r.detached,r.screen=detached,r.combat or detached
-    r.proxy=not r.direct or r.cold
-    return nativeCenter(p,r.screen or alpha==0)
+-- Independent UIParent placement for an ordinary exposed, protected
+-- plate outside combat only. No parent/anchor mutation on that plate.
+local function screenPosition(p)
+    local ok,x,y=pcall(function()return p:GetCenter()end)
+    local ps,us=method(p,"GetEffectiveScale"),method(UIParent,"GetEffectiveScale")
+    local w,h=method(UIParent,"GetWidth"),method(UIParent,"GetHeight")
+    if not ok or not ordinary(x) or not ordinary(y) or type(x)~="number" or type(y)~="number"
+        or type(ps)~="number" or type(us)~="number" or ps<=0 or us<=0
+        or type(w)~="number" or type(h)~="number" then return end
+    x,y=x*ps/us,y*ps/us
+    if x>=0 and y>=0 and x<=w and y<=h then return x,y end
 end
-function world.valid(r)
-    if not r or r.epoch~=world.epoch or not enabled() or not inWorld or read(InCombatLockdown)~=r.combat then return false end
-    local g,ok=(r.cold and coldAliasFingerprint or fingerprint)(r.alias)
-    if not ok or g~=r.guid or read(UnitIsInInteractRange,r.alias)~=r.near then return false end
-    if r.alias=="mouseover" and (read(UnitExists,SOFT)~=false or read(UnitIsGameObject,SOFT)~=false) then return false end
-    local p,known=inquiry(r.api,r.get,r.alias)
-    if not known or p~=r.direct then return false end
-    local good,alpha,detached=host(r.plate)
-    if not good or detached~=r.detached or alpha==0 and (r.screen or r.alias~=SOFT) then return false end
-    local token,tokenOK=nativeTokenOf(r.plate)
-    if not tokenOK or token~=r.token or not exactToken(r.api,r.get,r.plate,r.alias,g,token) then return false end
-    if not r.near and (alpha==0 or not token or token~=r.unit or r.entry.guid~=g) then return false end
-    if not r.near and not r.direct and not world.farBinding(r,r.unit,r.entry,r.plate) then return false end
-    if r.unit and (world.units[r.unit]~=r.entry or not world.join(r,r.unit,r.plate)) then return false end
-    if r.aliasCursor and (not ordinary(SetUnitCursorTexture) or not rawequal(r.aliasCursor,SetUnitCursorTexture)
-        or read(canaccessvalue,token)~=true) then return false end
-    if r.cursorReader and (not ordinary(SetUnitCursorTexture) or not rawequal(r.cursorReader,SetUnitCursorTexture)
-        or not world.unseen(token) or world.units[token] or world.removed or read(canaccessvalue,token)~=true
-        or not world.join(r,token,r.plate)) then return false end
-    if detached and not r.unit and not r.cursorReader and not world.join(r,token,r.plate) then return false end
-    local visible,_,y,height,ratio=nativeCenter(r.plate,r.screen or alpha==0)
-    r.down,r.up=nil,nil
-    if not r.screen and y and height and ratio and ratio>0 and ratio<math.huge then
-        r.down,r.up=y*ratio,(height-y)*ratio
-    end
-    return visible and r.epoch==world.epoch
+local function validHost(p,u)
+    if not ownedObject(p) or method(p,"IsForbidden")~=false
+        or method(p,"IsShown")~=true or method(p,"IsVisible")~=true then return false end
+    local ok,f=pcall(member,p,"CanBeAccessedInContext")
+    if not ok or not ordinary(f) or f~=nil and read(f,p)~=true then return false end
+    local secret,known=optionalFrameFlag(p,"IsAnchoringSecret")
+    if not known or secret then return false end
+    local restricted,allowed=optionalFrameFlag(p,"IsAnchoringRestricted")
+    if not allowed or restricted then return false end
+    local protected,protectionKnown=optionalFrameFlag(p,"IsProtected")
+    if not protectionKnown or protected and (not outOfCombat() or not screenPosition(p)) then return false end
+    local behind=read(skillField(C_NamePlateManager,"IsNamePlateUnitBehindCamera"),u)
+    if behind==true then return false end
+    -- An ordinary accessible object plate may have its native artwork faded;
+    -- Lueur's own marker ignores that parent's alpha, not the parent's visibility.
+    return true,protected
 end
-function world.category(r)
-    if not r.near then
-        -- Require current native gathering art on the direct alias itself.
-        -- No fallback to names, ADD-only art, loot or quest indicators.
-        local kind,_,cursor=classify(SOFT)
-        if cursor and (kind=="herb" or kind=="ore") and (r.direct or r.entry.farKind==kind)
-            and eligibleKind(kind) and world.valid(r) then return kind end
-        return
-    end
-    local prior=world.last
-    local transfer=prior and prior.proxy and not r.proxy and r.unit and prior.unit==r.unit
-        and prior.plate==r.plate and prior.guid==r.guid and r.entry==prior.entry
-    local first=(transfer or r.proxy) and r.unit or r.alias
-    local k,_,_,empty,quest=classify(first)
-    if transfer and empty and world.valid(r) then
-        k=classify(r.alias)
-    elseif not k and empty and not r.cold and r.unit and r.direct and world.valid(r) then
-        local other=(transfer or r.proxy) and r.alias or r.unit
-        local alt,_,cursor=classify(other)
-        if cursor and (alt=="herb" or alt=="ore" or alt=="loot" and AT.db.gathererLootables==true) then k=alt
-        elseif cursor and alt=="quest" and quest and AT.db.gathererQuestObjects==true then
-            local related=skillField(C_QuestLog,"UnitIsRelatedToActiveQuest")
-            if read(UnitIsInteractable,other)==true and read(related,other)==true and read(related,first)==true
-                and rawequal(related,skillField(C_QuestLog,"UnitIsRelatedToActiveQuest")) then k=alt end
-        end
-    end
-    -- An ADD-owned plate can lack a cursor even when its soft target
-    -- supplies one. Keep the plate as the only anchor. Recheck the live
-    -- join on both sides of the probe and accept only a gathering cursor.
-    if not k and empty and not r.direct and not r.cold and r.alias==SOFT
-        and r.unit and r.unit==r.token and r.entry.cursor and r.entry.guid==r.guid then
-        r.aliasCursor=r.entry.cursor
-        if not world.valid(r) then return end
-        local alt,_,cursor=classify(SOFT)
-        if cursor and (alt=="herb" or alt=="ore") then k=alt end
-    end
-    if not k and empty and r.alias==SOFT and r.direct and not r.cold and not r.unit
-        and r.token and world.unseen(r.token) and not world.units[r.token] and not world.removed
-        and ordinary(SetUnitCursorTexture) and type(SetUnitCursorTexture)=="function" then
-        -- A direct plate can already expose GetUnit before we receive ADD.
-        -- Read only this plate's current token after proving the full join.
-        -- Never synthesize an ADD or transfer a previous object's cursor.
-        r.cursorReader=SetUnitCursorTexture
-        if not world.valid(r) then return end
-        local alt,_,cursor=classify(r.token)
-        if cursor and (alt=="herb" or alt=="ore") then k=alt end
-    end
-    if k=="quest" and AT.db.gathererQuestObjects~=true or k=="loot" and AT.db.gathererLootables~=true then return end
-    if k and eligibleKind(k) and world.valid(r) then return k end
+local function plateToken(p)
+    local u=method(p,"GetUnit")
+    return type(u)=="string" and u:match("^nameplate%d+$") and u or nil
 end
-local function ownAttempt(m,k,...)
-    if not ownVisualWritable(m) then return false,false end
-    local ok,fn=pcall(member,m,k)
-    if not ok or not ordinary(fn) or type(fn)~="function" then return false,false end
-    local got,v=pcall(fn,m,...)
-    if not got or not ordinary(v) then return false,false end
-    return v~=false,v==false
+local function current(u,p)
+    if not enabled() or not inWorld then return false end
+    local accessible,screen=validHost(p,u)
+    if not accessible then return false end
+    if SafeCall(UnitIsGameObject,u)~=true or GetNamePlate(u)~=p then return false end
+    if u~=SOFT and SafeCall(UnitIsUnit,u,SOFT)~=true then return false end
+    local token=plateToken(p)
+    -- Lueur's positive direct lookup does not depend on token GUID-readiness.
+    -- Only a concrete, readable contradiction is a reason to reject it.
+    local a,b=read(UnitGUID,u),token and read(UnitGUID,token)
+    if type(a)=="string" and type(b)=="string" and read(skillField(C_Secrets,"CanCompareUnitTokens"),u,token)==true
+        and read(UnitIsUnit,u,token)==false then return false end
+    if world.removed and (world.removed.plate==p or token and world.removed.unit==token) then return false end
+    return true,screen
 end
-local function coreVisible(m,key,repair)
-    local art=m and m.art and m.art[key]
-    local core=art and (art.renderer=="native-lines" and art.lineCore or art.core)
-    if not ownVisualWritable(art) or not ownVisualWritable(core) then return false end
-    for _,region in ipairs({art,core})do
-        local shown,alpha=method(region,"IsShown"),method(region,"GetAlpha")
-        if shown==false and repair then ownedWrite(region,"Show") end
-        if alpha==0 and repair then ownedWrite(region,"SetAlpha",1) end
-        local ownAlpha=method(region,"GetAlpha")
-        if method(region,"IsVisible")~=true or type(ownAlpha)~="number" or ownAlpha<=0 then return false end
-    end
-    -- Native Texture (SimpleRegionAPI) documents local GetAlpha rather
-    -- than Frame:GetEffectiveAlpha. Its exact owned parent is our art
-    -- Frame; that Frame supplies the actual positive inherited opacity.
-    local effective=method(art,"GetEffectiveAlpha")
-    if method(core,"GetParent")~=art or type(effective)~="number" or effective<=0 then return false end
-    if not loadingArt(art,key) then return false end
-    if art.loadingGroup and method(art.loadingGroup,"IsShown")==true then
-        local opacity=method(art.loadingGroup,"GetEffectiveAlpha")
-        if type(opacity)~="number" or opacity<=0 or method(art.loadingGroup,"IsVisible")~=true then return false end
-    end
-    if art.renderer=="native-lines" then
-        local lineAlpha=method(core,"GetEffectiveAlpha")
-        if type(lineAlpha)~="number" or lineAlpha<=0 then return false end
-    end
-    return true
-end
--- The two surfaces are independent NQT pools. Never reparent or write
--- to native objects. Only a complete receipt can publish one surface.
-local function hide()
-    local m=world.activeRoot
+local function Release()
     world.activeRoot,world.receipt,activePlate,activeUnit,activeStyle=nil,nil,nil,nil,nil
-    if not m or not ownVisualWritable(m) then return end
-    if method(m,"IsShown")~=false then ownedWrite(m,"Hide") end
-    if method(m,"IsShown")==false and m==marker and outOfCombat() and method(m,"GetParent")~=UIParent then
-        ownedWrite(m,"ClearAllPoints")
-        ownedWrite(m,"SetParent",UIParent)
+    if marker then
+        if method(marker,"IsShown")~=false then ownedWrite(marker,"Hide") end
+        if method(marker,"IsShown")==false and outOfCombat() and method(marker,"GetParent")~=UIParent then
+            ownedWrite(marker,"ClearAllPoints")
+            ownedWrite(marker,"SetParent",UIParent)
+        end
     end
 end
-function world.place(m,r,key,size,offset)
-    local base,point,x,y=r.plate,"CENTER",0,0
-    local down,up=r.down,r.up
-    if r.screen then
-        local ok,sx,sy,height=nativeCenter(r.plate,true)
-        if not ok then return false end
-        base,point,x,y=UIParent,"BOTTOMLEFT",sx,sy
-        down,up=sy,height-sy
+local hide=Release
+function world.reset()
+    Release()
+    world.activeUnits,world.count,world.directWorks={},0,false
+    world.removed,world.retarget=nil,nil
+end
+function world.change(unit,add)
+    if add then
+        if not world.activeUnits[unit] and world.count<128 then
+            world.activeUnits[unit]=true;world.count=world.count+1
+        end
+        if world.removed and world.removed.unit==unit then world.removed=nil end
+    else
+        if world.activeUnits[unit] then
+            world.activeUnits[unit]=nil;world.count=world.count-1
+        end
+        local r=world.receipt
+        local plate=GetNamePlate(unit)
+        if r and (r.unit==unit or r.token==unit or r.plate==plate) then
+            world.removed={unit=unit,plate=r.plate}
+            Release()
+        end
     end
-    -- Limit only the outward offset at a visible viewport edge. Keep
-    -- the native X, never reverse the shift or move an offscreen host.
-    local shift=offset
-    if key=="arrow" then shift=shift+arrowY(size,clock()) end
-    if down and up then
-        local half=size*.5
-        if shift<0 and down+shift<half then shift=math.min(0,half-down)
-        elseif shift>0 and up-shift<half then shift=math.max(0,up-half) end
+end
+local function classifyTarget(u)
+    local has,kind=ReadCursor(u)
+    if has and (kind=="herb" or kind=="ore") then
+        return eligibleKind(kind) and kind or nil
     end
-    if not r.screen and key~="arrow" then
-        if r.placedShift==shift then return true end
-        r.placedShift=shift
+    if AT.db.gathererQuestObjects==true and read(skillField(C_QuestLog,"UnitIsRelatedToActiveQuest"),u)==true then
+        return "quest"
     end
-    y=y+shift
+    if has and kind=="chest" and AT.db.gathererLootables==true then return "loot" end
+end
+-- Lueur Attach / Present, using NQT's existing owned artwork and sizes.
+local function place(m,p,key,screen)
+    local base,point,x,y=p,"CENTER",0,0
+    if screen then
+        x,y=screenPosition(p)
+        if not x then return false end
+        base,point=UIParent,"BOTTOMLEFT"
+    end
+    y=y+m.offset+(key=="arrow" and arrowY(m.size,clock()) or 0)
     if anchorIs(m,"CENTER",base,point,x,y)==true then return true end
-    local ok,denied=ownAttempt(m,"ClearAllPoints")
-    if not ok then return false,denied end
-    ok,denied=ownAttempt(m,"SetPoint","CENTER",base,point,x,y)
-    if not ok then return false,denied end
-    return anchorIs(m,"CENTER",base,point,x,y)==true
+    return anchor(m,"CENTER",base,point,x,y)
 end
-function world.paint(r,key,size,offset)
-    local parent=r.screen and UIParent or r.plate
-    local m=marker
-    if r.screen then m=combatMarker end
-    local reuse=m and world.activeRoot==m and world.receipt and world.receipt.guid==r.guid
-        and activePlate==r.plate and activeStyle==key and method(m,"GetParent")==parent
-        and m.size==size and m.offset==offset and artReady(m.art[key],key)
-    if not reuse then
-        hide()
-        if not m then
-            m=ownFrame(UIParent)
-            if not m then return false end
-            m.art={}
-            if r.screen then combatMarker=m else marker=m end
-        end
-        if not ownVisualWritable(m) then return false end
-        world.activeRoot=m
-        local ok,denied=ownAttempt(m,"Hide")
-        if not ok then return false,denied end
-        if method(m,"IsShown")~=false then return false end
-        if not m.ready then
-            ok,denied=ownAttempt(m,"SetSize",100,100)
-            if not ok then return false,denied end
-            ok,denied=ownAttempt(m,"EnableMouse",false)
-            if not ok then return false,denied end
-            if r.screen then ownedWrite(m,"SetFrameStrata","MEDIUM") end
-            m.ready=true
-        end
-        local art=displayArt(m,key,size/100)
-        if not art or not anchor(art,"CENTER",m,"CENTER",0,0) or not world.valid(r) then return false end
-        if not r.screen then
-            ok,denied=ownAttempt(m,"SetParent",parent)
-            if not ok then return false,denied end
-            if method(m,"GetParent")~=parent then return false end
-            ok,denied=ownAttempt(m,"SetIgnoreParentAlpha",true)
-            if not ok then return false,denied end
-            if method(m,"IsIgnoringParentAlpha")~=true then return false end
-            local level=method(parent,"GetFrameLevel")
-            if type(level)=="number" and level>=0 and level<65534 then ownedWrite(m,"SetFrameLevel",level+1) end
-        end
-        m.size,m.offset=size,offset
+local function Attach(p,u,category)
+    local size,offset=AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset()
+    local key=AT.GetGathererStyle()
+    local valid,screen=current(u,p)
+    if not valid then return false end
+    local parent=screen and UIParent or p
+    if world.retarget or activePlate~=p or activeUnit~=u or activeStyle~=key
+        or not marker or marker.size~=size or marker.offset~=offset
+        or not world.receipt or world.receipt.category~=category or world.receipt.screen~=screen then
+        Release()
+        marker=marker or ownFrame(UIParent)
+        if not marker then return false end
+        marker.art=marker.art or {}
+        marker.size,marker.offset=size,offset
+        if not ownedWrite(marker,"SetSize",100,100) or not ownedWrite(marker,"EnableMouse",false)
+            or not ownedWrite(marker,"SetParent",parent) or not ownedWrite(marker,"SetIgnoreParentAlpha",true) then return false end
+        local level=method(parent,"GetFrameLevel")
+        if type(level)=="number" and level>=0 and level<65534 then ownedWrite(marker,"SetFrameLevel",level+1) end
+        local art=displayArt(marker,key,size/100)
+        if not art or not anchor(art,"CENTER",marker,"CENTER",0,0) then return false end
+        world.retarget=nil
     end
-    local ok,denied=world.place(m,r,key,size,offset)
-    if not ok then return false,denied end
-    if method(m,"GetAlpha")~=1 and not ownedWrite(m,"SetAlpha",1) then return false end
-    if method(m,"GetAlpha")~=1 or method(m,"GetParent")~=parent or not world.valid(r) then return false end
-    if method(m,"IsShown")~=true and not ownedWrite(m,"Show") then return false end
-    if method(m,"IsVisible")~=true or not coreVisible(m,key,true) or not world.valid(r) then return false end
-    world.receipt,world.last,world.removed=r,r,nil
-    activePlate,activeUnit,activeStyle=r.plate,r.unit or r.alias,key
-    world.await=nil;world.focusChanged=nil
-    world.stage="marker-visible"
+    local ready,mode=current(u,p)
+    if not ready or mode~=screen or not place(marker,p,key,screen) then return false end
+    if method(marker,"GetAlpha")~=1 and not ownedWrite(marker,"SetAlpha",1) then return false end
+    if method(marker,"IsShown")~=true and not ownedWrite(marker,"Show") then return false end
+    if method(marker,"IsVisible")~=true or not current(u,p) then return false end
+    local art=marker.art[key]
+    if not art or method(art,"IsVisible")~=true then return false end
+    local r=world.receipt or {}
+    r.unit,r.plate,r.token,r.category,r.screen=u,p,plateToken(p),category,screen
+    world.receipt=r
+    world.activeRoot,activePlate,activeUnit,activeStyle=marker,p,u,key
     return true
 end
-function world.resolve()
+local function Decide()
     world.stage="paused"
     if not enabled() or not inWorld or hasInputStyle(1) then return end
-    if (sessionPaused or not started and outOfCombat()) and not lueurConflict() then return end
     world.stage="no-enabled-category"
     if not hasGatheringInterest() then return end
     world.stage="native-host-pending"
-    local r=world.focus()
-    if not r or not world.lookupHost(r) then return end
+    local u,p=resolveTarget()
+    if not u or not p or not current(u,p) then return end
     world.stage="not-eligible-category"
-    if not world.category(r) then return end
+    local category=classifyTarget(u)
+    if not category then return end
     world.stage="owned-art-pending"
-    local key,size,offset=AT.GetGathererStyle(),AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset()
-    local ok,denied=world.paint(r,key,size,offset)
-    if not ok and denied and not r.screen and world.valid(r) and nativeCenter(r.plate,true) then
-        hide()
-        if not marker or ownVisualWritable(marker) and method(marker,"IsShown")==false then
-            r.screen=true
-            return world.paint(r,key,size,offset)
-        end
-    end
-    return ok
+    if Attach(p,u,category) then world.stage="marker-visible";return true end
 end
 local function evaluate()
     if world.busy then return end
     world.busy=true
-    local ok,visible=pcall(world.resolve)
+    local ok,visible=pcall(Decide)
     world.busy=false
-    if not ok or not visible then hide() end
-end
-function world.change(u,add)
-    -- Ignore an unrelated unindexed REMOVE only while awaiting focus
-    -- with no previous owner. The soft event must still revalidate the
-    -- exact entry, epoch, GUIDs, host and both live range readings.
-    local pending=world.nextFocus
-    if pending and (add or world.last or world.units[u] or pending.token==u) then world.nextFocus=nil end
-    if world.unseen(u) then
-        world.seen[u]=true
-        world.seenCount=world.seenCount+1
-    end
-    local r=world.last
-    local active=r and (r.token==u or r.unit==u or not r.token and inquiry(r.api,r.get,u)==r.plate)
-    if not add and not active and not world.units[u] then return false end
-    local awaitingGUID
-    if add then
-        awaitingGUID=world.add(u)
-        if world.units[u] and not awaitingGUID and not active then pcall(world.bindFar,u,world.units[u]) end
-        if not world.units[u] and not active then return false end
-    else world.forget(u) end
-    world.epoch=world.epoch+1
-    if not add and active then
-        world.removed={hadToken=r.token,trusted=world.receipt~=nil or read(canaccessvalue,u)==true,alias=r.alias,guid=r.guid,plate=r.plate,api=r.api,get=r.get,direct=r.direct,epoch=world.epoch,token=u}
-        local t,ok=nativeTokenOf(r.plate)
-        if ok and not t and host(r.plate) and type(canaccessvalue)=="function" and read(canaccessvalue,u)==true then
-            world.removed.reader=skillField(r.plate,"GetUnit")
-            if world.receipt==r and type(world.removed.reader)=="function" and not r.near and not r.direct and not r.combat
-                and r.alias==SOFT and r.unit==u and r.token==u and r.entry and r.entry.farPlate==r.plate then
-                world.removed.clearedBy=world.removed.reader
-            end
-        end
-        world.last=nil
-        hide()
-        return false
-    end
-    local old=world.removed
-    local e=world.units[u]
-    local incoming=add and old and old.trusted and e and inquiry(old.api,old.get,u)
-    if incoming and incoming~=old.plate and old.alias==SOFT and old.token~=u
-        and e.positive and read(canaccessvalue,u)==true then
-        -- ADD carries only a token. With an ordinary nil GUID, retain one
-        -- address only if the exact current soft object already maps to this
-        -- new base. No cursor or identity is inherited from the removed plate.
-        local waiting=awaitingGUID and not old.successor and old.hadToken==old.token
-            and pendingReadable(u) and pendingObject(SOFT)==old.guid
-            and read(UnitIsGameObject,SOFT)==true and inquiry(old.api,old.get,SOFT)==incoming
-            and host(incoming) and nativeTokenOf(incoming)==u
-            and read(UnitIsInInteractRange,u)==true and read(UnitIsInInteractRange,SOFT)==true
-        if (e.guid==old.guid or waiting) and world.removed==old and world.units[u]==e then
-            e.epoch=world.epoch
-            old.successor,old.host,old.awaitingGUID=e,incoming,waiting
-        end
-    elseif incoming and incoming==old.plate then
-        e.epoch=world.epoch
-        local focus=pendingObject(SOFT)
-        local fresh=pendingObject(u)
-        if e.guid==old.guid then
-            e.admitted=old.token~=u or not old.direct or inquiry(old.api,old.get,SOFT)==old.plate
-                or old.reader and focus==old.guid and read(canaccessvalue,u)==true and pendingReadable(u)
-        elseif old.token~=u and fresh=="" and (focus=="" or focus==old.guid)
-            and e.positive and pendingReadable(u) and read(canaccessvalue,u)==true
-            and read(UnitIsGameObject,SOFT)==true and host(old.plate) and nativeTokenOf(old.plate)==u
-            and (inquiry(old.api,old.get,SOFT)==old.plate or not old.direct and focus==old.guid)
-            and read(UnitIsUnit,SOFT,u)==true and read(UnitIsInInteractRange,u)==true
-            and read(UnitIsInInteractRange,SOFT)==true then e.admitted=true end
-    end
-    return true
+    if not ok or not visible then Release() end
 end
 local function tick(_,dt)
     if not enabled() or not inWorld then
-        hide();if not enabled() then syncUpdate(false,false) end;return
+        Release()
+        if not enabled() then syncUpdate(false,false) end
+        return
     end
-    -- No style-dependent work between evaluations without artwork.
-    -- resolve checks style itself before any new marker can appear.
-    if (world.activeRoot or cvarElapsed+dt>=.5) and hasInputStyle(1) then hide();return end
     elapsed=elapsed+dt;cvarElapsed=cvarElapsed+dt;professionElapsed=professionElapsed+dt
-    if professionElapsed>=.5 then professionDirty=true end
+    if professionElapsed>=2 and not (learnedGathering.herb or learnedGathering.ore) or professionElapsed>=10 then professionDirty=true end
     if cvarElapsed>=.5 then
         cvarElapsed=0
         if not lueurConflict() then
@@ -2395,14 +1521,15 @@ local function tick(_,dt)
             if cvars.objectOpted() or cvars.objectAttempted then cvars.objectFeed() end
         end
     end
+    -- The original Lueur poll interval. No full nameplate census or
+    -- geometry scans; animation touches only the one currently owned frame.
     if elapsed>=.12 then elapsed=0;evaluate() end
-    local r,m=world.receipt,world.activeRoot
-    if not r or not m then return end
-    if not world.valid(r) or method(m,"GetParent")~=(r.screen and UIParent or r.plate)
-        or not world.place(m,r,activeStyle,m.size,m.offset) then
-        hide();return
+    local r=world.receipt
+    if r and marker then
+        if method(r.plate,"IsVisible")~=true or method(marker,"IsVisible")~=true then Release();return end
+        if (r.screen or activeStyle=="arrow") and not place(marker,r.plate,activeStyle,r.screen) then Release();return end
+        pcall(pulseGlow,marker.art[activeStyle],clock())
     end
-    pcall(pulseGlow,m.art[activeStyle],clock())
 end
 local updateState={tries=0}
 local function updateReceipt(wanted)
@@ -2457,8 +1584,8 @@ function AT.SetGathererColor(key,r,g,b)
     AT.db.gathererColors=type(AT.db.gathererColors)=="table" and AT.db.gathererColors or {}
     AT.db.gathererColors[key]={r,g,b}
     if samplePreviews[key] then paint(samplePreviews[key],key) end
-    for _,m in pairs({world=marker,screen=combatMarker,preview=livePreview})do
-        if m.art and m.art[key] then paint(m.art[key],key) end
+    for _,m in pairs({world=marker,preview=livePreview})do
+        if m and m.art and m.art[key] then paint(m.art[key],key) end
     end
     updateLivePreview()
     return true
@@ -2507,13 +1634,17 @@ function AT.GetGathererObjectFeed()
 end
 function AT.SetGathererObjectFeed(value)
     if not AT.db or type(value)~="boolean" then return end
-    local rearm=value and cvars.feedBlocked()
+    local interactOff=value and cget("SoftTargetInteract")=="0"
+    local rearm=value and (cvars.feedBlocked() or interactOff)
     if (cvars.objectOpted()==true)==value and not rearm then return end
     if rearm then
         -- The native value is already back to zero. A stale lease must not
         -- consume the explicit click as a second observation of manual off.
         local ledger=AT.db.gathererCVarRestore
-        if type(ledger)=="table" then ledger[cvars.objectFeedSpec[1]]=nil end
+        if type(ledger)=="table" then
+            ledger[cvars.objectFeedSpec[1]]=nil
+            if interactOff then ledger.SoftTargetInteract=nil end
+        end
     end
     cvars.feedDeferrals=0
     AT.db.gathererObjectFeed=value
@@ -2521,8 +1652,12 @@ function AT.SetGathererObjectFeed(value)
     cvars.objectAttempted=false;cvars.objectRestoreAttempted=false
     if value then
         local choices=AT.db.gathererNativePreferences
-        if type(choices)=="table" then choices[cvars.objectFeedSpec[1]]=nil end
+        if type(choices)=="table" then
+            choices[cvars.objectFeedSpec[1]]=nil
+            if interactOff then choices.SoftTargetInteract=nil end
+        end
         cvarNotes[cvars.objectFeedSpec[1]]=nil
+        if interactOff then cvarNotes.SoftTargetInteract=nil;started=false;retryBaseline=nil end
     else
         cvars.objectAttempted=true -- permit pending ordinary restore on existing wake
     end
@@ -2543,15 +1678,11 @@ function AT.RefreshGatherer(reset)
         sessionPaused=false;pausedNotice=false;initialRetry=false;restorePendingNotice=false;pendingRestore=false
         recoveryCount,recoveryAt,recoveryWindow=0,0,0
         retryDormant,retryHadUnready,retryBaseline=false,false,nil
-        cursorIDAttempts,cursorIDRetryAt=0,0;probeRetryAt=nil
+        
     end
     hide()
     if not enabled() then
-        world.epoch=world.epoch+1
-        world.last,world.removed,world.await,world.nextFocus=nil,nil,nil,nil
-        for token,e in pairs(world.units) do
-            if not e.positive then world.forget(token) end
-        end
+        world.reset()
         syncUpdate(false,reset==true);restore();return
     end
     syncUpdate(true,reset==true)
@@ -2601,49 +1732,19 @@ function AT.InitGatherer()
         elseif event=="PLAYER_LEAVING_WORLD" then
             inWorld=false;world.reset();clearUpdateRetry();hide();return
         elseif event=="PLAYER_ENTERING_WORLD" then
-            inWorld=true;world.epoch=world.epoch+1;AT.RefreshGatherer();return
+            inWorld=true;world.reset();AT.RefreshGatherer();return
         elseif event=="PLAYER_REGEN_ENABLED" or event=="INPUT_DEVICE_INTERFACE_TRANSITION" then
-            world.epoch=world.epoch+1;AT.RefreshGatherer();return
-        elseif event=="PLAYER_REGEN_DISABLED" then world.epoch=world.epoch+1;hide()
+            AT.RefreshGatherer();return
+        elseif event=="PLAYER_REGEN_DISABLED" then hide()
         elseif event=="SKILL_LINES_CHANGED" or event=="SPELLS_CHANGED" then professionDirty=true
-        elseif event=="PLAYER_SOFT_INTERACT_CHANGED" then
-            local old=world.removed
-            if old then old.reader=nil end
-            local outgoing=world.await or world.last and world.last.guid
-            local prior=world.nextFocus
-            world.nextFocus=nil
-            world.epoch=world.epoch+1
-            world.await=nil;world.focusChanged=true
-            local cleared=old and old.clearedBy and old.epoch+1==world.epoch and not outgoing and not prior
-            if (outgoing or prior or cleared) and type(canaccessvalue)=="function" and ordinary(unit) and ordinary(newTarget) then
-                local ok,match=pcall(function()
-                    if canaccessvalue(unit) and canaccessvalue(newTarget)
-                        and objectID(unit) and objectID(newTarget) then
-                        if cleared and unit==old.guid and newTarget~=unit
-                            and pendingObject(SOFT)==newTarget and read(UnitIsGameObject,SOFT)==true
-                            and read(UnitIsInInteractRange,SOFT)==false and outOfCombat()
-                            and host(old.plate) and rawequal(old.clearedBy,skillField(old.plate,"GetUnit")) then
-                            local token,known=nativeTokenOf(old.plate)
-                            if known and not token and world.removed==old and old.epoch+1==world.epoch then
-                                old.nextGUID=newTarget
-                            end
-                        end
-                        if prior and prior.epoch+1==world.epoch and prior.from==unit
-                            and (not outgoing or outgoing==unit) and prior.entry.guid==newTarget
-                            and world.units[prior.token]==prior.entry then
-                            world.bindFar(prior.token,prior.entry,prior)
-                        end
-                        return unit==outgoing and unit~=newTarget
-                    end
-                end)
-                if ok and match then world.await=newTarget end
-            end
         elseif event=="NAME_PLATE_UNIT_ADDED" or event=="NAME_PLATE_UNIT_REMOVED" then
             if not ordinary(unit) or type(unit)~="string" or not unit:match("^nameplate%d+$") then return end
-            if not world.change(unit,event=="NAME_PLATE_UNIT_ADDED") then return end
-        elseif event=="UPDATE_MOUSEOVER_UNIT" then
-            if not enabled() or not inWorld or read(UnitIsGameObject,SOFT)==true then return end
-            if not world.receipt and read(UnitIsGameObject,"mouseover")~=true then return end
+            world.change(unit,event=="NAME_PLATE_UNIT_ADDED")
+            if event=="NAME_PLATE_UNIT_REMOVED" then return end
+        elseif event=="PLAYER_SOFT_INTERACT_CHANGED" then
+            -- The native event itself is sufficient. Do not inspect or
+            -- compare the potentially secret target-change payloads.
+            world.retarget=true
         end
         if enabled() and inWorld then
             local armed=syncUpdate(true,false)

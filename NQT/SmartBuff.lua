@@ -1722,7 +1722,7 @@ function poison.draw(notice,entry,armed,hint)
     if other then
         status="Needs "..entry.name.." / Left-click: "..poison.manualReady
     elseif hint and notice and poison.manualReady and call(InCombatLockdown)==false then
-        status="Alert only / select a friendly target"
+        status="Dispel available"
     elseif hint and notice and not poison.manualReady then
         status="Use "..entry.name.." from your spellbook"
     end
@@ -2034,7 +2034,8 @@ function poison.manualTarget()
     if not b or not frameGetterMatches(b,"IsForbidden",false,false)
         or not frameGetterMatches(b,"GetParent",UIParent,false) then return end
     if not secureCall(b.Hide,b) or not secureAttribute(b,"type1",nil)
-        or not secureAttribute(b,"type-cleanse",nil) then return end
+        or not secureAttribute(b,"type-cleanse",nil)
+        or not secureAttribute(b,"macrotext1",nil) then return end
     if poison.driver then
         if not secureCall(RegisterStateDriver,b,"visibility","hide") then return end
         poison.driver=nil
@@ -2059,7 +2060,7 @@ function poison.manualTarget()
             GameTooltip:SetOwner(self,"ANCHOR_TOP")
             GameTooltip:SetText("Smart Debuff")
             GameTooltip:AddLine("Left-click: "..spell.name)
-            GameTooltip:AddLine(direct and "Select a friendly target in combat. Names are alerts only."
+            GameTooltip:AddLine(direct and "Left-click cleanses a friendly target, or yourself when your target is hostile."
                 or "Places a totem at your feet and replaces your Water Totem.",1,1,1,true)
             GameTooltip:AddLine("Choose the combat spell in Smart Debuff settings before combat.",1,.8,.3,true)
             GameTooltip:Show()
@@ -2067,13 +2068,14 @@ function poison.manualTarget()
         or not secureCall(b.SetScript,b,"OnLeave",function(self)
             if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
         end)
-        or not secureAttribute(b,"useOnKeyDown",false) or not secureAttribute(b,"unit",direct and "target" or "player")
-        or not secureAttribute(b,"helpbutton1",direct and "cleanse" or nil)
-        or not secureAttribute(b,"spell-cleanse",direct and spell.name or nil)
+        or not secureAttribute(b,"useOnKeyDown",false) or not secureAttribute(b,"unit","player")
+        or not secureAttribute(b,"helpbutton1",nil)
+        or not secureAttribute(b,"spell-cleanse",nil)
+        or not secureAttribute(b,"macrotext1",direct and ("/cast [@target,help,nodead][@player] "..spell.name) or nil)
         or not secureAttribute(b,"spell1",not direct and spell.name or nil)
         or not secureMouse(b,true) or not poison.enabled() or not poison.ownerPresent() then return end
-    local key=direct and "type-cleanse" or "type1"
-    if not secureAttribute(b,key,"spell") then return end
+    local key="type1"
+    if not secureAttribute(b,key,direct and "macro" or "spell") then return end
     poison.driver=driver
     local installed=secureCall(RegisterStateDriver,b,"visibility",driver)
     local check=poison.choice(poison)
@@ -2093,7 +2095,17 @@ end
 -- claim cooldown readiness or change any secure frame.
 function poison.combatWarning(owner,profile,changedUnit)
     poison.preview=nil
-    if not poison.context(true) then retireDebuff();return end
+    -- The client exposes specific public aura permissions. Do not gate an
+    -- ordinary display on unrelated combat/encounter restrictions, but
+    -- never ask for aura data when Blizzard marks it secret.
+    local function publicAuraContext()
+        if call(InCombatLockdown)~=true then return false end
+        local secret=C_Secrets
+        local has=call(poison.field(secret,"HasSecretRestrictions"))
+        return (has==true or has==false) and call(poison.field(secret,"ShouldAurasBeSecret"))==false
+            and ordinary(C_Secrets) and C_Secrets==secret
+    end
+    if not publicAuraContext() then retireDebuff();return end
     local primary,second=poison.displaySpell()
     if not primary or not primary.spec then retireDebuff();return end
     local raid=call(IsInRaid)
@@ -2102,38 +2114,48 @@ function poison.combatWarning(owner,profile,changedUnit)
     local provider=C_UnitAuras
     local get=poison.field(provider,"GetAuraDataByIndex")
     local secrets=C_Secrets
-    -- A change on the current recipient can be checked without probing
-    -- every other group member. Never trust cached aura or identity data.
-    local first=changedUnit and poison.lastNotice and poison.lastNotice.unit==changedUnit and changedUnit
-    local function warn(spell)
-        for i=first and -1 or 0,n do
-            local unit=i==-1 and first or i==0 and "player" or (raid and "raid" or "party")..i
-            local who=(i==-1 or unit~=first) and poison.recipient(unit,true)
-            local removable=who and poison.aura(unit,true,true,spell)
-            -- Movement can change range without changing the harmful aura.
-            -- Keep only ordinary group tokens, never aura data or range results.
-            if removable and unit~="player" then
-                local units=poison.rangeUnits
-                if not units[unit] then units[unit]=true;units[#units+1]=unit end
-            end
-            if removable and (unit=="player" or call(poison.field(C_Spell,"IsSpellInRange"),spell.id,unit)==true)
-                and poison.same(who,poison.recipient(unit,true))
-                and poison.context(true) and ordinary(C_UnitAuras) and C_UnitAuras==provider
-                and poison.field(provider,"GetAuraDataByIndex")==get and ordinary(C_Secrets) and C_Secrets==secrets
-                and owner==AT.char and profile==AT.db and poison.enabled() then
-                poison.draw(who,spell,false,true)
-                if not poison.context(true) or not ordinary(C_Secrets) or secrets~=C_Secrets
-                    or not ordinary(C_UnitAuras) or provider~=C_UnitAuras or poison.field(provider,"GetAuraDataByIndex")~=get
-                    or not poison.same(who,poison.recipient(unit,true))
-                    or unit~="player" and call(poison.field(C_Spell,"IsSpellInRange"),spell.id,unit)~=true
-                    or owner~=AT.char or profile~=AT.db or not poison.enabled()
-                    or not poison.iconReady(poison.frame) or not poison.labelReady(poison.frame,{who=who.name}) then retireDebuff() end
-                return true
+    local filter="HARMFUL|RAID"
+    local function permitted(unit,index)
+        return publicAuraContext() and owner==AT.char and profile==AT.db and poison.enabled()
+            and ordinary(C_Secrets) and C_Secrets==secrets and ordinary(C_UnitAuras) and C_UnitAuras==provider
+            and type(get)=="function" and poison.field(provider,"GetAuraDataByIndex")==get
+            and call(poison.field(secrets,"ShouldUnitAuraIndexBeSecret"),unit,index,filter)==false
+    end
+    local function found(unit,spell)
+        if call(UnitExists,unit)~=true then return end
+        if unit~="player" and (call(UnitCanAssist,"player",unit)~=true or call(UnitIsDeadOrGhost,unit)==true) then return end
+        for index=1,80 do
+            if not permitted(unit,index) then return end
+            local aura=call(get,unit,index,filter)
+            if type(aura)~="table" or not permitted(unit,index) then return end
+            local school=poison.field(aura,"dispelName")
+            local spec=spell.spec
+            -- HARMFUL|RAID is the native dispellable harmful subset.
+            -- Require ordinary positive school and harmful bit. Never
+            -- inspect or infer from secret IDs, GUIDs, names or durations.
+            if poison.field(aura,"isHarmful")==true and school
+                and (school==spec[2] or school==spec[3] or school==spec[4]) then
+                local name=unit=="player" and "You" or (raid and "Raid " or "Party ")..(unit:match("%d+") or "?")
+                if call(poison.field(secrets,"ShouldUnitIdentityBeSecret"),unit)==false then
+                    local readable=currentName(unit)
+                    if type(readable)=="string" and readable~="" then name=readable end
+                end
+                if permitted(unit,index) then
+                    poison.draw({unit=unit,name=name},spell,false,true)
+                    -- Do not bind, select a recipient, or change any protected action.
+                    if not permitted(unit,index) then retireDebuff() end
+                    return true
+                end
             end
         end
     end
     if second and second.id==poison.manualID then primary,second=second,primary end
-    if warn(primary) or second and warn(second) then return end
+    for _,spell in ipairs({primary,second}) do
+        for i=0,n do
+            local unit=i==0 and "player" or (raid and "raid" or "party")..i
+            if found(unit,spell) then return end
+        end
+    end
     retireDebuff()
 end
 

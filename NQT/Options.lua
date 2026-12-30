@@ -1339,7 +1339,7 @@ local function miniRead(fn,...)
     return a,b
 end
 -- Per-character intent is separate from a temporary group assignment.
--- Observe only explicit self selections on the stock portrait and group role menus.
+-- Observe only explicit self selections on the stock portrait, group menu and role poll.
 local roleKeys={TANK="Tank",HEALER="Healer",DAMAGER="DPS"}
 local function rolePublic(v)
     return miniPlain(v) and (not canaccessvalue or miniRead(canaccessvalue,v)==true)
@@ -1457,6 +1457,7 @@ function preferredRole.build(card)
         end
     end
     local function save(owner,key,groupOnly)
+        observed.pick=nil
         if not miniPlain(owner) or type(owner)~="table" or not rawequal(owner,AT.char)
             or not AT.db or AT.db.enabled~=true or not roleValue(key) or not rolePublic(owner.preferredRole) then return end
         if owner.preferredRole~=key then
@@ -1525,7 +1526,64 @@ function preferredRole.build(card)
         end)
         if ok and rolePublic(handle) and handle then observed.listing=handle end
     end
+    -- The native poll starts with the assigned role already checked. Only a
+    -- fresh check followed by Accept and a matching group readback is intent.
+    local function observePoll()
+        if observed.poll or miniRead(InCombatLockdown)~=false then return end
+        local function named(name)
+            if miniRead(issecurevariable,_G,name)==true then return roleRead(_G,name) end
+        end
+        local function ordinary(widget,parent)
+            return type(widget)=="table" and miniRead(roleRead(widget,"IsForbidden"),widget)==false
+                and miniRead(roleRead(widget,"IsProtected"),widget)==false
+                and rawequal(miniRead(roleRead(widget,"GetParent"),widget),parent)
+        end
+        local popup=named("RolePollPopup")
+        local accept=named("RolePollPopupAcceptButton")
+        local handler=named("RolePollPopupAccept_OnClick")
+        if not ordinary(popup,UIParent) or not ordinary(accept,popup) or type(handler)~="function"
+            or not rawequal(roleRead(popup,"acceptButton"),accept)
+            or not rawequal(miniRead(roleRead(accept,"GetScript"),accept,"OnClick"),handler) then return end
+        local function eligible()
+            return AT.db and AT.db.enabled==true and miniRead(InCombatLockdown)==false
+                and miniRead(IsInGroup)==true and roleIdentityOpen()
+                and rawequal(named("RolePollPopup"),popup) and ordinary(popup,UIParent)
+        end
+        if miniRead(roleRead(popup,"HookScript"),popup,"OnShow",function() observed.pick=nil end)~=true then return end
+        observed.poll=true
+        if miniRead(roleRead(accept,"HookScript"),accept,"OnClick",function(button)
+            local pick=observed.pick
+            observed.pick=nil
+            if not pick or not rawequal(button,accept) or not rawequal(pick.owner,AT.char)
+                or not eligible() or not rawequal(named("RolePollPopupAcceptButton"),accept)
+                or not ordinary(accept,popup) or not rawequal(roleRead(popup,"acceptButton"),accept)
+                or miniRead(roleRead(popup,"IsShown"),popup)~=false
+                or roleRead(popup,"role")~=pick.value or roleAssigned()~=pick.key then return end
+            pending=nil
+            save(pick.owner,pick.key,true)
+        end)~=true then return end
+        for key,label in pairs(roleKeys) do
+            local name="RolePollPopupRoleButton"..label
+            local row=named(name)
+            local check=roleRead(row,"checkButton")
+            local value=roleRead(roleRead(Enum,"LFGRole"),key=="DAMAGER" and "Damage" or label)
+            if type(value)=="number" and ordinary(row,popup) and ordinary(check,row) then
+                miniRead(roleRead(check,"HookScript"),check,"OnClick",function(button)
+                    observed.pick=nil
+                    if rawequal(button,check) and eligible() and rawequal(named(name),row)
+                        and ordinary(row,popup) and ordinary(check,row) and rawequal(roleRead(row,"checkButton"),check)
+                        and miniRead(roleRead(check,"IsVisible"),check)==true
+                        and miniRead(roleRead(check,"IsEnabled"),check)==true
+                        and miniRead(roleRead(check,"GetChecked"),check)==true
+                        and roleRead(row,"role")==value and roleRead(popup,"role")==value then
+                        observed.pick={owner=AT.char,key=key,value=value}
+                    end
+                end)
+            end
+        end
+    end
     local function connect()
+        observePoll()
         if miniRead(InCombatLockdown)~=false or type(hooksecurefunc)~="function" then return end
         observeGroupMenu()
         for key in pairs(roleKeys) do install(key) end
@@ -1543,6 +1601,7 @@ function preferredRole.build(card)
     end
     card:HookScript("OnShow",draw)
     card:SetScript("OnEvent",function(_,event,changed,source,old,new)
+        if event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_REGEN_DISABLED" then observed.pick=nil end
         if event~="ADDON_LOADED" and card:IsVisible() and type(IsInGroup)=="function" then draw() end
         if event=="LFG_LIST_ROLE_UPDATE" or event=="PLAYER_ROLES_ASSIGNED" or event=="PLAYER_REGEN_DISABLED" then return end
         if event=="ADDON_LOADED" then

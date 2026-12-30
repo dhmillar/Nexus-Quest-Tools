@@ -1754,6 +1754,48 @@ hookFlightPins=function(b)
     armed=scheduled and not premature
     if not armed then ticket.queued=false end
 end
+-- The stock legacy button reads its legs on enter, before TakeTaxiNode
+-- can close the board. A cold opening may have settled after all retries.
+-- Hover never selects a flight. Only the subsequent matching native slot
+-- can consume this one short-lived, fully repeated itinerary.
+local hoverHook,hoverToken
+local function observeTaxiButton(button)
+    local c=coldBoard
+    if not (c and c.legacy and boardOpen and not current) then return end
+    c.hover=nil
+    if not (listening and enabled() and not (trip or pending or dormant or unidentifiedAt)
+        and onTaxi()==false and safe(InCombatLockdown)==false and TaxiFrame and TaxiRouteMap
+        and not (type(issecretvalue)=="function" and issecretvalue(button)) and type(button)=="table"
+        and safe(button.IsForbidden,button)==false and safe(button.IsProtected,button)==false
+        and safe(button.IsVisible,button)==true and safe(button.GetParent,button)==TaxiRouteMap
+        and safe(TaxiRouteMap.GetParent,TaxiRouteMap)==TaxiFrame and safe(TaxiFrame.IsVisible,TaxiFrame)==true) then return end
+    local slot=safe(button.GetID,button)
+    local t,reader=clock()
+    if not (id(slot) and slot<=512 and rawequal(button,_G["TaxiButton"..slot])
+        and t and c.at and t>=c.at and t-c.at<=120 and reader==c.legacy
+        and sameBookingOwner(c) and safe(GetTaxiMapID)==c.map
+        and safe(TaxiNodeGetType,slot)=="REACHABLE") then return end
+    local revision=statusBookingRevision
+    local b=snapshot(false,{map=c.map,slot=slot,retry={},masterSlot=c.masterSlot,masterName=c.masterName})
+    local dst=b and b.slots[slot]
+    if b and b.booking and b.booking.chartSource=="native" and b.booking.guid==c.guid
+        and (not c.master or b.origin==c.master) and dst and dst.ordinary and dst.reachable
+        and dst.chain and repeatOpenItinerary(b,b.booking,slot,dst,t,true)
+        and coldBoard==c and revision==statusBookingRevision and not current and boardOpen
+        and sameBookingOwner(c) and onTaxi()==false and safe(button.GetID,button)==slot
+        and safe(button.IsVisible,button)==true and safe(InCombatLockdown)==false then
+        b.hoverRevision=revision
+        c.hover=b
+    end
+end
+local function observeLegacyBoard()
+    if type(hooksecurefunc)=="function" and type(TaxiNodeOnButtonEnter)=="function" and TaxiNodeOnButtonEnter~=hoverHook then
+        local token={}
+        if acceptedHook("TaxiNodeOnButtonEnter",function(button)
+            if hoverToken==token and hoverHook==TaxiNodeOnButtonEnter then safe(observeTaxiButton,button) end
+        end) then hoverHook,hoverToken=TaxiNodeOnButtonEnter,token end
+    end
+end
 local function getHooks(freshBoard)
     if type(hooksecurefunc) ~= "function" then return end
     -- A new actual board is a fresh native booking opportunity. A
@@ -1935,7 +1977,17 @@ flightEvent=function(_, event, initialLogin, reloading)
             pending.cancelled=true
             pending.from,pending.to,pending.fromName,pending.toName=nil,nil,nil,nil
         end
-        if enabled() then snapshot(true);probeColdFlightBoard() end
+        if enabled() then
+            snapshot(true)
+            if coldBoard and currentBuild and build=="71619" and id(initialLogin)
+                and Enum and Enum.UIMapSystem and initialLogin==Enum.UIMapSystem.Taxi then
+                local _,reader=clock()
+                coldBoard.legacy=reader
+                coldBoard.taxiFrame,coldBoard.flightFrame=coldBoard.view,coldBoard.flightView
+                observeLegacyBoard()
+            end
+            probeColdFlightBoard()
+        end
     elseif event == "TAXI_NODE_STATUS_CHANGED" then
         if enabled() and boardOpen then
             -- Delayed addon wrappers can replace the booking global after
@@ -2000,6 +2052,13 @@ flightEvent=function(_, event, initialLogin, reloading)
         statusBookingRevision=statusBookingRevision+1
         if r then r.closed,r.revision=statusAt,statusBookingRevision end
         statusColdBooking=r
+        local hover=coldBoard and coldBoard.hover
+        if wasOpen and hover and not current and not r and statusAt and hover.at
+            and hover.hoverRevision==statusBookingRevision-1 and statusAt>=hover.at and statusAt-hover.at<=1.5
+            and sameBookingOwner(hover.booking) then
+            local native,ok=ordinaryRead(GetTaxiMapID)
+            if ok and (native==nil or native==hover.booking.map) then current=hover end
+        end
         boardOpen,coldBoard=false,nil;pinArmTicket=nil
         if current and not current.closed then
             local closed = clock()

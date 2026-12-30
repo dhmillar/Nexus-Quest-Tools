@@ -1,5 +1,9 @@
-## Graphical Level Guide and party progress
+## Gatherer, Smart Debuff, route continuity and flight tracking
 
-- Top 10 zone cards now show ranked medallions, large XP totals, level-fit graphics, current/all-quest XP comparison, and regular/dungeon XP distribution. Suggested Leveling now uses graphical metric cards and XP distribution; quest progress in the active plan is a visible bar. Unknown rewards remain explicitly unknown. Ranking and quest data are unchanged.
-- Preserve rate-limited sibling quest objective announcements if their quest finishes or is turned in before the queued messages can send. Existing chat restrictions and pacing still apply.
-- Actual Lua entry points and full addon offline regression checks passed; real-client confirmation remains pending. This release does not claim to repair the reported route flashing, flight tracker, or Gatherer failures.
+- Rebuild Gatherer from the MIT-licensed Lueur native cursor and direct-target lifecycle; preserve NQT marker styles, preview, profession eligibility, opt-in native feed and manual-off preference. Remove legacy event/proof index and approximately 900 lines.
+- Combat Smart Debuff alerts use Blizzard-permitted public dispellable aura types without requiring unrelated identity/time metadata. Preselected secure left-click falls back to the player when the target is hostile or absent; a live friendly target takes precedence. Separate schools still require the chosen combat spell; no automatic combat selection or protected-data access.
+- Keep a compatible existing pair of route lines visible while staging the same positively verified route and a world draw is refused.
+- Preserve positively verified flight destination and itinerary if the stock native taxi board settles at selection time. Unknown durations are not invented.
+- Retain an explicitly chosen native role-poll preference when the actual assignment confirms it.
+
+Exact official 1.5.2551 base; Lua 5.1 and 371-module offline replay, bounded native fixture controls and static checks. Live gameplay has not been verified. Non-fifth release; CurseForge mirror deferred.

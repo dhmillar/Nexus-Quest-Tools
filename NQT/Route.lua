@@ -2302,7 +2302,7 @@ end
 -- A replacement job can publish fresh tables for the exact same dry walk.
 -- Compare the ordered geometry once, only after the ordinary retained-owner
 -- admission. This is a stroke reuse hint, never path or distance authority.
-function watchedSwitch.ink.continuation(p,d)
+function watchedSwitch.ink.sameDrySuccessor(p,d)
     local ink=watchedSwitch.ink
     local old=p and p.snapshot
     local a,b=old and old.path,d.path
@@ -2314,8 +2314,7 @@ function watchedSwitch.ink.continuation(p,d)
         and a.current71542Graph and b.current71542Graph and not (a.caveLayered or b.caveLayered)
         and a.roadAware==false and b.roadAware==false and a.navVersion==b.navVersion
         and not (d.atomicPending or d.displayOnly or d.blankXY or d.blankChart or d.markerGap)
-        and type(p.atomicInk.displayLease)=="function"
-        and ink.bankCurrent() and ink.plan.routePath==b) then return end
+        and type(p.atomicInk.displayLease)=="function") then return end
     local prior,nextPoints=a.waypoints,b.waypoints
     if not (prior and nextPoints and #nextPoints>=2 and #nextPoints<=512) then return end
     local skipped=#prior-#nextPoints
@@ -2326,6 +2325,11 @@ function watchedSwitch.ink.continuation(p,d)
             or x.x~=y.x or x.y~=y.y then return end
     end
     return a,skipped
+end
+function watchedSwitch.ink.continuation(p,d)
+    local ink=watchedSwitch.ink
+    if not ink.bankCurrent() or ink.plan.routePath~=d.path then return end
+    return ink.sameDrySuccessor(p,d)
 end
 function watchedSwitch.ink.begin(path)
     local ink=watchedSwitch.ink
@@ -5505,8 +5509,16 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap,che
     end
     local displayOnly=pinUV or not published and not chartGap and not d.blankXY and not dual and not chartInk
         and type(t.displayLease)=="function" and displayValid()
-    if not published and not replacement and not dual and not chartInk and not displayOnly then return watchedSwitch.diag.reject("atomic-publication-receipt") end
-    if replacement then
+    -- The preceding proof may be temporarily unavailable after an
+    -- equivalent signed dry route is published. A positively certified
+    -- identical suffix can stage a VISUAL handoff, not revive the old
+    -- planner result or bypass any ownership, floor, or receipt check.
+    local successor=not (stationary or scopeWaypoint or forwardGap or inverseGap or chartGap or blankPosition
+        or ownerGap or d.atomicPending or d.markerGap or d.holdPlacement or published or replacement or dual or chartInk or displayOnly)
+        and watchedSwitch.ink.sameDrySuccessor(p,d)~=nil
+        and call(AT.CheckPublishedDryWalk,d.path,t.quest,d.origin)==true
+    if not published and not replacement and not dual and not chartInk and not displayOnly and not successor then return watchedSwitch.diag.reject("atomic-publication-receipt") end
+    if replacement or successor then
         local receipt=t.markerReceipt
         if not (receipt and t.log.GetQuestObjectives==receipt.reader and t.log.ReadyForTurnIn==receipt.ready
             and t.log.IsComplete==receipt.complete and call(AT.IsQuestTurnInNavigation,q)==false
@@ -5520,7 +5532,7 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap,che
     local mask,h=call(read,math.floor(x/step-D.tx*D.cells),math.floor(y/step-D.ty*D.cells))
     watchedSwitch.diag.floor(mask,h,z)
     if not (finite(mask) and mask>0 and finite(h) and math.abs(z-h)<=4) then return watchedSwitch.diag.reject("atomic-source-floor") end
-    if d.atomicPending or d.blankXY or replacement or displayOnly then
+    if d.atomicPending or d.blankXY or replacement or displayOnly or successor then
         -- During a replacement solve only a fresh physical pose on the
         -- old signed source chain can authorize retaining it. No off-route
         -- connector, projected gap or distant line may be held.
@@ -5618,6 +5630,21 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap,che
                             and scopeQuest==q and selectionSource==source
                             and AT.char==t.character and AT.db==t.settings and C_Map==t.maps and C_QuestLog==t.log
                             and AT.GetCaveWorldReaders==t.reader and AT.NQTDB==t.atlas and t.atlas.Current71542Worlds[w]==t.terrain
+                    end
+                    if successor then
+                        local again=watchedSwitch.ink.sameDrySuccessor(p,d)
+                        local q2,s2=watchedSwitch.ink.ownerNow(t,d)
+                        local ok2,x2,y2,z2,w2=pcall(t.body,"player")
+                        local receipt=t.markerReceipt
+                        return again~=nil and finite(q2) and q2==q and ordinary(s2) and s2==source
+                            and ok2 and finite(x2) and finite(y2) and finite(z2) and finite(w2)
+                            and x2==x and y2==y and z2==z and w2==w and currentChart()
+                            and AT.char==t.character and AT.db==t.settings and C_Map==t.maps and C_QuestLog==t.log
+                            and AT.NQTDB==t.atlas and AT.GetCaveWorldReaders==t.reader and t.atlas.Current71542Worlds[w]==t.terrain
+                            and call(t.has)==false and call(t.held,q)==true and call(AT.IsQuestTurnInNavigation,q)==false
+                            and receipt and call(watchedSwitch.ink.markerCurrent,t,goal,false)=="current"
+                            and call(watchedSwitch.ink.objectiveRows,t.log,q,receipt.rows)==receipt.rows
+                            and providerCurrent() and call(AT.CheckPublishedDryWalk,d.path,t.quest,d.origin)==true
                     end
                     if not replacement and not dual then return providerCurrent() end
                     if dual then
