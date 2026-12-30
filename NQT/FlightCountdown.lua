@@ -802,7 +802,7 @@ tick=function(_, elapsed, departing)
                 or UnitGUID~=trip.guidReader or UnitFactionGroup~=trip.sideReader
                 or taxiReader~=trip.taxiReader or source~=trip.clockReader
                 or t<trip.ownerAt or t-trip.ownerAt>1 or (trip.ownerGap or 0)>=7 then endTrip();return end
-            trip.key,trip.speedReceipt=nil,nil
+            trip.key,trip.speedReceipt,trip.displayKey=nil,nil,nil
             if guid==nil or side==nil then
                 trip.ownerGap=(trip.ownerGap or 0)+1
                 unavailableDisplay()
@@ -854,6 +854,7 @@ tick=function(_, elapsed, departing)
                     -- never be overwritten using this late speed witness.
                     trip.key=table.concat({build,receipt.side,boost,chain},":")
                     trip.duration,trip.community,trip.observedETA,trip.timingKind=lookup(trip)
+                    trip.displayKey=trip.duration and trip.key or nil
                     trip.key=nil
                 elseif receipt.attempt>=4 then trip.speedReceipt=nil end
             end
@@ -871,7 +872,7 @@ tick=function(_, elapsed, departing)
         -- holds the departure witness; sample the display at frame time.
         draw(t)
     elseif taxi == false then
-        trip.speedReceipt=nil
+        trip.speedReceipt,trip.displayKey=nil,nil
         if not trip.absent then trip.absent = t end
         if t - trip.absent >= 0.45 then
             if not trip.arrivalUnknown and trip.gainedAt and math.abs(trip.gainedAt - trip.absent) < 1.25 then
@@ -884,7 +885,7 @@ tick=function(_, elapsed, departing)
         -- ground time. Keep the current timer alive, restart the grounded
         -- debounce on the next readable sample, and do not learn a
         -- duration unless native ride evidence first recovers.
-        trip.speedReceipt=nil
+        trip.speedReceipt,trip.displayKey=nil,nil
         trip.absent,trip.arrivalUnknown=nil,true
     end
 end
@@ -1894,12 +1895,21 @@ end
 -- positively boarded. Never infer an itinerary from UnitOnTaxi alone.
 local function continuing(ride)
     local t,reader=clock()
-    if not (ride and ride.confirmed and ride.booking and ride.key and ride.toName
+    if not (ride and ride.confirmed and ride.booking and (ride.key or ride.displayKey) and ride.toName
         and currentBuild and build=="71619" and not ride.early and not ride.dismissed and not ride.cancelled
         and not ride.absent and not ride.ownerGap and not ride.gainedAt and not ride.arrivalUnknown
         and t and reader==ride.clockReader and ride.lastClock and t>=ride.lastClock and t-ride.lastClock<=8
         and UnitOnTaxi==ride.taxiReader and UnitGUID==ride.guidReader and UnitFactionGroup==ride.sideReader
         and sameBookingOwner(ride.booking) and onTaxi()==true) then return false end
+    -- A late speed witness or prior loading screen ends permission to
+    -- learn, but an exact itinerary can still support the same estimate.
+    -- Require the same ordinary speed and early landing observer on
+    -- each side of a display-only transfer. Never restore the write key.
+    if not ride.key then
+        if ride.earlyHookChanged or not landingHookToken or TaxiRequestEarlyLanding~=earlyHook then return false end
+        local factor,boost=speed()
+        if not factor or factor~=ride.factor or boost~=ride.boost then return false end
+    end
     return ride.duration and ride.since and t-ride.since<ride.duration
 end
 flightEvent=function(_, event, initialLogin, reloading)
@@ -2150,6 +2160,7 @@ flightEvent=function(_, event, initialLogin, reloading)
             or initialLogin~=false or reloading~=false) then riding=nil end
         if crossing and not trip and not pending and continuing(riding) then
             crossing=nil
+            riding.displayKey=riding.key or riding.displayKey
             riding.key,riding.speedReceipt,riding.ownsDisplay=nil,nil,nil
             riding.departureObserved=false
             trip=riding
