@@ -708,7 +708,9 @@ local function transform(D,point,checkHeight,asOrigin,retainedBlank,checkPositio
             local u,v
             if pos and (not issecretvalue or not issecretvalue(pos)) then u,v=call(pos.GetXY,pos) end
             local nativeMatch=finite(u) and finite(v) and abs(u-point.x)<=.000001 and abs(v-point.y)<=.000001
-            if bodyDifference or not nativeMatch then
+            -- A confirmed blank has no u,v for the two-sample proof.
+            -- Preserve the independent body veto and the retained-XY checks.
+            if not blankOK and (bodyDifference or not nativeMatch) then
                 -- The two native position readers can be sampled on
                 -- different frames. Refusing a small, same-cell displacement
                 -- discards the verified route throughout ordinary movement.
@@ -750,8 +752,8 @@ local function transform(D,point,checkHeight,asOrigin,retainedBlank,checkPositio
                     return true
                 end
                 if sameCellProof() then nativeMatch,near,bodyDifference=true,false,false end
-                if bodyDifference then return end
             end
+            if bodyDifference then return end
             -- A positively readable contradictory parent sample is never
             -- replaced. If the parent has no sample or a loading sentinel,
             -- prove the same point through the active child chart.

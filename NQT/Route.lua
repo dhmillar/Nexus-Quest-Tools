@@ -5255,7 +5255,7 @@ function watchedSwitch.ink.atHead(p,t,d,path,x,y,z,w)
     local r=A>I and 2 or A<I and 1 or B>J and 8 or 4
     return math.floor(m/f)%2==1 and math.floor(M/r)%2==1
 end
-function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap)
+function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap,checkLeg)
     local t=p and p.atomicInk
     local old=p and p.snapshot
     local path=old and old.path
@@ -5531,12 +5531,18 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap)
                 if finite(W) and W==w and finite(X) and finite(Y) then return X,Y end
             end
         end
+        local priorLeg
         for i=math.max(1,segment-3),math.min(#points-1,segment+8) do
             local X,Y=ground(points[i]);local A,B=ground(points[i+1])
             if X and A then
                 local dx,dy=A-X,B-Y
                 local len=dx*dx+dy*dy
                 local f=len>0 and math.max(0,math.min(1,((bx-X)*dx+(by-Y)*dy)/len)) or 0
+                if (checkLeg or d.xyProbe) and i==segment and segment==p.minimapSegment and f>0 and f<1
+                    and points[i].map==p.map and points[i+1].map==p.map and finite(t.x) and finite(t.y) then
+                    local before=(t.x-X)*dx+(t.y-Y)*dy
+                    if before>0 and before<len then priorLeg=i end
+                end
                 if (bx-X-dx*f)^2+(by-Y-dy*f)^2<=3.5^2 or i==1 and f==0 and d.committedDry and len>0
                     and ((bx-X)*dy-(by-Y)*dx)^2<=3.5^2*len
                     and watchedSwitch.ink.atHead(p,t,d,path,x,y,z,w) then
@@ -5648,6 +5654,37 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap)
                 end
             end
         end
+        -- Hold only the already drawn pair. A published walk can be valid
+        -- beside its first diagonal while stock player XY alone is blank.
+        -- Require the very same signed cell and leg, never a pending solve.
+        if priorLeg and published and retainedXY and cleanBlank and t.markerReceipt
+            and not (stationary or d.atomicPending or d.markerGap or chartGap or ownerGap or t.micro)
+            and (t.source=="selected" or t.source=="nearby") and p==watchedSwitch.ink.committed
+            and math.floor(x/step-D.tx*D.cells)==math.floor(t.x/step-D.tx*D.cells)
+            and math.floor(y/step-D.ty*D.cells)==math.floor(t.y/step-D.ty*D.cells)
+            and (x-t.x)^2+(y-t.y)^2<=3.5^2 and providerCurrent() then
+            if checkLeg then
+                d.xyProbe,d.minimapSegment=true,priorLeg
+                return false
+            end
+            if not (d.xyProbe and d.minimapSegment==priorLeg
+                and watchedSwitch.ink.markerCurrent(t,goal,false)=="current"
+                and call(watchedSwitch.ink.objectiveRows,t.log,q,t.markerReceipt.rows)==t.markerReceipt.rows) then return false end
+            local function blank(ok,...)
+                local value=...
+                return ok and select("#",...)==1 and ordinary(value) and value==nil
+            end
+            if not blank(pcall(t.position,p.map,"player")) then return false end
+            local q2,s2=watchedSwitch.ink.ownerNow(t,d)
+            local ok,a,b,c,e=pcall(t.body,"player")
+            d.xyConfirmed=true
+            return ok and finite(a) and finite(b) and finite(c) and finite(e)
+                and a==x and b==y and c==z and e==w and finite(q2) and q2==q and ordinary(s2) and s2==source
+                and currentChart() and p.atomicInk==t and AT.char==t.character and AT.db==t.settings
+                and C_Map==t.maps and t.maps.GetPlayerMapPosition==t.position and C_QuestLog==t.log
+                and AT.GetCaveWorldReaders==t.reader and AT.NQTDB==t.atlas and t.atlas.Current71542Worlds[w]==D
+                and providerCurrent()
+        end
         return watchedSwitch.diag.reject("atomic-old-corridor-not-reproved")
     end
     if not chartGap and not blankPosition and published and finite(now) then
@@ -5716,7 +5753,12 @@ function watchedSwitch.ink.blankData(p,quest,deferDualProof)
         d.markerGap=t.markerReceipt;d.dualGap=true;d.atomicPending=true
         return d
     end
-    if watchedSwitch.ink.current(p,d,false,true) and painted==p and currentPath==path then return d end
+    if watchedSwitch.ink.current(p,d,false,true,nil,not deferDualProof) and painted==p and currentPath==path then return d end
+    if d.xyProbe and painted==p and currentPath==path then
+        -- A second result is exclusively for pendingPaint, never a drawable
+        -- replacement or a source of route progress or distance.
+        return nil,d
+    end
 end
 
 -- A raw chart gap is different from a blank scoped position. Only
@@ -7476,6 +7518,14 @@ function watchedSwitch.ink.pendingPaint(p,quest,pending,motion)
         if not d then return false end
         d.holdPlacement=owner.placement
         if not ink.current(p,d,false) then return false end
+    elseif type(pending)=="table" and pending.xyProbe then
+        -- Repeat the complete blank-position proof after both live bank
+        -- checks. Neither a generic corridor pass nor a new plan suffices.
+        local d=pending
+        if not (d.path==currentPath and d.path==p.snapshot.path
+            and d.minimapSegment==p.minimapSegment and p.minimapSegment==p.snapshot.segment
+            and ink.current(p,d,false,true) and d.xyConfirmed and d.path==currentPath
+            and not ink.retiring and not ink.plan and not AT.routeInkPair) then return false end
     elseif not ink.layeredOwnerGap(p,quest,true,pending) then return false end
     if p~=painted or p~=ink.committed or map~=WorldMapFrame or scopeQuest~=quest then return false end
     watchedSwitch.frozenInk=true
@@ -7674,7 +7724,10 @@ local function draw(diagnostic)
         and oldPaint and oldPaint.atomicInk and (oldPaint.atomicInk.source=="selected" or oldPaint.atomicInk.source=="nearby" or oldPaint.atomicInk.source=="hud" or oldPaint.atomicInk.source=="order" or oldPaint.atomicInk.source=="watched" or oldPaint.atomicInk.source=="waypoint" and scopeWaypoint)
         and not (scopeGuide or scopeTurnIn or exteriorWake) then
         if watchedSwitch.ink.holdBlank(oldPaint,quest) then return end
-        local recovered=watchedSwitch.ink.blankData(oldPaint,quest)
+        local recovered,probe=watchedSwitch.ink.blankData(oldPaint,quest)
+        if probe and watchedSwitch.ink.pendingPaint(oldPaint,quest,probe) then
+            return nil,nil,nil,nil,nil,true
+        end
         if not recovered then
             if watchedSwitch.ink.holdBlankChart(oldPaint,quest) then return end
             recovered=watchedSwitch.ink.blankChartData(oldPaint,quest)

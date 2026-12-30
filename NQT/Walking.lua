@@ -93,26 +93,33 @@ end
 
 -- On Forever a native pin can still be placed after Blizzard switches which
 -- thing is super-tracked. Placement, not super-tracking, owns navigation.
+-- A missing pin is common during quest travel. Keep the read protected
+-- and live, without creating a per-read closure or an empty point.
+local function readNativePinXY(pin)
+    local pos=pin.position
+    if not clean(pos) or not pos then return end
+    local x,y=pos:GetXY()
+    return x,y
+end
+local function readNativePin()
+    local pin=C_Map and C_Map.GetUserWaypoint and C_Map.GetUserWaypoint()
+    if not clean(pin) then return nil,nil,true end
+    if not pin then return nil,nil,nil,pin==nil end
+    local chart=pin.uiMapID
+    -- Preserve a known chart even when a later position getter throws.
+    local ok,x,y=pcall(readNativePinXY,pin)
+    if not finite(chart) or chart<=0 or chart%1~=0 then return nil,nil,true end
+    if not ok or not finite(x) or not finite(y) or x<0 or x>1 or y<0 or y>1 or (x==0 and y==0) then
+        return nil,chart
+    end
+    return {map=chart,x=x,y=y}
+end
 local function rawNativeWaypoint()
-    local chart,hidden,definiteNil
-    local ok,id,x,y=pcall(function()
-        local pin=C_Map and C_Map.GetUserWaypoint and C_Map.GetUserWaypoint()
-        if not clean(pin) then hidden=true;return end
-        if not pin then definiteNil=pin==nil;return end
-        chart=pin.uiMapID
-        local pos=pin.position
-        -- A returned waypoint object is not the same as a readable nil.
-        -- Scoped projection still gets first refusal when its chart is known.
-        if not clean(pos) or not pos then hidden=true;return end
-        local x,y=pos:GetXY()
-        if not finite(chart) or chart<=0 or chart%1~=0
-            or not finite(x) or not finite(y) then hidden=true end
-        return chart,x,y
-    end)
-    local point={map=id,x=x,y=y}
-    if ok and goodPlace(point) and (x~=0 or y~=0) then return point end
-    if finite(chart) and chart>0 and chart%1==0 then return nil,chart end
-    return nil,nil,not ok or hidden,definiteNil
+    local ok,point,chart,hidden,definiteNil=pcall(readNativePin)
+    if not ok then return nil,nil,true,nil end
+    if point then return point end
+    if chart then return nil,chart end
+    return nil,nil,hidden,definiteNil
 end
 
 local nativeEventGuard,nativeClearedReceipt
