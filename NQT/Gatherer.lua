@@ -1920,12 +1920,17 @@ function world.bindFar(u,e,prior)
     -- witnessed soft target. Only the immediately following ADD qualifies.
     if old and (prior or not old.nextGUID or old.nextGUID~=e.guid or old.token~=u
         or old.epoch+1~=world.epoch or e.epoch~=world.epoch or old.rebound) then return end
-    if world.busy or world.block or not inWorld or not enabled() or not e.cursor or not e.guid or not e.positive
-        or read(UnitIsInInteractRange,SOFT)~=false then return end
+    if world.busy or world.block or not inWorld or not enabled() or not e.cursor or not e.guid or not e.positive then return end
+    local range=read(UnitIsInInteractRange,SOFT)
+    -- An ADD can identify a different, farther node while the outgoing
+    -- object is still within reach. Keep only the address for a matching
+    -- focus change. Both current ranges must then prove far as usual.
+    if range~=false and (range~=true or prior or old or not outOfCombat()
+        or read(UnitIsInInteractRange,u)~=false) then return end
     local focus=pendingObject(SOFT)
-    if not focus or focus=="" or prior and focus~=e.guid then return end
+    if not focus or focus=="" or prior and focus~=e.guid or range and focus==e.guid then return end
     local r=world.focus()
-    if not r or r.direct or r.near or r.guid~=focus or read(canaccessvalue,u)~=true then return end
+    if not r or r.direct or r.near~=range or range and r.combat or r.guid~=focus or read(canaccessvalue,u)~=true then return end
     if prior and (not rawequal(prior.api,r.api) or not rawequal(prior.get,r.get) or prior.combat~=r.combat) then return end
     local p=inquiry(r.api,r.get,u)
     if not p then return end
