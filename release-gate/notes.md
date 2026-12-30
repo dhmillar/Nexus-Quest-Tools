@@ -1,5 +1,5 @@
-## Party objective and quest completion announcements
+## Gatherer mixed interaction ranges
 
-- Keep bounded confirmation for a positively observed, held partial objective advance reported by bag or quest-log updates before the next scoped quest-watch event.
-- Subsequent ordinary finished rows can confirm objective and final quest announcements before hand-in. Existing audience, held-row, unique identity and duplicate controls remain in force. No new polling.
-- Offline modeled event-order regressions corrected; live party chat delivery is not verified.
+- Retain one positively identified far gathering-object address when the current different soft-interact target is near, out of combat.
+- Draw only after a matching current focus change with renewed public identity, range, profession and art checks. No new polling, scan or retained geometry.
+- Offline modeled regression corrected; actual game-world marker visibility not verified.

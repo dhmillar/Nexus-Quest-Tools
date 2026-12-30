@@ -1,37 +1,35 @@
+--- a/NQT/Gatherer.lua
++++ b/NQT/Gatherer.lua
+@@ -1920,12 +1920,17 @@
+     -- witnessed soft target. Only the immediately following ADD qualifies.
+     if old and (prior or not old.nextGUID or old.nextGUID~=e.guid or old.token~=u
+         or old.epoch+1~=world.epoch or e.epoch~=world.epoch or old.rebound) then return end
+-    if world.busy or world.block or not inWorld or not enabled() or not e.cursor or not e.guid or not e.positive
+-        or read(UnitIsInInteractRange,SOFT)~=false then return end
++    if world.busy or world.block or not inWorld or not enabled() or not e.cursor or not e.guid or not e.positive then return end
++    local range=read(UnitIsInInteractRange,SOFT)
++    -- An ADD can identify a different, farther node while the outgoing
++    -- object is still within reach. Keep only the address for a matching
++    -- focus change. Both current ranges must then prove far as usual.
++    if range~=false and (range~=true or prior or old or not outOfCombat()
++        or read(UnitIsInInteractRange,u)~=false) then return end
+     local focus=pendingObject(SOFT)
+-    if not focus or focus=="" or prior and focus~=e.guid then return end
++    if not focus or focus=="" or prior and focus~=e.guid or range and focus==e.guid then return end
+     local r=world.focus()
+-    if not r or r.direct or r.near or r.guid~=focus or read(canaccessvalue,u)~=true then return end
++    if not r or r.direct or r.near~=range or range and r.combat or r.guid~=focus or read(canaccessvalue,u)~=true then return end
+     if prior and (not rawequal(prior.api,r.api) or not rawequal(prior.get,r.get) or prior.combat~=r.combat) then return end
+     local p=inquiry(r.api,r.get,u)
+     if not p then return end
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2546
-+## Version: 1.5.2547
+-## Version: 1.5.2547
++## Version: 1.5.2548
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/PartyProgress.lua
-+++ b/NQT/PartyProgress.lua
-@@ -2221,7 +2221,7 @@
-                     or previous.completed~=false or previous.label~=label
-                     or state.rows[index]~=previous then return end
-                 if signal.watch then
--                    if previous.partialTree~="watch" then return end
-+                    if previous.partialTree~="watch" and previous.partialTree~="log" then return end
-                 elseif signal.tree~=previous.partialTree or signal.label~=label
-                     or signal.count~=previous.total or signal.total~=previous.total then return end
-                 if signal.unique==nil then signal.unique=uniqueProgress(state.rows,false) end
-@@ -2731,6 +2731,14 @@
-                             and number(previous.observedCount) and count>previous.observedCount
-                             and not state.inertProof and prior[qid]==state and sameProof(sessionProof) then
-                             retryObjective(qid,state,i,previous,label,count)
-+                            -- A bag or log scan may see a real partial advance
-+                            -- before the next scoped watch notification. Retain
-+                            -- only its held counter for that one bounded recheck.
-+                            if logProgress and previous.heldSample and not quiet
-+                                and not state.completed and previous.observedCount>=0
-+                                and previous.earlyWakeCount==count and rows[i]==previous then
-+                                previous.partialTree,previous.partialCount="log",count
-+                            end
-                         end
-                     end
-                     if allow and total>0 and count>=total and label and previous.label==label then
