@@ -1,9 +1,10 @@
-## Escort quest warnings
+## Flight itinerary continuity
 
-- Preserve an already-validated manual escort offer's advisory warning across changes to a different quest, while invalidating any pending click consent. Only the exact same visible, eligible, unheld offer qualifies. Same-quest changes, panel closure, unknown identity, native automatic acceptance and invalid evidence still cancel. No automatic acceptance or new polling, events, or timers.
-- Verified 366 modeled grouped-to-solo situations and nine additional early timing cases, alongside previous direct and shared-offer regressions using the pinned Forever UI source. In-game behavior remains unconfirmed.
+- Preserve the positively confirmed taxi departure when a loading transition begins before the next render update. Requires the exact same itinerary, owner, current native clock and supported duration; continuation is estimated. Unknown itineraries or durations, full UI reload, canceled/early landing, and stale or conflicting evidence remain unavailable rather than guessing.
+- 60/60 modeled before-frame recoveries, 60 existing synchronous cases, 76 adverse controls and 640 catalog comparisons. In-game behavior remains unconfirmed.
 
-## Friendly NPC raid symbols
+## Gatherer visibility
 
-- Center the existing 44×44 raid symbol above the positively identified friendly NPC replacement caption when Blizzard intentionally hides the native name. Restores the stock symbol on release and respects current ownership, visibility, combat and third-party constraints. This does not modify enemy plates or quest punctuation.
-- 96 modeled centered placements, 1,280 retained layout cases, 42 exclusions and 18 height settings. Actual in-game display remains unconfirmed.
+- Preserve a positively verified native gathering-object address when the current matching token reports gathering cursor art but the soft-interact cursor initially returns ordinary false. Drawing still requires fresh positive soft cursor art, exact catalog/identity and profession, and current visible native host. No extra timers, hidden-object discovery, range policy or automatic interaction.
+- Prevent configured vertical offsets pushing verified visible object markers entirely outside the viewport. Saved offset and X remain unchanged. Some extreme-edge clipping can still occur.
+- In offline source-based replays, centered marker recovery improved from 0/54 to 54/54 and moving visibility from 0/900 to 900/900; movement edge clipping improved from 678/4,320 fully offscreen to zero. Negative and historical tests retained. Actual in-game behavior remains unconfirmed.

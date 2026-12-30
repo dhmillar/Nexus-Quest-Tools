@@ -1,107 +1,206 @@
---- a/NQT/EscortConfirm.lua
-+++ b/NQT/EscortConfirm.lua
-@@ -205,6 +205,7 @@
-     method(UIErrorsFrame,"AddMessage",text,1,.75,.2,1)
-     return true
+--- a/NQT/FlightCountdown.lua
++++ b/NQT/FlightCountdown.lua
+@@ -67,7 +67,7 @@
+ local pinHookHost,pinHookMethod,pinHookToken,lastGlobalBooking
+ local hookFlightPins,pinGeneration,pinSeen,pinArmTicket=nil,0,nil,nil
+ local listening = false
+-local boardOpen, crossing
++local boardOpen, crossing, loadingRide
+ local tick,flightEvent
+ local updateWanted=false
+ local updateRetry,updateGeneration=nil,0
+@@ -655,7 +655,7 @@
+     if not ok or type(issecretvalue)=="function" and issecretvalue(v) then return nil,false end
+     return v,true
  end
-+local pendingWarning
- local function checkOfferWarning()
-     offerSerial=offerSerial+1
-     local serial=offerSerial
-@@ -251,6 +252,7 @@
-         local attempt=0
-         local delays={0,.10,.25}
-         local function retry()
-+            if pendingWarning==r then pendingWarning=nil end
-             if serial~=offerSerial or not enabled() or not sameOffer(r) then return end
-             local current=read(GetQuestID)
-             if qid(current) and current~=id then return end
-@@ -258,9 +260,13 @@
-             if not sameOffer(r) then return end
-             if qid(current) and passiveOfferWarning(id) and not (grouped()==true and lateStock()) then return end
-             attempt=attempt+1
--            if delays[attempt] then pcall(C_Timer.After,delays[attempt],retry) end
-+            if delays[attempt] and sameOffer(r) then
-+                pendingWarning=r
-+                pcall(C_Timer.After,delays[attempt],retry)
-+            end
+-tick=function(_, elapsed)
++tick=function(_, elapsed, departing)
+     -- A refused removal can leave the native callback installed. It may
+     -- repair only its own script, without repeatedly ending/hiding rides
+     -- or touching another timer's compatibility state.
+@@ -814,6 +814,7 @@
+             trip.ownerAt,trip.guidReader,trip.sideReader=t,UnitGUID,UnitFactionGroup
          end
-         attempt=1
-+        if sameOffer(r) then r.id=id;pendingWarning=r end
-         pcall(C_Timer.After,delays[attempt],retry)
      end
++    if departing then return end -- boarding proof only, never paint during unload
+     if type(trip.since) ~= "number" then endTrip(); return end
+     -- The elapsed clock and taxi-reader receipt are per actual ride.
+     -- A replaced provider or backwards clock cannot shorten a recorded
+@@ -1532,6 +1533,7 @@
  end
-@@ -508,6 +514,20 @@
-             end
-             return
+ 
+ local function take(slot)
++    loadingRide=nil
+     local status=statusColdBooking
+     statusColdBooking=nil
+     if not enabled() then return end
+@@ -1824,6 +1826,7 @@
+     local token={}
+     local ok=acceptedHook("TaxiRequestEarlyLanding",function()
+         if landingHookToken~=token or TaxiRequestEarlyLanding~=earlyHook then return end
++        loadingRide=nil
+         if trip then trip.cancelled,trip.early,trip.duration=true,true,nil end
+         if pending then pending.cancelled,pending.early=true,true end
+         if dormant then dormant.cancelled,dormant.early=true,true end
+@@ -1889,7 +1892,6 @@
+ 
+ -- Only bridge a short same-session loading screen on a ride that was
+ -- positively boarded. Never infer an itinerary from UnitOnTaxi alone.
+-local loadingRide
+ local function continuing(ride)
+     local t,reader=clock()
+     if not (ride and ride.confirmed and ride.booking and ride.key and ride.toName
+@@ -1900,7 +1902,7 @@
+         and sameBookingOwner(ride.booking) and onTaxi()==true) then return false end
+     return ride.duration and ride.since and t-ride.since<ride.duration
+ end
+-flightEvent=function(_, event)
++flightEvent=function(_, event, initialLogin, reloading)
+     if loadingRide and event~="PLAYER_ENTERING_WORLD" and event~="ADDON_LOADED" then loadingRide=nil end
+     if not listening or not enabled() then return end
+     if not trip or trip.dismissed then hideEndedDisplay(trip) end
+@@ -2095,6 +2097,7 @@
+             armTicks(true)
          end
-+        -- Quest-log changes for a different ID need not close an NPC offer.
-+        -- Invalidate any click consent, but keep the existing warning only
-+        -- while the exact same manual detail is still positively readable.
-+        if event=="QUEST_REMOVED" or event=="QUEST_ACCEPTED" or event=="QUEST_TURNED_IN" then
-+            local offer=guardedEscortId or pendingWarning
-+            if offer and qid(sender) and sender~=offer.id and enabled() then
-+                local owner=guardedEscortId and guardedEscortId.owner or pendingWarning
-+                if sameOffer(owner) and manualOffer(offer.id) and sameOffer(owner) then
-+                    clear()
-+                    return
-+                end
+     elseif event == "PLAYER_CONTROL_GAINED" then
++        if pending then pending.controlReturned=true end
+         if current then current.preCloseLoss=nil end
+         if trip then
+             trip.gainedAt = clock()
+@@ -2143,6 +2146,8 @@
+     elseif event == "PLAYER_ENTERING_WORLD" then
+         local riding=loadingRide
+         loadingRide=nil
++        if riding and (type(issecretvalue)=="function" and (issecretvalue(initialLogin) or issecretvalue(reloading))
++            or initialLogin~=false or reloading~=false) then riding=nil end
+         if crossing and not trip and not pending and continuing(riding) then
+             crossing=nil
+             riding.key,riding.speedReceipt,riding.ownsDisplay=nil,nil,nil
+@@ -2154,7 +2159,22 @@
+             crossing=nil
+         else resumePartial() end
+     elseif event == "PLAYER_LEAVING_WORLD" or event == "PLAYER_DEAD" then
+-        if event=="PLAYER_LEAVING_WORLD" and continuing(trip) then loadingRide=trip end
++        if event=="PLAYER_LEAVING_WORLD" then
++            -- A positive control-loss event arms the next update. A loading
++            -- screen may start before that update runs. Settle the same
++            -- witnessed booking without drawing or learning across the load.
++            local request=pending
++            if currentBuild and build=="71619" and request and not trip and not dormant
++                and not request.controlReturned and not request.cancelled and not request.early
++                and not request.closing and request.booking and request.chain and request.lostAt
++                and request.requestTaxi==UnitOnTaxi and request.lostClock==request.requestClock
++                and request.lostAt>=request.at and sameBookingOwner(request.booking) and onTaxi()==true then
++                local now,reader=clock()
++                if now and reader==request.lostClock and now>=request.lostAt and now-request.lostAt<=.25
++                    and pending==request and not trip then tick(frame,.15,true) end
 +            end
++            if (not request or trip==request) and continuing(trip) then loadingRide=trip end
 +        end
-+        pendingWarning=nil
-         guardedEscortId=nil
-         if event=="QUEST_DETAIL" then
-             clear();AT.RefreshEscortConfirm();checkOfferWarning();return
+         crossing=event=="PLAYER_LEAVING_WORLD" and trip and onTaxi()==true
+             and (trip.dismissed and "dismissed" or "active")
+         current, boardOpen, coldBoard = nil, nil, nil
+--- a/NQT/Gatherer.lua
++++ b/NQT/Gatherer.lua
+@@ -1090,6 +1090,7 @@
+     -- cursor/identity. A conflicting explicit category requires exact ID.
+     local known,contradiction=catalogKind(unit,kind=="quest" or kind=="loot")
+     if contradiction then return nil end
++    if known and not hasCursor then return known,false,false end
+     if known then return known,blocked==true end
+     -- A cursor is an artwork receipt, not a quest relationship. With
+     -- ordinary false, require a positively identified interactable object
+@@ -1748,7 +1749,7 @@
+     x,y=x*ps/us,y*ps/us
+     if not (w>0 and w<math.huge and h>0 and h<math.huge and ps<math.huge and us<math.huge
+         and x>=0 and y>=0 and x<=w and y<=h) then return false end
+-    return true,x,y
++    return true,x,y,h,us/ps
+ end
+ local function exactToken(api,get,p,alias,g,token)
+     if not token then return true end
+@@ -1927,7 +1928,17 @@
+     if prior and (not rawequal(prior.plate,p) or not rawequal(e.cursor,SetUnitCursorTexture)) then return end
+     if world.join(r,u,p) and r.epoch==world.epoch and world.units[u]==e then
+         local kind,_,cursor=classify(SOFT)
+-        if cursor and (kind=="herb" or kind=="ore") and r.epoch==world.epoch then
++        if kind~="herb" and kind~="ore" then return end
++        -- The native ADD token can have gathering art before softinteract.
++        -- Bind the address only on an exact catalog match and ordinary false.
++        -- Drawing still needs a fresh positive soft cursor in world.category.
++        if not cursor then
++            local record=catalogIDs[objectID(r.guid)]
++            if cursor~=false or not record or record[1]~=kind or not world.join(r,u,p) then return end
++            local tokenKind,_,painted=classify(u)
++            if not painted or tokenKind~=kind or not world.join(r,u,p) then return end
++        end
++        if r.epoch==world.epoch and world.units[u]==e then
+             e.farPlate,e.farAPI,e.farReader,e.farKind=p,r.api,r.get,kind
+         end
+     end
+@@ -2040,7 +2051,12 @@
+         or not world.unseen(token) or world.units[token] or world.removed or read(canaccessvalue,token)~=true
+         or not world.join(r,token,r.plate)) then return false end
+     if detached and not r.unit and not r.cursorReader and not world.join(r,token,r.plate) then return false end
+-    return nativeCenter(r.plate,r.screen or alpha==0) and r.epoch==world.epoch
++    local visible,_,y,height,ratio=nativeCenter(r.plate,r.screen or alpha==0)
++    r.down,r.up=nil,nil
++    if not r.screen and y and height and ratio and ratio>0 and ratio<math.huge then
++        r.down,r.up=y*ratio,(height-y)*ratio
++    end
++    return visible and r.epoch==world.epoch
+ end
+ function world.category(r)
+     if not r.near then
+@@ -2141,13 +2157,27 @@
+ end
+ function world.place(m,r,key,size,offset)
+     local base,point,x,y=r.plate,"CENTER",0,0
++    local down,up=r.down,r.up
+     if r.screen then
+-        local ok,sx,sy=nativeCenter(r.plate,true)
++        local ok,sx,sy,height=nativeCenter(r.plate,true)
+         if not ok then return false end
+         base,point,x,y=UIParent,"BOTTOMLEFT",sx,sy
+-    end
+-    y=y+offset
+-    if key=="arrow" then y=y+arrowY(size,clock()) end
++        down,up=sy,height-sy
++    end
++    -- Limit only the outward offset at a visible viewport edge. Keep
++    -- the native X, never reverse the shift or move an offscreen host.
++    local shift=offset
++    if key=="arrow" then shift=shift+arrowY(size,clock()) end
++    if down and up then
++        local half=size*.5
++        if shift<0 and down+shift<half then shift=math.min(0,half-down)
++        elseif shift>0 and up-shift<half then shift=math.max(0,up-half) end
++    end
++    if not r.screen and key~="arrow" then
++        if r.placedShift==shift then return true end
++        r.placedShift=shift
++    end
++    y=y+shift
+     if anchorIs(m,"CENTER",base,point,x,y)==true then return true end
+     local ok,denied=ownAttempt(m,"ClearAllPoints")
+     if not ok then return false,denied end
+@@ -2320,7 +2350,7 @@
+     local r,m=world.receipt,world.activeRoot
+     if not r or not m then return end
+     if not world.valid(r) or method(m,"GetParent")~=(r.screen and UIParent or r.plate)
+-        or ((r.screen or activeStyle=="arrow") and not world.place(m,r,activeStyle,m.size,m.offset)) then
++        or not world.place(m,r,activeStyle,m.size,m.offset) then
+         hide();return
+     end
+     pcall(pulseGlow,m.art[activeStyle],clock())
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2537
-+## Version: 1.5.2538
+-## Version: 1.5.2538
++## Version: 1.5.2539
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/VendorIcons.lua
-+++ b/NQT/VendorIcons.lua
-@@ -3275,7 +3275,7 @@
-         receipt.mark=nil
-     end
- end
--function npcHealth.centerMark(token,plate,guid,stock,receipt,seen)
-+function npcHealth.centerMark(token,plate,guid,stock,receipt,seen,fallback)
-     local host=npcHealth.read(stock,"RaidTargetFrame")
-     if not npcHealth.captionChild(host,stock,"Frame") or safe(host.IsVisible,host)~=true then return end
-     local art=npcHealth.read(host,"RaidTargetIcon")
-@@ -3293,7 +3293,12 @@
-     local name=npcHealth.read(stock,"name")
-     if not npcHealth.captionChild(name,stock,"FontString") then return end
-     local compact=compactLabels[name]
-+    -- Stock may hide the name independently of the raid target. Only
-+    -- follow the replacement caption drawn for this plate in this pass.
-     local label=compact and compact.text or name
-+    if fallback and safe(name.IsShown,name)==false and captionOwned(fallback) then
-+        label=fallback.text
-+    end
-     local value=clean(safe(UnitName,token))
-     if not value or value=="" or clean(safe(label.GetText,label))~=value
-         or safe(label.IsVisible,label)~=true or safe(label.IsAnchoringRestricted,label)~=false then return end
-@@ -3741,7 +3746,7 @@
-                         end
-                         if canFallback and actual==e.labelName then raidCaption=drawFallbackCaption(e.plate,actual,size,bar,shifted) end
-                         if raidCaption then
--                            captionSeen[e.plate]=true
-+                            captionSeen[e.plate]=captionFallback[e.plate]
-                             -- The fallback caption owns the same friendly NPC artwork.
-                             if not exactHealth then stockHealthRegions(e.plate,duplicates) end
-                             for label in pairs(candidates) do
-@@ -3767,7 +3772,7 @@
-             local receipt=stock and npcHealth.clears[stock]
-             if receipt and receipt.plate==plate and receipt.guid==guid and receipt.token==token
-                 and not receipt.cleared and cursorEditable(stock) then
--                npcHealth.centerMark(token,plate,guid,stock,receipt,raidSeen)
-+                npcHealth.centerMark(token,plate,guid,stock,receipt,raidSeen,captionSeen[plate])
-             end
-         end
-     end
