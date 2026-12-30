@@ -2209,8 +2209,7 @@ do
             if not previous or not label then return end
             if early~=nil and previous.earlyWakeCount==early then
                 local activeTicket=objectiveRetries[qid]
-                -- Share only the timer created during this same synchronous event.
-                if not signal or (activeTicket and activeTicket.signal~=signal) or not previous.heldSample
+                if not signal or not previous.heldSample
                     or previous.partialCount~=early or previous.observedCount~=early
                     or previous.completed~=false or previous.label~=label
                     or state.rows[index]~=previous then return end
@@ -2220,6 +2219,18 @@ do
                     or signal.count~=previous.total or signal.total~=previous.total then return end
                 if signal.unique==nil then signal.unique=uniqueProgress(state.rows,false) end
                 if not signal.unique or not signal.unique[index] then return end
+                if activeTicket and activeTicket.signal~=signal then
+                    -- The final criteria event can overtake the partial check.
+                    -- Keep that exact row on its original clock. A watch alone
+                    -- cannot extend the check, and the event never grants credit.
+                    local slot=activeTicket.slots[index]
+                    if signal.watch or activeTicket.state~=state or not slot or slot.row~=previous
+                        or not slot.early or slot.earlyCount~=early or slot.label~=label then return end
+                    previous.partialTree,previous.partialCount=nil,nil
+                    activeTicket.reopened=true
+                    slot.reopened,slot.late,slot.finalSignal=true,true,true
+                    return
+                end
                 reopened=true
             elseif previous.retryUsed then return end
         end
@@ -2276,6 +2287,18 @@ do
             -- Keep the existing second check only for an ordinary missing
             -- result. Never grant credit, restart a spent ticket or retry
             -- through a denied reader, a changed audience or stale owner.
+            local function armLate(slots)
+                if not current() or lateRetries[qid] then finish();return end
+                -- Free the regular lane for new objectives during this one
+                -- last check. Neither ticket can retire the other.
+                local n=0;for _ in pairs(lateRetries) do n=n+1 end
+                if n>=16 then finish();return end
+                finish()
+                lane=lateRetries;lane[qid]=ticket
+                ticket.slots,ticket.wholeRows,ticket.attempt=slots,nil,3
+                if armAfter(.65,settle) then return end
+                finish()
+            end
             local function readRows()
                 local ok,list=pcall(ticket.proof.objectives,qid)
                 if ok and ordinary(list) and current() then
@@ -2295,6 +2318,12 @@ do
                     if list==nil and ticket.attempt<2 then
                         ticket.attempt=ticket.attempt+1
                         if armAfter(.65,settle) then return end
+                    elseif list==nil and ticket.attempt==2 and ticket.reopened then
+                        local late
+                        for i,slot in pairs(ticket.slots) do
+                            if slot.finalSignal then late=late or {};late[i]=slot end
+                        end
+                        if late then armLate(late);return end
                     end
                 end
                 finish()
@@ -2378,15 +2407,7 @@ do
                 if witness then state.finalReadyTried=true;ticket.wholeRows=witness;pending=true end
             end
             if current() then sendNext() end
-            if late and ticket.attempt==2 and current() and not lateRetries[qid] then
-                -- Free the regular lane for new objectives during this one
-                -- last check. Neither ticket can retire the other.
-                local n=0;for _ in pairs(lateRetries) do n=n+1 end
-                if n>=16 then finish();return end
-                finish()
-                lane=lateRetries;lane[qid]=ticket
-                ticket.slots,ticket.wholeRows,ticket.attempt=late,nil,3
-                if armAfter(.65,settle) then return end
+            if late and ticket.attempt==2 then armLate(late);return
             elseif pending and ticket.attempt<2 and current() then
                 ticket.attempt=ticket.attempt+1
                 if armAfter(.65,settle) then return end
