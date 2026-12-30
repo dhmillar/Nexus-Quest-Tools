@@ -847,6 +847,65 @@ function stockChartInk.zoom(pool,used,scale)
     return current()
 end
 
+-- Use exactly the same forward-only merge for budgeting and drawing.
+function stockChartInk.extends(ax,ay,bx,by,x,y)
+    local dx,dy=bx-ax,by-ay
+    local ex,ey=x-bx,y-by
+    local dot=dx*ex+dy*ey
+    return dot>0 and math.abs(dx*ey-dy*ex)<=dot*1e-10
+end
+
+-- Only the private, fully projected same-zone run is folded. Its vertices
+-- are immutable {u,v,outside} tuples: retry replaces a slot, never edits it.
+-- Check every slot and waypoint map, and test a raw edge against the live
+-- viewport on every use. No frame, visibility or ownership evidence is saved.
+function stockChartInk.fold(cache,way,map,first,last,fraction)
+    local e=cache.idleEdges or {vertices={}}
+    cache.idleEdges=e
+    local vertices=e.vertices
+    local reuse=e.first==first and e.last==last and e.fraction==fraction
+    for i=first,last do
+        if way[i].map~=map or not cache[i] then return end
+        if vertices[i-first+1]~=cache[i] then reuse=false end
+    end
+    local hit,px,py,hx,hy
+    local runs=0
+    if not reuse then e.first=nil end
+    for i=first,last do
+        local p=cache[i]
+        local x,y=p[1],p[2]
+        if not reuse then
+            if p[3] or not finite(x) or not finite(y) or x<0 or x>1 or y<0 or y>1 then return end
+            vertices[i-first+1]=p
+        end
+        if px then
+            if i==first+1 then px,py=px+(x-px)*fraction,py+(y-py)*fraction end
+            if not reuse and (x~=px or y~=py) then
+                if not hx or not stockChartInk.extends(hx,hy,px,py,x,y) then
+                    runs=runs+1
+                    if runs>64 then return end
+                    if runs==1 then e.x,e.y=px,py end
+                    hx,hy=px,py
+                end
+                e[2*runs-1],e[2*runs]=x,y
+            end
+            if not hit then
+                local a,b,c,d=clip(px,py,x,y)
+                hit=a and math.abs(a-c)+math.abs(b-d)>=.00001
+                if hit and reuse then break end
+            end
+        end
+        px,py=x,y
+    end
+    if not hit then return end
+    if not reuse then
+        if runs==0 then return end
+        e.first,e.last,e.fraction,e.count=first,last,fraction,runs
+    end
+    cache.idleEdges=nil -- detached until all region writes have returned
+    return e
+end
+
 local function line(i,w,h,ax,ay,bx,by,turnIn,artScale,waypoint,bounds,path)
     local x,y,u,v=clip(ax,ay,bx,by,bounds)
     if not x or (controller and x==u and y==v)
@@ -5805,22 +5864,26 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         -- A stock ScrollFrame already clips its child continuously during pan.
         -- Keep bounded, verified same-chart runs on that child between paints.
         -- Custom canvases and larger paths retain software viewport clipping.
-        local nativeBounds
+        local nativeBounds,fold
         if viewBounds~=stockChartInk.full and not (pad or m or stitch or ownCanvas or child or layered or flight)
-            and path.current71542Graph==true and last-first<=64 and snapshot.selected
+            and path.current71542Graph==true and snapshot.selected
+            and (last-first<=64 or last-first<=128 and snapshot.selected.map==id)
             and (snapshot.selected.map==id or (dryOverview and id==root and not (modeInk or chartInk)))
             and measurable(port) and measurable(canvas) and rawequal(port.Child,canvas)
             and stockChartInk.receipt(port.IsProtected,port,false)
             and stockChartInk.receipt(call(frameMember,port,"GetScrollChild"),port,canvas)
             and stockChartInk.receipt(canvas.GetParent,canvas,port) then
             nativeBounds=stockChartInk.full
-            for i=first,last do
-                if path.waypoints[i].map~=snapshot.selected.map then nativeBounds=nil;break end
+            local longer=last-first>64
+            if longer then
+                fold=stockChartInk.fold(points,path.waypoints,snapshot.selected.map,first,last,snapshot.fraction)
+                if not fold then nativeBounds=nil end
+            else
+                for i=first,last do
+                    if path.waypoints[i].map~=snapshot.selected.map then nativeBounds=nil;break end
+                end
             end
-            -- A small certified run can cross a corner of the continent viewport.
-            -- Let the stock child reveal the adjacent segments during native pan,
-            -- only for a complete one-zone projection with a visible intersection.
-            if nativeBounds and snapshot.selected.map~=id then
+            if nativeBounds and not longer and snapshot.selected.map~=id then
                 local hit,px,py
                 for i=first,last do
                     local x,y,out=at(i)
@@ -5857,7 +5920,18 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             end
             headX,headY,tailX,tailY=nil,nil,nil,nil
         end
-        for i=first,last-1 do
+        if fold then
+            local owner,x,y=points,fold.x,fold.y
+            for i=1,fold.count do
+                headX,headY=x,y
+                tailX,tailY=fold[2*i-1],fold[2*i]
+                x,y=tailX,tailY
+                flush()
+            end
+            if points==owner then owner.idleEdges=fold end
+        end
+        local stop=fold and first or last
+        for i=first,stop-1 do
             if child and child.localOnly and not a then break end
             local u,v,outside=at(i+1)
             if a and u then
@@ -5881,10 +5955,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                     if layered then flush() end
                     local extends=false
                     if headX and tailX==startX and tailY==startY then
-                        local dx,dy=tailX-headX,tailY-headY
-                        local ex,ey=u-startX,v-startY
-                        local dot=dx*ex+dy*ey
-                        extends=dot>0 and math.abs(dx*ey-dy*ex)<=dot*1e-10
+                        extends=stockChartInk.extends(headX,headY,tailX,tailY,u,v)
                     end
                     if not extends then flush();headX,headY=startX,startY end
                     tailX,tailY=u,v

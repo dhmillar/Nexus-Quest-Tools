@@ -602,6 +602,14 @@ local function hide(reason,authority)
     if frame then frame:Hide() end
 end
 
+-- Only an explicit ordinary nil is a missing heading. Errors, opaque
+-- values and absent results are not evidence for a new hold.
+function watchedSwitch.ink.headingRead(ok,...)
+    if not ok then return end
+    local angle=...
+    if finite(angle) then return angle end
+    if select("#",...)==1 and ordinary(angle) and angle==nil then return nil,true end
+end
 local function rotateEnabled()
     local uncertain
     if C_Minimap and C_Minimap.IsRotateMinimapIgnored then
@@ -1926,10 +1934,13 @@ local function data(quest,diagnostic)
     if not (frac(px, py) and (px ~= 0 or py ~= 0) and finite(w) and finite(h) and w > 0 and h > 0) then return end
     local rotating,uncertainRotation = rotateEnabled()
     local minimapProjection=ordinary(rotating) and type(rotating)=="boolean"
-    local heading = 0
+    local heading,missingFacing = 0,nil
     if minimapProjection and rotating then
-        heading = call(GetPlayerFacing)
-        if not finite(heading) then minimapProjection,heading=false,0 end
+        if type(GetPlayerFacing)=="function" then
+            heading,missingFacing=watchedSwitch.ink.headingRead(pcall(GetPlayerFacing))
+        else heading=nil end
+        if not heading then minimapProjection,heading=false,0 end
+        if uncertainRotation then missingFacing=nil end
     end
     local origin = {map=playerMap,x=px,y=py,coldCapitalSource=coldCapital==true or nil,
         surveyedNarrowOrigin=surveyedNarrow==true or nil,autoColdGoal=coldGoal,autoReadyBody=readyBody,
@@ -2018,7 +2029,7 @@ local function data(quest,diagnostic)
             return {insideTaskArea=true}
         end
     end
-    return {quest=quest, origin=origin, w=w, h=h, cosine=math.cos(heading), sine=math.sin(heading),
+    local routeData={quest=quest, origin=origin, w=w, h=h, cosine=math.cos(heading), sine=math.sin(heading),
         path=path, selected=original or selected, reason=why, minimapProjection=minimapProjection,
         exactObjectPoint=selectionSource=="nearby" and exactObjectPoint==true and not (scopeWaypoint
             or scopeGuide or scopeTurnIn or staging or recovered or metrics) and playerMap==rawChart,
@@ -2029,6 +2040,8 @@ local function data(quest,diagnostic)
         coldGround=coldGround==true,caveStaging=staging~=nil, rotating=minimapProjection and rotating,bodyX=bodyX,bodyY=bodyY,bodyCurrent=bodyCurrent,
         rawPlayerChart=rawChart,freshX=freshX,freshY=freshY,freshZ=freshZ,freshWorld=freshWorld,
         freshBody=freshBody,freshPosition=freshPosition,freshForward=freshForward,freshMaps=freshMaps}
+    if missingFacing then routeData.missingFacing=true end
+    return routeData
 end
 
 -- The retained values are only native drawing state. A fresh projection
@@ -5875,7 +5888,7 @@ end
 -- An ordinary empty automatic rank is not an instruction to cancel its
 -- still positively held, same native layered objective. Trim the last
 -- serialized signed suffix only; no planner or world-route publication.
-function watchedSwitch.ink.readCommittedCamera(t)
+function watchedSwitch.ink.readCommittedCamera(t,requireGap)
         if not (t and Minimap==t.host and ordinary(GetMinimapShape) and rawequal(GetMinimapShape,t.headingShape)
             and rawequal(GetPlayerFacing,t.facing) and rawequal(Minimap.GetWidth,t.headingWidth)
             and rawequal(Minimap.GetHeight,t.headingHeight) and rawequal(C_Minimap and C_Minimap.GetViewRadius,t.headingRadius)
@@ -5892,7 +5905,10 @@ function watchedSwitch.ink.readCommittedCamera(t)
             and ordinary(shape) and type(shape)=="string" and (shape=="ROUND" or shape=="SQUARE" or masks[shape])
             and ordinary(rotating) and type(rotating)=="boolean" and not uncertain) then return end
         local ok,facing=true,0
-        if rotating then ok,facing=pcall(t.facing) end
+        if requireGap then
+            if not rotating then return end
+            facing,ok=watchedSwitch.ink.headingRead(pcall(t.facing))
+        elseif rotating then ok,facing=pcall(t.facing) end
         if not ok or not ordinary(facing) or facing~=nil and not finite(facing) then return end
         if not w or not h or w==0 or h==0 or not yards or not facing then
             -- No transform is licensed. Preserve only already committed artwork.
@@ -7404,6 +7420,13 @@ function watchedSwitch.clearAutoChartHold() padOpenWake.autoChartHold=nil end
 
 -- A hold preserves only previously painted regions. It cannot issue
 -- coordinates, distance, arrival, solver ownership or an action.
+-- No heading means no new transform. Check the native camera independently
+-- of the published terrain proof, including after the last owner read.
+function watchedSwitch.ink.waitingForFacing(t)
+    local w,h,r,shape,rotating,angle=watchedSwitch.ink.readCommittedCamera(t,true)
+    return finite(w) and w>=42 and finite(h) and h>=42 and finite(r) and r>0
+        and ordinary(t.headingShapeValue) and shape==t.headingShapeValue and rotating==true and angle==nil
+end
 function watchedSwitch.ink.pendingPaint(p,quest,pending,motion)
     local ink=watchedSwitch.ink
     if not (p and p==painted and p==ink.committed and p.snapshot and p.snapshot.path==ink.livePath
@@ -7419,6 +7442,19 @@ function watchedSwitch.ink.pendingPaint(p,quest,pending,motion)
         -- exact published leg and a small move from the last physical paint.
         -- The tighter off-chain bound for an unproved solve still applies.
         local t=p.atomicInk
+        if pending=="heading" then
+            if not (motion.missingFacing and p.minimapRotating and p.minimapAt and not p.latestHeadingPose
+                and not (motion.atomicPending or motion.displayOnly or motion.metricWitness or motion.coldGround
+                    or motion.recoveredOrigin or motion.bodyX or motion.caveStaging or motion.blankXY or motion.blankChart
+                    or motion.ownerGap or motion.markerGap or motion.dualGap or p.minimapRecovering or p.shortVisible)
+                and mapRoute and mapRoute.path==motion.path and mapRoute.quest==quest and motion.selected
+                and ink.waitingForFacing(t)) then return false end
+            -- Validate only the previously drawn projection against the fresh
+            -- chart position. Never feed this geometry probe to a painter.
+            motion={quest=quest,origin=motion.origin,rawPlayerChart=motion.rawPlayerChart,
+                path=motion.path,selected=motion.selected,minimapSegment=mapRoute.segment,
+                minimapProjection=true,headingProbe=true}
+        end
         local ok,x,y,z,w=pcall(t.body,"player")
         if not (ok and finite(x) and finite(y) and finite(z) and finite(w) and w==t.world
             and finite(t.x) and finite(t.y) and (x-t.x)^2+(y-t.y)^2<=3.5^2
@@ -7428,6 +7464,7 @@ function watchedSwitch.ink.pendingPaint(p,quest,pending,motion)
             and call(AT.CheckPublishedDryWalk,motion.path,quest,motion.origin)==true
             and ink.current(p,motion,false) and not motion.displayOnly and currentPath==motion.path
             and not ink.retiring and not ink.plan and not AT.routeInkPair) then return false end
+        if pending=="heading" and (not ink.waitingForFacing(t) or currentPath~=motion.path or p.atomicInk~=t) then return false end
     elseif pending=="pin" then
         local owner,epoch=call(AT.GetSignedOverviewPinEpoch)
         local t=p.atomicInk
@@ -8064,6 +8101,9 @@ local function draw(diagnostic)
     routeStatus=steadyStatus(d.path.roadAware and "road" or "routed",d.origin.map)
     if not d.path.genericApproach and not d.blankChart and not d.ownerGap and not d.displayOnly then call(AT.NoteRouteNavigationResult,quest,d.origin.map,selectionSource,routeStatus) end
     local now=call(GetTime) or 0
+    if not count and d.missingFacing and oldPaint and oldPaint==atomic.committed and atomic.pendingPaint(oldPaint,quest,"heading",d) then
+        return nil,nil,nil,nil,nil,true
+    end
     local minimapAt=count and now
     local pixelRotation,pixelCosine,pixelSine
     if count then pixelRotation,pixelCosine,pixelSine=d.rotating,d.cosine,d.sine end
