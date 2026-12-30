@@ -3275,7 +3275,7 @@ function npcHealth.releaseMark(receipt,cleared)
         receipt.mark=nil
     end
 end
-function npcHealth.centerMark(token,plate,guid,stock,receipt,seen)
+function npcHealth.centerMark(token,plate,guid,stock,receipt,seen,fallback)
     local host=npcHealth.read(stock,"RaidTargetFrame")
     if not npcHealth.captionChild(host,stock,"Frame") or safe(host.IsVisible,host)~=true then return end
     local art=npcHealth.read(host,"RaidTargetIcon")
@@ -3293,7 +3293,12 @@ function npcHealth.centerMark(token,plate,guid,stock,receipt,seen)
     local name=npcHealth.read(stock,"name")
     if not npcHealth.captionChild(name,stock,"FontString") then return end
     local compact=compactLabels[name]
+    -- Stock may hide the name independently of the raid target. Only
+    -- follow the replacement caption drawn for this plate in this pass.
     local label=compact and compact.text or name
+    if fallback and safe(name.IsShown,name)==false and captionOwned(fallback) then
+        label=fallback.text
+    end
     local value=clean(safe(UnitName,token))
     if not value or value=="" or clean(safe(label.GetText,label))~=value
         or safe(label.IsVisible,label)~=true or safe(label.IsAnchoringRestricted,label)~=false then return end
@@ -3741,7 +3746,7 @@ local function syncCompactNames()
                         end
                         if canFallback and actual==e.labelName then raidCaption=drawFallbackCaption(e.plate,actual,size,bar,shifted) end
                         if raidCaption then
-                            captionSeen[e.plate]=true
+                            captionSeen[e.plate]=captionFallback[e.plate]
                             -- The fallback caption owns the same friendly NPC artwork.
                             if not exactHealth then stockHealthRegions(e.plate,duplicates) end
                             for label in pairs(candidates) do
@@ -3767,7 +3772,7 @@ local function syncCompactNames()
             local receipt=stock and npcHealth.clears[stock]
             if receipt and receipt.plate==plate and receipt.guid==guid and receipt.token==token
                 and not receipt.cleared and cursorEditable(stock) then
-                npcHealth.centerMark(token,plate,guid,stock,receipt,raidSeen)
+                npcHealth.centerMark(token,plate,guid,stock,receipt,raidSeen,captionSeen[plate])
             end
         end
     end

@@ -205,6 +205,7 @@ local function passiveOfferWarning(expected,receipt)
     method(UIErrorsFrame,"AddMessage",text,1,.75,.2,1)
     return true
 end
+local pendingWarning
 local function checkOfferWarning()
     offerSerial=offerSerial+1
     local serial=offerSerial
@@ -251,6 +252,7 @@ local function checkOfferWarning()
         local attempt=0
         local delays={0,.10,.25}
         local function retry()
+            if pendingWarning==r then pendingWarning=nil end
             if serial~=offerSerial or not enabled() or not sameOffer(r) then return end
             local current=read(GetQuestID)
             if qid(current) and current~=id then return end
@@ -258,9 +260,13 @@ local function checkOfferWarning()
             if not sameOffer(r) then return end
             if qid(current) and passiveOfferWarning(id) and not (grouped()==true and lateStock()) then return end
             attempt=attempt+1
-            if delays[attempt] then pcall(C_Timer.After,delays[attempt],retry) end
+            if delays[attempt] and sameOffer(r) then
+                pendingWarning=r
+                pcall(C_Timer.After,delays[attempt],retry)
+            end
         end
         attempt=1
+        if sameOffer(r) then r.id=id;pendingWarning=r end
         pcall(C_Timer.After,delays[attempt],retry)
     end
 end
@@ -508,6 +514,20 @@ function AT.InitEscortConfirm()
             end
             return
         end
+        -- Quest-log changes for a different ID need not close an NPC offer.
+        -- Invalidate any click consent, but keep the existing warning only
+        -- while the exact same manual detail is still positively readable.
+        if event=="QUEST_REMOVED" or event=="QUEST_ACCEPTED" or event=="QUEST_TURNED_IN" then
+            local offer=guardedEscortId or pendingWarning
+            if offer and qid(sender) and sender~=offer.id and enabled() then
+                local owner=guardedEscortId and guardedEscortId.owner or pendingWarning
+                if sameOffer(owner) and manualOffer(offer.id) and sameOffer(owner) then
+                    clear()
+                    return
+                end
+            end
+        end
+        pendingWarning=nil
         guardedEscortId=nil
         if event=="QUEST_DETAIL" then
             clear();AT.RefreshEscortConfirm();checkOfferWarning();return
