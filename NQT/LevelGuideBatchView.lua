@@ -6572,6 +6572,8 @@ do
         build=tonumber(build)
         if build~=71542 and build~=71619 then return result end
         local byName,byMap,records,witnesses,forecastNodes={},{},{},{},{}
+        local classifyFit=AT.NewLevelingForecastClassifier and AT.NewLevelingForecastClassifier()
+            or function(_,...) return AT.ClassifyLevelingOptimalQuest(...) end
         local resourceReactions,purse={},nil
         snapshot.levelingForecastReactions=resourceReactions
         snapshot.levelingForecastCoins=nil
@@ -7101,6 +7103,14 @@ do
         end
         local ids={}
         for qid in pairs(records) do ids[#ids+1]=qid end
+        -- The per-quest loop only consumes the first result at these sites.
+        -- Keep pcall and the ordinary-value check on that result without
+        -- capturing and inspecting three discarded return slots.
+        local function readFirst(fn,...)
+            if type(fn)~="function" then return end
+            local ok,value=pcall(fn,...)
+            if ok and ordinary(value) then return value end
+        end
         table.sort(ids)
         for _,qid in ipairs(ids) do
             if checkpoint then checkpoint() end
@@ -7114,7 +7124,7 @@ do
             -- Only one positively verified current cycle of the exact
             -- repeatable quest may enter the otherwise lifetime census.
             -- Never mutate historical completion or the real quest witness.
-            local yetiRepeat=read(AT.GetLevelGuideYetiRepeatRule,qid,exactData,build)
+            local yetiRepeat=readFirst(AT.GetLevelGuideYetiRepeatRule,qid,exactData,build)
             local repeatIdentity=qid==822 and snapshot.levelingOfferIdentity.faction=="Horde"
                     and read(AT.GetLevelGuideHordeFieldHandoffForecast,qid,exactData,build)
                 or yetiRepeat and q and q.levelingYetiRepeatReadyMap==1444
@@ -7161,7 +7171,7 @@ do
                     amount=AT.EstimateLevelGuideQuestReward71542(qid,rewardLevel,r.name,r.level)
                     if amount~=nil then quality="archived" end
                 end
-                local membership=read(AT.ForeverDungeonsForQuest,qid)
+                local membership=readFirst(AT.ForeverDungeonsForQuest,qid)
                 local targets,dungeonNames={},{}
                 local function addTarget(map,name)
                     if not id(map) or not byMap[map] then return end
@@ -7177,29 +7187,29 @@ do
                     for _,n in ipairs(dungeonNames) do if n==name then return end end
                     dungeonNames[#dungeonNames+1]=name
                     local instance=byName[name]
-                    local map=read(AT.GetDungeonEntranceZone,name)
+                    local map=readFirst(AT.GetDungeonEntranceZone,name)
                     if not id(map) then map=instance and instance.map end
                     if not id(map) and p.kind=="dungeon" and p.name==name then map=p.map end
                     addTarget(map,name)
                 end
                 for _,name in ipairs(type(membership)=="table" and membership or {}) do addDungeon(name) end
-                local exterior=read(AT.GetLevelGuideExteriorDungeonForecastRule,qid,exactData,build)
-                local neutralChart=read(AT.GetLevelGuideNeutralStoryForecast,qid,exactData,build)
+                local exterior=readFirst(AT.GetLevelGuideExteriorDungeonForecastRule,qid,exactData,build)
+                local neutralChart=readFirst(AT.GetLevelGuideNeutralStoryForecast,qid,exactData,build)
                 local referral=exterior and exterior[10]=="referral" or neutralChart and neutralChart.dungeonReferral==true
                 if neutralChart and neutralChart.dungeonName and (neutralChart.dungeonReferral or neutralChart.rankOnlyInterior) then
                     addDungeon(neutralChart.dungeonName)
                 end
-                local necklace=read(AT.GetLevelGuideNecklaceForecast,qid,exactData,build)
+                local necklace=readFirst(AT.GetLevelGuideNecklaceForecast,qid,exactData,build)
                 local necklaceCity=necklace and necklace[8]
                 if necklace then addDungeon("Uldaman") end
-                local royal=read(AT.GetLevelGuideRoyalRescueForecast,qid,exactData,build)
+                local royal=readFirst(AT.GetLevelGuideRoyalRescueForecast,qid,exactData,build)
                 local royalCity=royal and royal[7]=="city"
                 if royal then addDungeon("Blackrock Depths") end
                 if exterior then addDungeon(exterior[9]) end
                 if #dungeonNames==0 and p.kind=="dungeon" then addDungeon(p.name) end
                 local handinMap,cityWorkMap,signedReadyMap,signedReadyCandidate
                 local exteriorReadyCandidate,exteriorRankReadyMap,royalInsideReady,signedInteriorReady
-                local storyChart=read(AT.GetLevelGuideAllianceStoryForecast,qid,exactData,build)
+                local storyChart=readFirst(AT.GetLevelGuideAllianceStoryForecast,qid,exactData,build)
                 local handoffChart=snapshot.levelingOfferIdentity.faction=="Horde"
                     and read(AT.GetLevelGuideHordeFieldHandoffForecast,qid,exactData,build)
                 if handoffChart and handoffChart.legacyBFD then addDungeon("Blackfathom Deeps") end
@@ -7469,13 +7479,13 @@ do
                     end
                 elseif byMap[p.map] then
                     local _,componentChart=read(AT.GetLevelGuideRandomTierStage,qid,exactData,build)
-                    local fieldChain=read(AT.GetLevelGuideAllianceFieldForecast,qid,exactData,build)
-                    local training=read(AT.GetLevelGuideFlightTrainingForecast,qid,exactData,build)
-                    local althalaxx=read(AT.GetLevelGuideAlthalaxxForecast,qid,exactData,build)
-                    local krusk=read(AT.GetLevelGuideKruskForecast,qid,exactData,build)
-                    local myzrael=read(AT.GetLevelGuideMyzraelForecast,qid,exactData,build)
-                    local horde=read(AT.GetLevelGuideHordeAttunementForecast,qid,exactData,build)
-                    local handoff=read(AT.GetLevelGuideHordeFieldHandoffForecast,qid,exactData,build)
+                    local fieldChain=readFirst(AT.GetLevelGuideAllianceFieldForecast,qid,exactData,build)
+                    local training=readFirst(AT.GetLevelGuideFlightTrainingForecast,qid,exactData,build)
+                    local althalaxx=readFirst(AT.GetLevelGuideAlthalaxxForecast,qid,exactData,build)
+                    local krusk=readFirst(AT.GetLevelGuideKruskForecast,qid,exactData,build)
+                    local myzrael=readFirst(AT.GetLevelGuideMyzraelForecast,qid,exactData,build)
+                    local horde=readFirst(AT.GetLevelGuideHordeAttunementForecast,qid,exactData,build)
+                    local handoff=readFirst(AT.GetLevelGuideHordeFieldHandoffForecast,qid,exactData,build)
                     local chart=componentChart or handoff and handoff[9] or horde and horde[11] or fieldChain and fieldChain[8] or training and training[8] or althalaxx and althalaxx[5] or myzrael and myzrael[8] or krusk and krusk[6] or exactData and read(AT.GetLevelGuideDreadmaulForecast,qid,exactData,build)
                         or exactData and (qid~=4084 or not (q and q.held)
                             -- Held Silver Heart retains the native chart.
@@ -7508,7 +7518,7 @@ do
                         and read(AT.GetLevelGuideBurningAttunementForecast,qid,exactData,build) then
                         cityWorkMap=1428 -- city handoffs are part of the Burning Steppes chain
                     end
-                    local fieldChain=read(AT.GetLevelGuideAllianceFieldForecast,qid,exactData,build)
+                    local fieldChain=readFirst(AT.GetLevelGuideAllianceFieldForecast,qid,exactData,build)
                     if not cityWorkMap and fieldChain and side==1 and p.kind=="zone"
                         and fieldChain[11]>0 and p.map==fieldChain[11] then
                         -- Associate the actual final city deliveries with
@@ -7516,12 +7526,12 @@ do
                         cityWorkMap=fieldChain[8]
                     end
 
-                    local training=read(AT.GetLevelGuideFlightTrainingForecast,qid,exactData,build)
+                    local training=readFirst(AT.GetLevelGuideFlightTrainingForecast,qid,exactData,build)
                     if not cityWorkMap and training and side==training[6] and p.kind=="zone" and p.map==training[13] then
                         cityWorkMap=training[8]
                     end
 
-                    local smith=read(AT.GetLevelGuideMithrilForecastRule,qid,exactData,build)
+                    local smith=readFirst(AT.GetLevelGuideMithrilForecastRule,qid,exactData,build)
                     if not cityWorkMap and smith and smith[6]==side and p.map==smith[8]
                         and (qid==2757 or qid==2759)
                         and not (q and q.held and q.status=="Turn in" and q.journeyTurnInMap~=1434) then cityWorkMap=1434 end
@@ -7619,7 +7629,7 @@ do
                 -- eligibility. A real offer can remain inspectable when
                 -- rank is insufficient/unreadable, but no guessed skill
                 -- acquisition or instant training payout enters rate.
-                local campSkill=read(AT.GetLevelGuideCampingSkill,qid,exactData)
+                local campSkill=readFirst(AT.GetLevelGuideCampingSkill,qid,exactData)
                 if campRank then
                     if signedReadyMap and byMap[signedReadyMap] and (not campSkill
                         or snapshot.campingSkills and snapshot.campingSkills[campSkill]==true) then
@@ -7719,7 +7729,7 @@ do
                     -- a measured local two-minute payout.
                     minutes,timing=nil,"unknown"
                 end
-                local clan=read(AT.GetLevelGuideCentaurForecastRule,qid,exactData,build)
+                local clan=readFirst(AT.GetLevelGuideCentaurForecastRule,qid,exactData,build)
                 if clan and clan[9]>0 and clan[10]>0 then
                     local reaction=resourceReaction(clan[9])
                     if reaction==false or reaction<clan[10] then minutes,timing=nil,"unknown"
@@ -7776,14 +7786,14 @@ do
                     fitWitness={};for k,v in pairs(q) do fitWitness[k]=v end
                     fitWitness.journeyActiveRepeat=nil
                 end
-                local fit=AT.ClassifyLevelingOptimalQuest and AT.ClassifyLevelingOptimalQuest(r,fitWitness,fitData,fitSnapshot,instance,
+                local fit=AT.ClassifyLevelingOptimalQuest and classifyFit(1,r,fitWitness,fitData,fitSnapshot,instance,
                     signedChainReceipt and r.locked==false or nil)
                 local locked=r.locked or q and q.locked or careBlocked
                 if signedChainReceipt then locked=r.locked or careBlocked end -- forecast receipt only
                 local openFit=locked and exactData and AT.ClassifyLevelingOptimalQuest
-                    and AT.ClassifyLevelingOptimalQuest(r,fitWitness,fitData,fitSnapshot,instance,true) or fit
+                    and classifyFit(2,r,fitWitness,fitData,fitSnapshot,instance,true) or fit
                 local prerequisiteFit=exactData and AT.ClassifyLevelingOptimalQuest
-                    and AT.ClassifyLevelingOptimalQuest(r,fitWitness,fitData,fitSnapshot,instance,true,true)
+                    and classifyFit(3,r,fitWitness,fitData,fitSnapshot,instance,true,true)
                 if care and not future and r.min<=level and minutes then
                     -- Exact package claim has no combat workload; its
                     -- nominal quest level is not a combat difficulty.
@@ -7895,7 +7905,9 @@ do
                     minutes,timing=nil,"unknown"
                     resourceCovered=false
                 end
-                local node={id=qid,record=r,witness=q,data=exactData,place=p,targets=targets,
+                -- Only these scalar decisions survive this iteration. The fits
+                -- have already received all per-quest work and item overrides.
+                local node={id=qid,record=r,witness=q,data=exactData,place=p,
                     forecastSource=displaySource,forecastSourceIsStart=displaySource~=nil and not signedReadyMap
                         and (storyChart and id(storyChart[13]) or neutralChart and id(neutralChart.startMap)
                             or fieldBridgeChart~=nil and fieldBridgeChart~=false) or false,
@@ -7904,7 +7916,9 @@ do
                     untimedAquatic=not not (aquaticTiming and not minutes and
                         (openFit and openFit.bucket=="now" or prerequisiteFit and prerequisiteFit.bucket=="now")),
                     amount=amount,quality=quality,minutes=minutes,timing=timing,activeWorkTransfer=activeWorkTransfer,
-                    fit=fit,openFit=openFit,prerequisiteFit=prerequisiteFit,locked=not not locked,
+                    bucket=fit and fit.bucket,confirmed=fit and fit.confirmed,bandMin=fit and fit.bandMin,
+                    openNow=openFit and openFit.bucket=="now",prerequisiteNow=prerequisiteFit and prerequisiteFit.bucket=="now",
+                    locked=not not locked,
                     dungeon=not referral and #dungeonNames>0,handinMap=handinMap,
                     exteriorPrep=exterior and exterior[10] or necklaceCity and "city" or royalCity and "orgrimmar_city"
                         or royal and royal[7]=="continental" and "orgrimmar_transfer" or nil}
@@ -8009,7 +8023,7 @@ do
                 if node then
                     local w=node.witness
                     local held=w and w.held and w.confirmed and (w.status=="In log" or w.status=="Turn in")
-                    local offered=node.record.offered and node.fit and node.fit.confirmed
+                    local offered=node.record.offered and node.confirmed
                     if held or offered then node.locked=false
                     elseif not (node.record.held or node.record.offered) and not paid(edge.from) then node.locked=true end
                 end
@@ -8021,7 +8035,7 @@ do
                 if node then
                     local w=node.witness
                     local held=w and w.held and w.confirmed and (w.status=="In log" or w.status=="Turn in")
-                    local offered=node.record.offered and node.fit and node.fit.confirmed
+                    local offered=node.record.offered and node.confirmed
                     if held or offered then node.locked=false
                     elseif not (node.record.held or node.record.offered) and not paid(edge.from) then node.locked=true end
                 end
@@ -8033,7 +8047,7 @@ do
                 if node then
                     local w=node.witness
                     local held=w and w.held and w.confirmed and (w.status=="In log" or w.status=="Turn in")
-                    local offered=node.record.offered and node.fit and node.fit.confirmed
+                    local offered=node.record.offered and node.confirmed
                     if held or offered then node.locked=false
                     elseif not (node.record.held or node.record.offered) and not paid(edge.from) then node.locked=true end
                 end
@@ -8045,7 +8059,7 @@ do
                 if node then
                     local w=node.witness
                     local held=w and w.held and w.confirmed and (w.status=="In log" or w.status=="Turn in")
-                    local offered=node.record.offered and node.fit and node.fit.confirmed
+                    local offered=node.record.offered and node.confirmed
                     if held or offered then node.locked=false
                     elseif not (node.record.held or node.record.offered) and not paid(edge.from) then node.locked=true end
                 end
@@ -8057,7 +8071,7 @@ do
                 if node then
                     local w=node.witness
                     local held=w and w.held and w.confirmed and (w.status=="In log" or w.status=="Turn in")
-                    local offered=node.record.offered and node.fit and node.fit.confirmed
+                    local offered=node.record.offered and node.confirmed
                     if held or offered then node.locked=false
                     elseif not (node.record.held or node.record.offered) and not paid(edge.from) then node.locked=true end
                 end
@@ -8409,12 +8423,11 @@ do
             if paid(qid) then return {} end
             if visiting[qid] or depth>128 then return end
             local n=forecastNodes[qid]
-            if not n or not n.resourceCovered or not (n.openFit and n.openFit.bucket=="now" or depth>0 and n.prerequisiteFit
-                and n.prerequisiteFit.bucket=="now") or n.dungeon and not n.handinMap then return end
+            if not n or not n.resourceCovered or not (n.openNow or depth>0 and n.prerequisiteNow) or n.dungeon and not n.handinMap then return end
             if memo[qid]~=nil then return memo[qid] or nil end
             visiting[qid]=true
             local closure={[qid]=true}
-            local live=n.fit and n.fit.confirmed and n.fit.bucket=="now" and (n.record.held or n.record.offered)
+            local live=n.confirmed and n.bucket=="now" and (n.record.held or n.record.offered)
             local groups=live and {} or requirements(n)
             if not groups then visiting[qid]=nil;return end
             for _,choices in ipairs(groups) do
@@ -8445,12 +8458,12 @@ do
             if paid(qid) then return {} end
             if laterVisiting[qid] or depth>128 then return end
             local n=forecastNodes[qid]
-            if not n or not n.fit or n.fit.bucket=="blocked" or n.fit.bucket=="unknown" then return end
+            if not n or not n.bucket or n.bucket=="blocked" or n.bucket=="unknown" then return end
             if memo[qid] then return memo[qid] end
             if laterMemo[qid] then return laterMemo[qid] end
             laterVisiting[qid]=true
             local closure={[qid]=true}
-            local live=n.fit.confirmed and (n.record.held or n.record.offered)
+            local live=n.confirmed and (n.record.held or n.record.offered)
             local groups=live and {} or requirements(n)
             if not groups then laterVisiting[qid]=nil;return end
             for _,choices in ipairs(groups) do
@@ -8525,17 +8538,21 @@ do
                     and side==1 and read(AT.GetLevelGuideAllianceFieldForecast,n.id,n.data,build)~=nil
                 local oreRemaining=oreRequirement and quantity(forecastMaterialCounts[4278])
                     and math.max(0,4-forecastMaterialCounts[4278]) or nil
-                z.forecastByID[n.id]={id=n.id,name=n.record.name,level=n.record.level,min=n.record.min,
+                -- Most quests have none of the optional travel, material
+                -- or dungeon fields. Avoid reserving them in every receipt.
+                local receipt={id=n.id,name=n.record.name,level=n.record.level,min=n.record.min,
                     xp=n.amount,quality=n.quality,minutes=n.minutes,now=not not now,
                     modeledTransfer=n.timing=="model" and (n.activeWorkTransfer or AT.GetLevelingForecastTransferMinutes(n.record,n.data,build,side,
                         sharedAlloc[n.id] or (pouchAlloc[n.id]~=nil and {[8483]=pouchAlloc[n.id]} or forecastMaterialCounts))) or nil,
                     modeledTaxi=n.timing=="model" and AT.GetLevelingFlightTrainingTaxiMinutes(n.record,n.data,build,side) or nil,
-                    oreRequirement=oreRequirement or nil,oreRemaining=oreRemaining,
                     conditional=not not e.conditional,locked=n.locked,held=not not n.record.held,
-                    travelTimeUnknown=n.untimedAquatic or nil,
                     sourceName=safeTitle((n.forecastSource or n.place).name),sourceMap=(n.forecastSource or n.place).map,
-                    sourceIsStart=n.forecastSourceIsStart==true,exteriorPrep=n.exteriorPrep,
-                    dungeon=e.dungeonNames and table.concat(e.dungeonNames," / ") or nil}
+                    sourceIsStart=n.forecastSourceIsStart==true}
+                if oreRequirement then receipt.oreRequirement=oreRequirement;receipt.oreRemaining=oreRemaining end
+                if n.untimedAquatic then receipt.travelTimeUnknown=n.untimedAquatic end
+                if n.exteriorPrep~=nil then receipt.exteriorPrep=n.exteriorPrep end
+                if e.dungeonNames then receipt.dungeon=table.concat(e.dungeonNames," / ") end
+                z.forecastByID[n.id]=receipt
                 add(now and z.optimal or z.deferred,n.amount,n.quality,n.minutes,n.timing,e.conditional)
                 if not now and n.untimedAquatic then
                     z.untimedTravel=z.untimedTravel or group()
@@ -8547,8 +8564,8 @@ do
                         and not paid(n.distinctStage[3][1]) then
                         z.optimal.chainCount=(z.optimal.chainCount or 0)+1
                     end
-                    if n.fit and n.fit.bandMin then
-                        add(z.bands[n.fit.bandMin].optimal,n.amount,n.quality,n.minutes,n.timing,e.conditional)
+                    if n.bandMin then
+                        add(z.bands[n.bandMin].optimal,n.amount,n.quality,n.minutes,n.timing,e.conditional)
                     end
                 end
             end

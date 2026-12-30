@@ -255,9 +255,6 @@ local function sameZone(p,map)
     end
     return false
 end
-local function stateOf(r)
-    return r.held and "held" or r.locked and "locked" or "recorded"
-end
 local statusOrder={confirmed=4,held=3,locked=2,recorded=1}
 local function markerSort(a,b)
     if a.kind~=b.kind then
@@ -361,7 +358,12 @@ function AT.BuildSuggestedLevelingAtlas(area,snapshot,options)
         questStartLocations=0,itemStartAreas=0,itemStartQuests=0,flightMasters=0,innkeepers=0,unknownFactionServices=0,
         nativeTaxiRead=false,nativeInnRead=false,artAvailable=false,ambiguousNativeServices=0}
     result.coverage=coverage
-    local records,relevant,live,census={},{},{},{}
+    -- Titles are already validated immutable strings. Store only exceptional
+    -- statuses separately. False permanently excludes a conflicting title.
+    local records,relevant,live,census,states={},{},{},{},{}
+    local empty={}
+    local completed,hidden=field(snapshot,"completed"),field(snapshot,"hiddenQuestIDs")
+    local pending,retired=field(snapshot,"pendingAccepted"),field(snapshot,"retiredPending")
     local dungeonPlaces={}
     for _,p in ipairs(places) do
         if tbl(p) and p.kind=="dungeon" and name(p.name) then dungeonPlaces[p.name]=p end
@@ -379,30 +381,23 @@ function AT.BuildSuggestedLevelingAtlas(area,snapshot,options)
         return sameZone(p,map)
     end
     local function excluded(q)
-        return field(field(snapshot,"completed"),q)==true
-            or field(field(snapshot,"hiddenQuestIDs"),q)
-            or field(field(snapshot,"pendingAccepted"),q)
-            or field(field(snapshot,"retiredPending"),q)
+        return field(completed,q)==true or field(hidden,q)
+            or field(pending,q) or field(retired,q)
     end
     local function admit(q,title,r,here)
         if not (id(q) and name(title) and not excluded(q)) then return end
         local old=records[q]
-        if not old then
-            old={id=q,title=title,held=r.held==true,locked=r.locked==true}
-            records[q]=old
-        elseif old.title~=title then
-            -- Conflicting quest identity is not a displayable location.
-            old.conflict=true
-        else
-            old.held=old.held or r.held==true; old.locked=old.locked or r.locked==true
-        end
+        if old==nil then records[q]=title
+        elseif old~=title then records[q]=false end
+        if r.held==true then states[q]="held"
+        elseif r.locked==true and not states[q] then states[q]="locked" end
         if here then relevant[q]=true end
     end
     for _,p in ipairs(places) do
         if tbl(p) and (p.kind=="zone" or p.kind=="dungeon") then
             if history and tbl(p.top10Catalog) then
                 for q,r in pairs(p.top10Catalog) do
-                    if tbl(r) and r.id==q and r.top10Eligible==true and field(field(snapshot,"completed"),q)==false
+                    if tbl(r) and r.id==q and r.top10Eligible==true and field(completed,q)==false
                         and id(r.min) and r.min<=snapshot.level then
                         admit(q,r.name,r,belongs(q,p))
                         census[q]=true
@@ -432,7 +427,7 @@ function AT.BuildSuggestedLevelingAtlas(area,snapshot,options)
         end
     end
     local function questMarker(q,x,y,entity,label,source,status,faction,startType)
-        if not (point(x,y) and records[q] and not records[q].conflict) then return end
+        if not (point(x,y) and records[q]) then return end
         local list=result.questStarts
         local found
         for _,m in ipairs(list) do
@@ -448,19 +443,19 @@ function AT.BuildSuggestedLevelingAtlas(area,snapshot,options)
             end
         end
         if not found then
-            found={kind="quest",mapID=map,x=x,y=y,entityID=id(entity) and entity or nil,name=name(label) or records[q].title,
+            found={kind="quest",mapID=map,x=x,y=y,entityID=id(entity) and entity or nil,name=name(label) or records[q],
                 faction=faction,source=source,startType=startType or "recorded-site",quests={},byQuest={}}
             list[#list+1]=found
         else
             if not found.entityID and id(entity) then found.entityID=entity end
             if startType and found.startType=="recorded-site" then found.startType=startType end
-            if name(label) and (found.name==records[q].title or source=="native") then found.name=label end
+            if name(label) and (found.name==records[q] or source=="native") then found.name=label end
             if faction==side then found.faction=side end
         end
         addSource(found,source)
         local item=found.byQuest[q]
         if not item then
-            item={id=q,title=records[q].title,status=status,source=source}
+            item={id=q,title=records[q],status=status,source=source}
             found.byQuest[q]=item
             found.quests[#found.quests+1]=item
         elseif statusOrder[status]>statusOrder[item.status] then item.status,item.source=status,source end
@@ -480,39 +475,39 @@ function AT.BuildSuggestedLevelingAtlas(area,snapshot,options)
             and id(r[5]) and name(r[6]) and (r[7]==nil or r[7]==0 or r[7]==1)) then return end
         if r[4]==0 then
             for _,set in ipairs(primary) do
-                for _,o in ipairs(field(set,q) or {}) do
+                for _,o in ipairs(field(set,q) or empty) do
                     if o[1]==map and o[4]==3-side and o[5]==r[5]
                         and point(o[2],o[3]) and near(r[2],r[3],o[2],o[3],.006) then return end
                 end
             end
         end
-        questMarker(q,r[2],r[3],r[5],r[6],source,stateOf(records[q]),r[4],r[7]==1 and "object" or "npc")
+        questMarker(q,r[2],r[3],r[5],r[6],source,states[q] or "recorded",r[4],r[7]==1 and "object" or "npc")
         return true
     end
     local version,build=read(GetBuildInfo)
     local currentRecords=version=="1.60.1" and (build==71619 or build=="71619")
-    local function recordedCurrentOffer(q,r)
+    local function recordedCurrentOffer(q,title)
         if not (currentRecords and census[q]) then return end
-        local d=field(AT.ForeverLevelGuideQuests,q)
-        if not tbl(d) then return end
         local entries=field(AT.LevelGuideRecordedCurrentStarts71619,q)
         if not tbl(entries) then return end
+        local d=field(AT.ForeverLevelGuideQuests,q)
+        if not tbl(d) then return end
         local sideName=side==1 and "Alliance" or "Horde"
         for _,a in ipairs(entries) do
             if tbl(a) and a.map==map and a.reportedSide==sideName
-                and a.title==r.title and a.title==d[9] and a.minimum==d[1] and a.questLevel==d[2] and a.raceMask==d[5]
+                and a.title==title and a.title==d[9] and a.minimum==d[1] and a.questLevel==d[2] and a.raceMask==d[5]
                 and id(a.minimum) and a.minimum<=snapshot.level and point(a.x,a.y)
                 and id(a.entityID) and name(a.name) and (a.kind=="npc" or a.kind=="object") then
                 -- Explicit same-faction recorded contacts only, never
                 -- unknown/neutral or a newly inferred native offer.
                 -- Preserve an existing confirmed/native marker if grouped.
-                questMarker(q,a.x,a.y,a.entityID,a.name,"recorded-71619-contact",stateOf(r),side,a.kind)
+                questMarker(q,a.x,a.y,a.entityID,a.name,"recorded-71619-contact",states[q] or "recorded",side,a.kind)
             end
         end
     end
     for _,q in ipairs(sortedIDs(records)) do
-        local r=records[q]
-        if not r.conflict then
+        local title=records[q]
+        if title then
             local v=live[q]
             if v then questMarker(q,v.x,v.y,v.entityID,v.name,"native","confirmed",side) end
             local item=field(AT.LevelGuideItemStarts,q)
@@ -528,19 +523,19 @@ function AT.BuildSuggestedLevelingAtlas(area,snapshot,options)
                                 if a.questID==q and near(a.x,a.y,row[2],row[3],.004) and a.radius==row[4] then duplicate=true;break end
                             end
                             if not duplicate then
-                                local area={kind="item-area",mapID=map,questID=q,itemID=item[1],name=r.title,
+                                local area={kind="item-area",mapID=map,questID=q,itemID=item[1],name=title,
                                     x=row[2],y=row[3],radius=row[4],sourceName=name(row[7]),sourceArea=name(row[8]),
-                                    status=stateOf(r),source="recorded-item-source"}
+                                    status=states[q] or "recorded",source="recorded-item-source"}
                                 result.itemStartAreas[#result.itemStartAreas+1]=area
                             end
                         end
                     end
                 end
             else
-            recordedCurrentOffer(q,r)
+            recordedCurrentOffer(q,title)
             local hasRecorded
             for i,set in ipairs(primary) do
-                for _,row in ipairs(field(set,q) or {}) do
+                for _,row in ipairs(field(set,q) or empty) do
                     if tbl(row) and id(row[1]) and point(row[2],row[3]) and allowed(side,row[4])
                         and id(row[5]) and name(row[6]) and (row[7]==nil or row[7]==0 or row[7]==1) then
                         hasRecorded=true
@@ -551,21 +546,21 @@ function AT.BuildSuggestedLevelingAtlas(area,snapshot,options)
             if not hasRecorded and not v then
                 -- Historical Classic data is a fallback explicitly marked
                 -- as such, never a confirmed pickup or a target coordinate.
-                for _,row in ipairs(field(AT.LevelGuideHistoricalStartLeads,q) or {}) do offer(q,row,"historical-start") end
-                for _,row in ipairs(field(data.ClassicStarts,q) or {}) do offer(q,row,"historical-start") end
+                for _,row in ipairs(field(AT.LevelGuideHistoricalStartLeads,q) or empty) do offer(q,row,"historical-start") end
+                for _,row in ipairs(field(data.ClassicStarts,q) or empty) do offer(q,row,"historical-start") end
             end
-            for _,row in ipairs(obsByID[q] or {}) do
+            for _,row in ipairs(obsByID[q] or empty) do
                 if point(row[2],row[3]) and allowed(side,row[4]) then
                     local opposite,matching
                     for _,set in ipairs(primary) do
-                        for _,o in ipairs(field(set,q) or {}) do
+                        for _,o in ipairs(field(set,q) or empty) do
                             if o[1]==map and point(o[2],o[3]) and near(row[2],row[3],o[2],o[3],.006) then
                                 if o[4]==3-side then opposite=true elseif o[4]==side then matching=true end
                             end
                         end
                     end
                     if not opposite or matching then
-                        questMarker(q,row[2],row[3],nil,nil,"recorded-interaction",stateOf(r),row[4])
+                        questMarker(q,row[2],row[3],nil,nil,"recorded-interaction",states[q] or "recorded",row[4])
                     end
                 end
             end
@@ -720,7 +715,7 @@ function AT.BuildSuggestedLevelingAtlas(area,snapshot,options)
         table.sort(m.quests,function(a,b) return a.id<b.id end)
     end
     for q in pairs(relevant) do
-        if records[q] and not records[q].conflict then
+        if records[q] then
             coverage.localCatalogQuests=coverage.localCatalogQuests+1
             if all[q] then coverage.localCatalogWithStart=coverage.localCatalogWithStart+1 end
         end

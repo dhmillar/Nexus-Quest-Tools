@@ -1194,7 +1194,7 @@ local function rowCopy(x)
         factionLabel=identity and identity[1]==x.title and identity[2] or currentSide==1 and "Alliance" or currentSide==2 and "Horde" or nil, variantLabel=x.source=="catalog" and AT.GetQuestCatalogVariantLabel(x.id,x.title) or nil}
 end
 local searchSnapshotValid,searchListProgress,searchEarnedLedger
-function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantXP,checkVisible,checkpoint)
+function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantXP,checkVisible,checkpoint,compactXP)
     local c=build(checkpoint)
     if not plain(query) or type(query)~="string" then query="" end
     local input=query:sub(1,160):gsub("^%s+",""):gsub("%s+$","")
@@ -1336,6 +1336,7 @@ function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantX
         return receipt[q]
     end
     local rewardRows=wantXP and (countProgress and {} or matched) or nil
+    local compact=plain(compactXP) and compactXP==true and total>128
     local db=rewardRows and AT.NQTDB
     local measured=db and db.GuideMeasuredQuestXP
     local observed=db and db.GuideSameLevelObservedXP
@@ -1423,7 +1424,17 @@ function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantX
                 -- an explicit internal row must be excluded by the reducer.
                 if row and (row.source=="internal" or state=="not_completed" and row.source~="archive"
                     and (measured and measured[id] or observed and observed[id] or currentReference(row))) then
-                    rewardRows[index]={id=id,title=row.title,level=row.level,source=row.source,status=state}
+                    -- Only the panel opts into column storage. The list slot
+                    -- remains the exact quest ID. Store reference evidence only
+                    -- after the same unpaid catalogue and provenance checks.
+                    if compact and row.source=="catalog" and state=="not_completed" then
+                        local columns=rewardRows.notCompletedCatalog
+                        if not columns then columns={titles={},levels={}};rewardRows.notCompletedCatalog=columns end
+                        rewardRows[index]=id
+                        columns.titles[index],columns.levels[index]=row.title,row.level
+                    else
+                        rewardRows[index]={id=id,title=row.title,level=row.level,source=row.source,status=state}
+                    end
                 else rewardRows[index]=id end
             end
         end

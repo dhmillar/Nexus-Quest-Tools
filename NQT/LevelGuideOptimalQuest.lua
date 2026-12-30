@@ -11,14 +11,11 @@ function AT.GetLevelingOptimalQuestBand(level)
     local lo=math.floor((level-1)/5)*5+1
     return lo,lo+4,tostring(lo).."–"..tostring(lo+4)
 end
-function AT.ClassifyLevelingOptimalQuest(r,q,d,s,dungeon,forecastChainUnlocked,forecastPrerequisite)
+local function result(bucket,reason,confirmed)
+    return bucket,reason,confirmed==true
+end
+local function classify(r,q,d,s,dungeon,forecastChainUnlocked,forecastPrerequisite)
     local level=type(s)=="table" and s.level
-    local function result(bucket,reason,confirmed)
-        local lo,hi,label=AT.GetLevelingOptimalQuestBand(type(r)=="table" and r.level)
-        return {bucket=bucket,reason=reason,confirmed=confirmed==true,estimated=confirmed~=true,
-            bandMin=lo,bandMax=hi,bandLabel=label,
-            delta=integer(level,1,60) and type(r)=="table" and integer(r.level,1,100) and r.level-level or nil}
-    end
     local futureOnly=type(r)=="table" and r.futureOnly==true and r.top10Eligible==false
     if type(r)~="table" or (r.top10Eligible~=true and not futureOnly) or not integer(r.id,1,2147483647)
         or type(r.name)~="string" or #r.name==0 or not integer(level,1,60)
@@ -104,4 +101,31 @@ function AT.ClassifyLevelingOptimalQuest(r,q,d,s,dungeon,forecastChainUnlocked,f
     return result("now",held and "Held: remaining objectives"
         or live and "Available solo quest"
         or "Catalog fit; actual offer not confirmed",live)
+end
+
+local function fullFit(r,q,d,s,dungeon,unlocked,prerequisite)
+    local bucket,reason,confirmed=classify(r,q,d,s,dungeon,unlocked,prerequisite)
+    local level=type(s)=="table" and s.level
+    local lo,hi,label=AT.GetLevelingOptimalQuestBand(type(r)=="table" and r.level)
+    return {bucket=bucket,reason=reason,confirmed=confirmed,estimated=not confirmed,
+        bandMin=lo,bandMax=hi,bandLabel=label,
+        delta=integer(level,1,60) and type(r)=="table" and integer(r.level,1,100) and r.level-level or nil}
+end
+AT.ClassifyLevelingOptimalQuest=fullFit
+
+-- The zone solver needs three independent working fits for the current quest.
+-- Keep them local to this run, including any yields or nested guide builds.
+function AT.NewLevelingForecastClassifier()
+    local slots={{},{},{}}
+    return function(slot,r,q,d,s,dungeon,unlocked,prerequisite)
+        if AT.ClassifyLevelingOptimalQuest~=fullFit then
+            return AT.ClassifyLevelingOptimalQuest(r,q,d,s,dungeon,unlocked,prerequisite)
+        end
+        local fit=slots[slot]
+        fit.bucket,fit.reason,fit.confirmed=classify(r,q,d,s,dungeon,unlocked,prerequisite)
+        if slot==1 then
+            fit.bandMin,fit.bandMax,fit.bandLabel=AT.GetLevelingOptimalQuestBand(type(r)=="table" and r.level)
+        end
+        return fit
+    end
 end

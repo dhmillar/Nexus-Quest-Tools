@@ -499,20 +499,26 @@ local function zoneQuestIDs(s,zoneMap,onlyID)
         local zone=field(zones,"zone:"..zoneMap)
         forecast=field(zone,"forecastByID")
     end
+    -- Only IDs present in this exact zone forecast can ever pass the
+    -- identity test below. Keep every witness for those IDs in original
+    -- order, including dungeon contacts and off-chart catalog records.
+    local function wanted(qid)
+        return (not onlyID or qid==onlyID) and (not useForecast or field(forecast,qid))
+    end
     for _,p in ipairs(s.places or {}) do
         if p.kind=="dungeon" and caption(p.name) then byName[p.name]=p end
         for _,q in ipairs(p.quests or {}) do
-            if id(q.id) and (not best[q.id] or q.held and not best[q.id].held
+            if id(q.id) and wanted(q.id) and (not best[q.id] or q.held and not best[q.id].held
                 or q.confirmed and not best[q.id].confirmed) then best[q.id]=q end
         end
-        for _,q in ipairs(p.lockedChains or {}) do if id(q.id) and not best[q.id] then best[q.id]=q end end
+        for _,q in ipairs(p.lockedChains or {}) do if id(q.id) and wanted(q.id) and not best[q.id] then best[q.id]=q end end
         for k,q in pairs(p.top10Catalog or {}) do
-            if id(k) and q.id==k and q.top10Eligible==true and not records[k] then records[k]={place=p,row=q} end
+            if id(k) and wanted(k) and q.id==k and q.top10Eligible==true and not records[k] then records[k]={place=p,row=q} end
         end
     end
     for _,p in ipairs(s.places or {}) do
         for _,q in ipairs(p.quests or {}) do
-            if id(q.id) and not records[q.id] and q.top10Eligible==true and q.eligible==true and q.confirmed
+            if id(q.id) and wanted(q.id) and not records[q.id] and q.top10Eligible==true and q.eligible==true and q.confirmed
                 and (q.held or q.status=="Pick up") then
                 records[q.id]={place=p,row={id=q.id,name=q.name,min=q.min,level=q.level,
                     held=q.held,offered=q.status=="Pick up"}}

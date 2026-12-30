@@ -15341,14 +15341,32 @@ local function summarizeQuestSearchXP(rows,edges,e,filterStats,valid,raw,checkpo
     end
     local scopeAlternatives,seen={groups={},byQuest={}},{ }
     markQuestSearchAlternatives(scopeAlternatives,edges)
-    for _,row in ipairs(type(rows)=="table" and plain(rows) and rows or {}) do
+    -- This view lives for one reduction only, including coroutine yields.
+    -- No result, history entry or caller receives the scratch record.
+    local catalog=field(rows,"notCompletedCatalog")
+    local titles,levels=field(catalog,"titles"),field(catalog,"levels")
+    local view=type(titles)=="table" and type(levels)=="table" and {source="catalog",status="not_completed"} or nil
+    local contributions=view and filterStats and filterStats.historyRows and {}
+    for index,entry in ipairs(type(rows)=="table" and plain(rows) and rows or {}) do
         if checkpoint then checkpoint() end
-        local id=questSearchXPId(field(row,"id")) or questSearchXPId(row)
+        local numeric=type(entry)=="number"
+        local id
+        if numeric then id=questSearchXPId(entry) else id=questSearchXPId(field(entry,"id")) end
         if id and not seen[id] then
             seen[id]=true
             result.totalCount=result.totalCount+1
-            local source=field(row,"source")
-            local state=valid and (field(e.progress.logged,id) or field(row,"status") or field(e.progress.status,id)) or nil
+            local row=entry
+            local source,rowState
+            if not numeric then
+                source,rowState=field(entry,"source"),valid and field(entry,"status")
+            elseif view then
+                local title=field(titles,index)
+                if title then
+                    view.id,view.title,view.level=id,title,field(levels,index)
+                    row,source,rowState=view,view.source,view.status
+                end
+            end
+            local state=valid and (field(e.progress.logged,id) or rowState or field(e.progress.status,id)) or nil
             local paid=valid and (state=="completed" or field(e.progress.completed,id)==true
                 or field(e.guideCompleted,id)==true or field(field(e.owner,"levelGuideTurnIns"),id)==true)
             local held=valid and e.held[id]
@@ -15389,7 +15407,16 @@ local function summarizeQuestSearchXP(rows,edges,e,filterStats,valid,raw,checkpo
                 -- rows rather than the catalogue label. The visible-map
                 -- completion receipt independently requires exact unpaid
                 -- catalogue membership/title before retiring any amount.
-                if filterStats.historyRows and not paid then filterStats.historyRows[id]={kind,amount} end
+                if filterStats.historyRows and not paid then
+                    -- Reconciliation only deletes individual quest keys. Share
+                    -- immutable count-only pairs within this filter, never the
+                    -- mutable pending-payment or late-payment rows.
+                    if contributions and amount==nil then
+                        local pair=contributions[kind]
+                        if not pair then pair={kind};contributions[kind]=pair end
+                        filterStats.historyRows[id]=pair
+                    else filterStats.historyRows[id]={kind,amount} end
+                end
                 if field(filterStats.candidates,id) and (state=="ready" or state=="in_progress") then
                     filterStats.rows[id]={kind,amount}
                 elseif filterStats.lateRows and field(filterStats.lateCandidates,id)

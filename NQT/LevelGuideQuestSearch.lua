@@ -2724,9 +2724,9 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         elseif type(AT.QueryLevelGuideQuestSearch)=="function" then
             local function visible()return currentFilterScene(self)~=nil end
             if checkpoint then
-                data=tab(AT.QueryLevelGuideQuestSearch(q,self.zone,self.resultOffset,self.resultCap,self.resultProgress,true,visible,checkpoint))
+                data=tab(AT.QueryLevelGuideQuestSearch(q,self.zone,self.resultOffset,self.resultCap,self.resultProgress,true,visible,checkpoint,true))
             else
-                data=tab(invoke(AT.QueryLevelGuideQuestSearch,q,self.zone,self.resultOffset,self.resultCap,self.resultProgress,true,visible))
+                data=tab(invoke(AT.QueryLevelGuideQuestSearch,q,self.zone,self.resultOffset,self.resultCap,self.resultProgress,true,visible,nil,true))
             end
             if data then self.cachedResults={q=q,zone=self.zone,offset=self.resultOffset,limit=self.resultCap,data=data} end
         end
