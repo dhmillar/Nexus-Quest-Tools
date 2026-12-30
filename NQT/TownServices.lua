@@ -523,11 +523,16 @@ local function queryServices(observeMap,bindChart)
     query={map=map,bestMap=bestMap,capital=capital,px=px,py=py,faction=faction,lists=lists,at=now}
     return lists,false,direct,now
 end
+-- Use the same exact merchant aliases for lookups, category buttons and
+-- visible results. Only a classified merchant can supply the role.
+local function merchantAlias(role,filter)
+    return aliases[role] and (filter==role or filter==role.." vendor" or filter==role.." merchant")
+end
 local function inGroup(r,filter)
     if filter=="" or clean(r.group)==filter then return true end
     -- Match canonical merchant roles and their established title aliases
     -- before falling back to literal NPC name searches.
-    if aliases[r.role] and (filter==r.role or filter==r.role.." vendor" or filter==r.role.." merchant") then return true end
+    if merchantAlias(r.role,filter) then return true end
     return clean(r.name):find(filter,1,true)
 end
 local function findServices(lists,role,group)
@@ -1499,6 +1504,7 @@ function filterUI.categoryText(cat)
     return clean(table.concat({cat[1] or "",cat[2] or "",cat[4] or ""}," "))
 end
 function filterUI.rowMatches(r,cat)
+    if merchantAlias(r.role,filterUI.text) then return true end
     local role=byRole[r.role]
     local text=clean(table.concat({r.name or "",r.role or "",r.group or "",
         serviceSpecialty(r) or "",r.merchantRoles or "",role and role[2] or ""}," "))
@@ -2064,7 +2070,7 @@ render=function(repeatSearch,newSearch,zoneChanged,nearbyTick)
     end
     local live,unavailable={},{}
     for _,cat in ipairs(options) do
-        local match=filterUI.text=="" or filterUI.matches(filterUI.categoryText(cat))
+        local match=filterUI.text=="" or merchantAlias(cat[1],filterUI.text) or filterUI.matches(filterUI.categoryText(cat))
         if not match and searching and cat[1]==selected and #display>0 then match=true end
         if not match and not searching then
             for _,r in ipairs(filterUI.findRows(lists,cat[1],cat[4],filterMemo)) do
