@@ -2129,6 +2129,11 @@ local function place(line,x,y,u,v,gx,gy,gu,gv)
 end
 
 local function createStroke()
+    -- Count even partial allocations against this overlay. A permanently
+    -- inaccessible pool must not grow on every retry. Reserve two banks
+    -- at observed demand plus one bounded spare inspection window.
+    local ink=watchedSwitch.ink
+    ink.allocated=ink.allocated+1
     local glow=frame:CreateLine(nil,"ARTWORK")
     glow:Hide();glow.nqtShown=false
     glow:SetThickness(4)
@@ -2215,6 +2220,8 @@ function watchedSwitch.ink.takeSpare()
         spare[slot]=nil
         if accepted then return r end
         if r then
+            -- Quarantine is local to the spare. Never switch an active
+            -- bank back to live writes because one retired pair failed.
             ink.poolDenied=true
             if not ink.quarantine then ink.quarantine=setmetatable({},{__mode="k"}) end
             ink.quarantine[r]=true
@@ -2280,7 +2287,7 @@ end
 -- the pool's existing hidden-region checks. Never accumulate unusable spares.
 function watchedSwitch.ink.motionReady()
     local ink=watchedSwitch.ink
-    if not (frame and lines and lines[1]) or ink.poolDenied then return false end
+    if not (frame and lines and lines[1]) then return false end
     if ink.checkedHost~=frame then
         local ok,result=pcall(function(r) return type(r.IsProtected) end,lines[1])
         if not ok or result~="function" then return false end
@@ -2323,7 +2330,6 @@ end
 function watchedSwitch.ink.begin(path)
     local ink=watchedSwitch.ink
     if ink.host~=frame or ink.ownerPool~=lines then
-        ink.poolDenied=nil
         ink.spare={};ink.host=frame;ink.ownerPool=lines;ink.idlePlan=nil
     end
     -- Only recycle committed numeric drafts, never aborted or
@@ -2560,6 +2566,7 @@ function watchedSwitch.ink.commit(count,valid,repeatDry)
     if not plan then return true end
     plan.refused=nil
     if not finite(count) or count<=0 or count>minimapScanBudget*2+2 then ink.abort();return false end
+    if count>ink.peak then ink.peak=count end
     local pair=plan.routePath and ink.visibleHost and call(AT.HasWorldRouteBank)==true
     if AT.routeInkPair then return false end
     local flexible=not pair and plan.routePath and (ink.livePath==plan.routePath or plan.previous and ink.livePath==plan.previous) and (ink.visibleHost or ink.hiddenParent)
@@ -2598,7 +2605,11 @@ function watchedSwitch.ink.commit(count,valid,repeatDry)
                 acquire()
                 for j=1,i-1 do nextLines[j]=lines[j];retained[lines[j]]=true end
             end
-            local r=ink.takeSpare() or createStroke()
+            local r=ink.takeSpare()
+            if not r then
+                if ink.poolDenied and ink.allocated>=2*ink.peak+4 then return false end
+                r=createStroke()
+            end
             ink.staged[#ink.staged+1]=r
             styleStroke(r,spec.style,spec.alpha)
             place(r,spec.x,spec.y,spec.u,spec.v,spec.gx,spec.gy,spec.gu,spec.gv)
@@ -10533,6 +10544,8 @@ local function ensureRouteArt()
         call(overlay.Hide,overlay);return
     end
     frame,lines=overlay,{}
+    local bank=watchedSwitch.ink
+    bank.allocated,bank.peak,bank.poolDenied=0,0,nil
     frame.nqtHost=host
     padOpenWake.initialMini=nil
     pcall(makeMeter)
