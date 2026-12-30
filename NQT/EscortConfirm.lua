@@ -361,7 +361,7 @@ local function readablePopup(obj)
 end
 local function popupField(obj,key) return obj[key] end
 local function matchingDialog(find,r)
-    local dialog=read(find,"QUEST_ACCEPT")
+    local dialog=read(find,r.which)
     if not readablePopup(dialog) or method(dialog,"IsVisible")~=true then return end
     local label=read(popupField,dialog,"Text")
     if not readablePopup(label) or method(label,"IsVisible")~=true then return end
@@ -395,14 +395,16 @@ local function sharedOffer(sender,title,id)
         or type(sender)~="string" or sender=="" or type(title)~="string" or title==""
         or title:find("%c") or grouped()~=true or not ordinary(C_QuestLog) or not C_QuestLog
         or type(C_QuestLog.GetNumQuestLogEntries)~="function" then return end
-    -- The full-log dialog is a different stock offer flow.
+    -- Blizzard enables the same full-log popup when space opens.
+    -- Match that exact invitation before its native Yes becomes available.
     local limit=read(popupField,_G,"MAX_QUESTS")
     local ok,_,count=pcall(C_QuestLog.GetNumQuestLogEntries)
     if not ok or not accessible(count) or type(count)~="number" or count<0 or count%1~=0
-        or not accessible(limit) or not qid(limit) or count>=limit then return end
+        or not accessible(limit) or not qid(limit) or count>limit then return end
     local now=read(GetTime)
     if type(now)~="number" or not (now>=0 and now<math.huge) then return end
-    local r={sender=sender,title=title,id=id,db=AT.db,char=AT.char,log=C_QuestLog,time=now}
+    local r={sender=sender,title=title,id=id,db=AT.db,char=AT.char,log=C_QuestLog,time=now,
+        which=count==limit and "QUEST_ACCEPT_LOG_FULL" or "QUEST_ACCEPT"}
     invitation=r
     warnInvitation()
     -- NQT can precede Blizzard's listener. PopupOpened handles that order
