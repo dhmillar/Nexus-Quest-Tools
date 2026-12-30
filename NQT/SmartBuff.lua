@@ -1801,7 +1801,8 @@ local function refreshBuffWatch(reminders,hunter,restore,debuff)
         PLAYER_ENTERING_WORLD=reminders or hunter, PLAYER_DEAD=hunter, SPELLS_CHANGED=reminders or hunter,
         GROUP_ROSTER_UPDATE=reminders or hunter, UNIT_AURA=reminders or hunter,
         UNIT_SPELLCAST_SUCCEEDED=hunter, PLAYER_REGEN_ENABLED=reminders or hunter or restore,
-        PLAYER_TARGET_CHANGED=reminders and hunter, UNIT_TARGET=reminders and hunter,
+        PLAYER_TARGET_CHANGED=reminders and hunter or debuff and call(InCombatLockdown)==true,
+        UNIT_TARGET=reminders and hunter,
         PLAYER_REGEN_DISABLED=reminders, UNIT_CONNECTION=reminders, UPDATE_INVENTORY_ALERTS=reminders,
         UNIT_INVENTORY_CHANGED=reminders, BAG_UPDATE_DELAYED=reminders, PLAYER_EQUIPMENT_CHANGED=reminders,
         SPELL_UPDATE_COOLDOWN=debuff, SPELL_UPDATE_USABLE=debuff, UNIT_POWER_UPDATE=debuff,
@@ -2108,8 +2109,14 @@ function poison.combatWarning(owner,profile,changedUnit)
         for i=first and -1 or 0,n do
             local unit=i==-1 and first or i==0 and "player" or (raid and "raid" or "party")..i
             local who=(i==-1 or unit~=first) and poison.recipient(unit,true)
-            if who and poison.aura(unit,true,true,spell)
-                and (unit=="player" or call(poison.field(C_Spell,"IsSpellInRange"),spell.id,unit)==true)
+            local removable=who and poison.aura(unit,true,true,spell)
+            -- Movement can change range without changing the harmful aura.
+            -- Keep only ordinary group tokens, never aura data or range results.
+            if removable and unit~="player" then
+                local units=poison.rangeUnits
+                if not units[unit] then units[unit]=true;units[#units+1]=unit end
+            end
+            if removable and (unit=="player" or call(poison.field(C_Spell,"IsSpellInRange"),spell.id,unit)==true)
                 and poison.same(who,poison.recipient(unit,true))
                 and poison.context(true) and ordinary(C_UnitAuras) and C_UnitAuras==provider
                 and poison.field(provider,"GetAuraDataByIndex")==get and ordinary(C_Secrets) and C_Secrets==secrets
@@ -2209,12 +2216,33 @@ do
     bindDispelArt(slot)
     bindDispelControls(slot)
 end
+-- Match stock unit-frame range subscriptions only while a readable
+-- group dispel needs one. The event is a wake-up, never spell-range proof.
+local function syncDispelRange(slot)
+    if not watcher then return end
+    local units=slot.rangeUnits
+    local key=#units>0 and table.concat(units,",") or nil
+    if key==slot.rangeKey then return end
+    if slot.rangeKey then
+        if not watchWrite(watcher.UnregisterEvent,"UNIT_IN_RANGE_UPDATE",false) then return end
+        slot.rangeKey=nil
+    end
+    if key and call(watcher.RegisterUnitEvent,watcher,"UNIT_IN_RANGE_UPDATE",unpack(units))==true then
+        slot.rangeKey=key
+    end
+end
 local function refreshColumn(poison,changedUnit)
     local refreshDebuffAction,retireDebuff=poison.refresh,poison.retire
     if poison.refreshing then poison.pending=true;return end
     poison.refreshing=true;poison.pending=nil
+    local units=poison.rangeUnits or {}
+    poison.rangeUnits=units
+    for k in pairs(units) do units[k]=nil end
     local ready=pcall(refreshDebuffAction,changedUnit)
-    if ready and poison.pending then poison.pending=nil;ready=pcall(refreshDebuffAction) end
+    if ready and poison.pending then
+        for k in pairs(units) do units[k]=nil end
+        poison.pending=nil;ready=pcall(refreshDebuffAction)
+    end
     -- A reload in combat cannot arm a protected button. Display the
     -- learned icon without mouse input or a recipient until setup is legal.
     if ready and not poison.pending and not poison.preview and not poison.lastNotice
@@ -2230,7 +2258,11 @@ local function refreshColumn(poison,changedUnit)
     end
     local again=poison.pending
     poison.refreshing=nil;poison.pending=nil
-    if not ready or again then retireDebuff() end
+    if not ready or again then
+        for k in pairs(units) do units[k]=nil end
+        retireDebuff()
+    end
+    syncDispelRange(poison)
 end
 local function refreshPoisonOnly(changedUnit)
     if publication.busy then return end
@@ -2452,7 +2484,13 @@ function AT.InitSmartBuff()
             (event=="PLAYER_TARGET_CHANGED" or event=="UNIT_TARGET" and unit=="target")) then
             AT.RefreshSmartBuff();return
         end
-        if event=="PLAYER_TARGET_CHANGED" or event=="UNIT_TARGET" then return end
+        local rangeOnly=event=="UNIT_IN_RANGE_UPDATE" or event=="PLAYER_TARGET_CHANGED"
+        if rangeOnly then
+            -- Ignore both potentially secret range payloads. Even a manual
+            -- target change must pass the normal aura and exact spell checks.
+            local units=channels[1].rangeUnits
+            if not debuff or not units or #units==0 or call(InCombatLockdown)~=true then return end
+        elseif event=="UNIT_TARGET" then return end
         -- An accepted timer can lose its callback. An existing ordinary
         -- event may retire that exact stale receipt and arm a new one.
         local now=call(GetTime)
@@ -2461,19 +2499,22 @@ function AT.InitSmartBuff()
             if not queued.started then queued.started=now
             elseif now<queued.started or now-queued.started>=.6 then queued=nil end
         end
+        if queued and not rangeOnly then queued.rangeOnly=false end
         if (not enabled and not hunter) or queued then return end
-    local missed=debuff and event=="UNIT_AURA" and not affected(unit)
+    local missed=rangeOnly or debuff and event=="UNIT_AURA" and not affected(unit)
     if not (C_Timer and C_Timer.After) then
         if missed then missedPoisonAura(now) end
         return
     end
-        local ticket,arming={started=now},true
+        local ticket,arming={started=now,rangeOnly=rangeOnly},true
         queued=ticket
         local gen=callbackGen
         local ok,result=pcall(C_Timer.After,.3,function()
             if gen~=callbackGen or queued~=ticket then return end
             queued=nil
-            if not arming then AT.RefreshSmartBuff() end
+            if arming then return end
+            if not ticket.rangeOnly then AT.RefreshSmartBuff()
+            elseif call(InCombatLockdown)==true then refreshPoisonOnly() end
         end)
         arming=false
         if queued==ticket and (not ok or not ordinary(result) or result==false) then

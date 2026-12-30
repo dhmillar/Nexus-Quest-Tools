@@ -1339,7 +1339,7 @@ local function miniRead(fn,...)
     return a,b
 end
 -- Per-character intent is separate from a temporary group assignment.
--- Camelot self-menu selection is the only native source of a new preference.
+-- Observe only explicit self selections on the stock portrait and group role menus.
 local roleKeys={TANK="Tank",HEALER="Healer",DAMAGER="DPS"}
 local function rolePublic(v)
     return miniPlain(v) and (not canaccessvalue or miniRead(canaccessvalue,v)==true)
@@ -1456,17 +1456,23 @@ function preferredRole.build(card)
             help:SetText("Click to set one Finder role. Your group may assign you a different role.")
         end
     end
-    local function save(owner,key)
+    local function save(owner,key,groupOnly)
         if not miniPlain(owner) or type(owner)~="table" or not rawequal(owner,AT.char)
             or not AT.db or AT.db.enabled~=true or not roleValue(key) or not rolePublic(owner.preferredRole) then return end
         if owner.preferredRole~=key then
             owner.preferredRole=key
             preferredRole.refreshBadge()
         end
-        syncFinderChoice(owner,key,false)
+        -- The grouped listing radio assigns the player, not the solo Finder checkboxes.
+        if groupOnly then
+            if rolePublic(owner.groupRolePreference) and owner.groupRolePreference~=key then owner.groupRolePreference=key end
+        else
+            if rolePublic(owner.groupRolePreference) and owner.groupRolePreference~=nil then owner.groupRolePreference=nil end
+            syncFinderChoice(owner,key,false)
+        end
         if card:IsVisible() then draw() end
     end
-    local function selected(context,key)
+    local function selected(context,key,groupOnly)
         pending=nil
         if not AT.db or AT.db.enabled~=true or not AT.char or not roleIdentityOpen() then return end
         local unit=roleRead(context,"unit")
@@ -1476,11 +1482,11 @@ function preferredRole.build(card)
             and miniRead(UnitIsUnit,unit,"player")==true) then return end
         local owner=AT.char
         local role=roleAssigned()
-        if role==key then save(owner,key);return end
+        if role==key then save(owner,key,groupOnly);return end
         -- A delayed change requires both self-authored event names, the
         -- requested transition and a current public role readback.
         local now=miniNumber(miniRead(GetTime))
-        if role and now then pending={owner=owner,key=key,old=role,at=now} end
+        if role and now then pending={owner=owner,key=key,old=role,at=now,groupOnly=groupOnly} end
     end
     local function install(key)
         local name="UnitPopupSetRole"..(key=="DAMAGER" and "Dps" or roleKeys[key]).."Button"
@@ -1492,10 +1498,38 @@ function preferredRole.build(card)
         end)
         if ok and miniPlain(result) and result~=false then observed[key]=entry end
     end
+    local function groupMenu()
+        local listing=roleRead(_G,"LFGListingFrame")
+        if type(listing)=="table" and miniRead(issecurevariable,_G,"LFGListingFrame")==true then
+            return roleRead(roleRead(listing,"GroupRoleButtons"),"RoleDropdown")
+        end
+    end
+    local function observeGroupMenu()
+        local menu=roleRead(_G,"Menu")
+        local modify=roleRead(menu,"ModifyMenu")
+        if observed.listing or type(modify)~="function" or miniRead(issecurevariable,_G,"Menu")~=true
+            or miniRead(issecurevariable,menu,"ModifyMenu")~=true then return end
+        local tag="MENU_LFG_LISTING_ROLE"
+        local ok,handle=pcall(modify,tag,function(owner,root)
+            if not rolePublic(owner) or type(owner)~="table" or not rawequal(owner,(groupMenu()))
+                or miniRead(roleRead(root,"GetTag"),root)~=tag then return end
+            -- The stock responder runs first. Never call a role setter here.
+            miniRead(roleRead(root,"AddMenuResponseCallback"),root,function(_,choice)
+                local category=roleRead(_G,"LE_PARTY_CATEGORY_HOME")
+                if type(category)~="number" or miniRead(InCombatLockdown)~=false or miniRead(IsInGroup,category)~=true
+                    or not rawequal(owner,(groupMenu())) or miniRead(roleRead(owner,"IsVisible"),owner)~=true
+                    or miniRead(roleRead(choice,"IsRadio"),choice)~=true then return end
+                local key=roleValue(miniRead(roleRead(choice,"GetData"),choice))
+                if key then selected({unit="player"},key,true) end
+            end)
+        end)
+        if ok and rolePublic(handle) and handle then observed.listing=handle end
+    end
     local function connect()
         if miniRead(InCombatLockdown)~=false or type(hooksecurefunc)~="function" then return end
+        observeGroupMenu()
         for key in pairs(roleKeys) do install(key) end
-        if observed.TANK and observed.HEALER and observed.DAMAGER then
+        if observed.TANK and observed.HEALER and observed.DAMAGER and observed.listing then
             card:UnregisterEvent("ADDON_LOADED")
         end
     end
@@ -1512,9 +1546,9 @@ function preferredRole.build(card)
         if event~="ADDON_LOADED" and card:IsVisible() and type(IsInGroup)=="function" then draw() end
         if event=="LFG_LIST_ROLE_UPDATE" or event=="PLAYER_ROLES_ASSIGNED" or event=="PLAYER_REGEN_DISABLED" then return end
         if event=="ADDON_LOADED" then
-            if type(issecretvalue)=="function" and not issecretvalue(changed) and changed=="Blizzard_UnitPopupShared" then connect() end
+            if type(issecretvalue)=="function" and not issecretvalue(changed) and (changed=="Blizzard_UnitPopupShared" or changed=="Blizzard_Menu" or changed=="Blizzard_GroupFinder_VanillaStyle") then connect() end
         elseif event=="PLAYER_REGEN_ENABLED" then
-            if not (observed.TANK and observed.HEALER and observed.DAMAGER) then connect() end
+            if not (observed.TANK and observed.HEALER and observed.DAMAGER and observed.listing) then connect() end
             preferredRole.refreshBadge()
         elseif event=="ROLE_CHANGED_INFORM" then
             local receipt=pending
@@ -1525,15 +1559,22 @@ function preferredRole.build(card)
                 or not miniPlain(changed) or not miniPlain(source) or type(changed)~="string" or changed=="" or changed~=source then return end
             local now=miniNumber(miniRead(GetTime))
             if not now or now<receipt.at or now-receipt.at>2 or not roleIdentityOpen() then return end
+            if receipt.groupOnly then
+                local category=roleRead(_G,"LE_PARTY_CATEGORY_HOME")
+                if type(category)~="number" or miniRead(InCombatLockdown)~=false or miniRead(IsInGroup,category)~=true then return end
+            end
             local player=miniRead(UnitName,"player")
-            if rolePublic(player) and changed==player and roleAssigned()==receipt.key then save(receipt.owner,receipt.key) end
+            if rolePublic(player) and changed==player and roleAssigned()==receipt.key then save(receipt.owner,receipt.key,receipt.groupOnly) end
         else pending=nil end
     end)
     for _,event in ipairs({"ADDON_LOADED","PLAYER_REGEN_ENABLED","ROLE_CHANGED_INFORM","PLAYER_ENTERING_WORLD","GROUP_ROSTER_UPDATE","PLAYER_ROLES_ASSIGNED","LFG_LIST_ROLE_UPDATE","PLAYER_REGEN_DISABLED"}) do
         pcall(card.RegisterEvent,card,event)
     end
     connect()
-    syncFinderChoice(AT.char,AT.GetPreferredRole(),true)
+    local preferred=AT.GetPreferredRole()
+    if preferred and rolePublic(AT.char.groupRolePreference) and AT.char.groupRolePreference~=preferred then
+        syncFinderChoice(AT.char,preferred,true)
+    end
     draw()
 end
 
