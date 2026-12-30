@@ -1,6 +1,6 @@
-## Route continuity during temporary missing player coordinates
+## Gatherer: delayed layout and confirmed object handoffs
 
-- Keep the prior verified world-map and minimap lines when scoped player map coordinates return an ordinary explicit nil and the current owner, signed cell, leg, floor, published route and small movement remain positively verified.
-- Treat the hold as display-only and withhold route distance until normal coordinates return. Changed or invalid authority, actual removal and malformed position values still withdraw the route.
-- Reduce temporary allocation in the live waypoint/terrain read path without caching native proof or weakening both route validation passes.
-- Offline exact-build replay verified the specific cause and lower modeled allocation; live gameplay and FPS confirmation remain pending.
+- Retain only the verified gathering-object address when a nameplate is assigned before its first measurable position. Require fresh positive geometry before rendering.
+- Restore far markers on a released nameplate only after a distinct accessible, explicitly witnessed gathering-object identity transition, followed immediately by a matching fresh native assignment with confirmed cursor/category, host, range and position. Silent or ambiguous reuse stays blocked.
+- Both corrections retain existing identity/access/host/profession checks. No new timers, guessed positions, range changes, idle polling or interaction.
+- Exact-build offline verification covers delayed layout, catalog styles, repeated confirmed handoffs and adverse conditions; live behavior remains unconfirmed.
