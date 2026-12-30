@@ -5,77 +5,124 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2528
-+## Version: 1.5.2529
+-## Version: 1.5.2529
++## Version: 1.5.2530
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/TownServices.lua b/NQT/TownServices.lua
---- a/NQT/TownServices.lua
-+++ b/NQT/TownServices.lua
-@@ -186,7 +186,7 @@
- }
- local function dataset()
-     if index then return index end
--    local list,byMap,seen,exactNames={}, {}, {}, {}
-+    local services,byMap,seen,exactNames={}, {}, {}, {}
-     local db=AT.NQTDB or {}
-     local v,b=call(GetBuildInfo)
-     b=(type(b)=="number" or type(b)=="string") and tonumber(b)
-@@ -239,7 +239,16 @@
-             and faction==native[4] and map==native[5] and (group==nil or group==native[3]) then
-             trainerTypes[row]={id=id,map=map,role=role,x=x,y=y,group=group,label=trainerTypeLabels[role]}
-         end
--        list[#list+1]=row
-+        -- Preserve insertion order for ties and vendor aliases, using the
-+        -- same row objects as the map index. Only static pins live here.
-+        local bucket=services[role] or {}
-+        services[role]=bucket
-+        bucket[#bucket+1]=row
-+        if role~="vendor" and (shop or aliases[role]=="vendor") then
-+            local vendorsForSearch=services.vendor or {}
-+            services.vendor=vendorsForSearch
-+            vendorsForSearch[#vendorsForSearch+1]=row
-+        end
-         local m=byMap[map] or {};byMap[map]=m;m[#m+1]=row
+diff --git a/NQT/QuestHUD.lua b/NQT/QuestHUD.lua
+--- a/NQT/QuestHUD.lua
++++ b/NQT/QuestHUD.lua
+@@ -1863,6 +1863,21 @@
      end
-     for _,r in ipairs(AT.TownServiceData or {}) do
-@@ -300,7 +309,7 @@
-             rows[#rows+1]=r
-         end
-     end
--    index={rows=list,byMap=byMap,references=references}
-+    index={services=services,byMap=byMap,references=references}
-     return index
+     return scope
  end
- local function chartPosition(map)
-@@ -697,6 +706,11 @@
-         local key=table.concat({r.map,r.id and r.id>0 and r.id or r.name,("%.4f"):format(r.x),("%.4f"):format(r.y),specialty or ""},":")
-         if seen[key] then return end
-         seen[key]=true
-+        -- Outside the list radius, only the best ordinary match can be
-+        -- returned. Merchant fallback provenance and duplicate precedence
-+        -- are already recorded above. Trainers still need per-NPC grouping.
-+        local bestOnly=not trainerSearchRoles[role] and (single or distance>searchRadius^2)
-+        if bestOnly and best and not less(r,best,distance) then return end
-         -- Use normalized specialty for ranking/filtering, but preserve the
-         -- recorded display spelling when it already names that specialty.
-         local shownGroup=specialty and (clean(r.group)==specialty and r.group or specialty) or r.group
-@@ -704,6 +718,7 @@
-             x=r.x,y=r.y,rank=distance,localOnly=localOnly or nil,trainerBuild=r.trainerBuild,repairBuild=r.repairBuild,merchantBuild=r.merchantBuild,specialty=specialty}
-         rememberMerchant(r,row)
-         carryTrainerType(r,row,faction)
-+        if bestOnly then best=row;return end
-         if trainerSearchRoles[role] and finite(r.id) and r.id>0 then
-             -- Multiple data samples of the same NPC are not multiple people.
-             -- Different IDs with the same name, and anonymous placements, are
-@@ -716,7 +731,8 @@
-         else anonymous[#anonymous+1]=row end
- 
++-- Cache broadcasts include items unrelated to this character. Arm both
++-- receipts before a cold read can issue a synchronous request. Only the
++-- normal watcher reconciliation can retire them after the last interest.
++function lifecycle.setMetadataEvents(want)
++    if lifecycle.metadataListening==want then return end
++    local watcher=lifecycle.watcher
++    if not watcher then return end
++    local forbidden=call(watcher.IsForbidden,watcher)
++    if not is(forbidden,"boolean") or forbidden~=false then lifecycle.eventsPending=true;return end
++    lifecycle.baseEventRetry=lifecycle.baseEventRetry or {}
++    local legacy=lifecycle.eventReceipt(watcher,"GET_ITEM_INFO_RECEIVED",want,lifecycle.baseEventRetry)
++    local modern=lifecycle.eventReceipt(watcher,"ITEM_DATA_LOAD_RESULT",want,lifecycle.baseEventRetry)
++    if legacy and modern then lifecycle.metadataListening=want
++    else lifecycle.metadataListening=nil;lifecycle.eventsPending=true end
++end
+ function lifecycle.noteMetadataItem(item,force)
+     if not id(item) or not lifecycle.wants() then return end
+     if not force then
+@@ -1870,13 +1885,14 @@
+         if is(cached,"boolean") and cached then return end
      end
--    for _,r in ipairs(dataset().rows) do consider(r) end
-+    local pins=dataset().services[role]
-+    if pins then for _,r in ipairs(pins) do consider(r) end end
-     for _,shop in pairs(observedMerchants) do
-         for _,r in ipairs(shop.rows) do consider(r) end
+     local scope=lifecycle.metadataScope()
+-    if scope then scope.ids[item]=true end
++    if scope then scope.ids[item]=true;lifecycle.setMetadataEvents(true) end
+ end
+ function lifecycle.noteMetadataLabel(label,qid)
+     if not is(label,"string") or label=="" or not id(qid) then return end
+     local scope=lifecycle.metadataScope()
+     if scope then
+         local refs=scope.labels[label] or {};scope.labels[label]=refs;refs[qid]=true
++        lifecycle.setMetadataEvents(true)
      end
+ end
+ function lifecycle.resolveMetadataLabel(label,qid)
+@@ -10703,7 +10719,12 @@
+         if not lifecycle.dynamicEvent(key,tickerWanted and lifecycle.dynamicWants[key]==true) then dynamicReady=false end
+     end
+     local restore=not active and (next(hiddenStock)~=nil or next(stockOpacity)~=nil or not dynamicReady)
++    local interest=lifecycle.metadataInterest
++    local metadata=active and not not ((pendingItemData and next(pendingItemData))
++        or (interest and (next(interest.ids) or next(interest.labels))))
++    if metadata~=lifecycle.metadataListening then lifecycle.setMetadataEvents(metadata) end
+     local function expected(event)
++        if event=="GET_ITEM_INFO_RECEIVED" or event=="ITEM_DATA_LOAD_RESULT" then return metadata end
+         return active or restore and (event=="PLAYER_REGEN_ENABLED" or event=="PLAYER_ENTERING_WORLD") or false
+     end
+     local forbidden=call(watcher.IsForbidden,watcher)
+@@ -10745,6 +10766,7 @@
+             end
+         end
+         lifecycle.eventsPending=not complete
++        if not complete then lifecycle.metadataListening=nil end
+     end
+     if lifecycle.ticker then
+         local ticket=lifecycle.tickerTicket
+diff --git a/NQT/QuestItems.lua b/NQT/QuestItems.lua
+--- a/NQT/QuestItems.lua
++++ b/NQT/QuestItems.lua
+@@ -614,7 +614,7 @@
+ local merchantEvents,merchantActive,merchantHandler
+ local merchantJobs={}
+ local merchantEventNames={"MERCHANT_SHOW","MERCHANT_CLOSED","MERCHANT_UPDATE",
+-    "QUEST_LOG_UPDATE","BAG_UPDATE_DELAYED","GET_ITEM_INFO_RECEIVED"}
++    "QUEST_LOG_UPDATE","BAG_UPDATE_DELAYED"}
+ local function cancelMerchantJob(key)
+     local job=merchantJobs[key]
+     if not job then return end
+@@ -810,6 +810,17 @@
+     local ok,result=pcall(fn,merchantEvents,...)
+     return ok and (not issecretvalue or not issecretvalue(result)) and result~=false
+ end
++-- Keep the native show/close hooks live. A closed merchant has no item
++-- art to refresh and should not receive every auction item cache event.
++local function merchantItemEvents(want)
++    local event="GET_ITEM_INFO_RECEIVED"
++    if observed(merchantEvents,"IsForbidden")~=false then return false end
++    local current=observed(merchantEvents,"IsEventRegistered",event)
++    if not readable(current,"boolean") then return false end
++    if current==want then return true end
++    return merchantWrite(want and "RegisterEvent" or "UnregisterEvent",event)
++        and observed(merchantEvents,"IsEventRegistered",event)==want
++end
+ local function refreshMerchantActivity()
+     if not merchantEvents then return end
+     local want=rankEnabled() and true or false
+@@ -822,6 +833,9 @@
+                 or observed(merchantEvents,"IsEventRegistered",event)~=want then complete=false end
+         end
+     end
++    local host=_G.MerchantFrame
++    local watchItems=want and (not complete or (host and observed(host,"IsShown")~=false)) or false
++    if not merchantItemEvents(watchItems) then complete=false end
+     if complete then merchantActive=want else merchantActive=nil end
+     if not want then
+         cancelMerchantJob("scan");cancelMerchantJob("hud")
+@@ -839,8 +853,12 @@
+     merchantHandler=function(_,event)
+         if merchantActive==nil then refreshMerchantActivity() end
+         if not rankEnabled() then return end
+-        if event=="MERCHANT_CLOSED" then cancelMerchantJob("scan");clearMerchantArt();return end
++        if event=="MERCHANT_CLOSED" then
++            if merchantActive and not merchantItemEvents(false) then merchantActive=nil end
++            cancelMerchantJob("scan");clearMerchantArt();return
++        end
+         if event=="MERCHANT_SHOW" then
++            if not merchantItemEvents(true) then merchantActive=nil end
+             bindMerchantArt()
+         elseif not _G.MerchantFrame or observed(_G.MerchantFrame,"IsShown")~=true then
+             return
