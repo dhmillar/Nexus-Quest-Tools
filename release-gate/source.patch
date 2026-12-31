@@ -1,157 +1,504 @@
-diff --git a/NQT/FlightCountdown.lua b/NQT/FlightCountdown.lua
-index 0d1bbd3..e694be0 100644
---- a/NQT/FlightCountdown.lua
-+++ b/NQT/FlightCountdown.lua
-@@ -1130,9 +1130,18 @@ end
- -- The native taxi board's ordinary leg slots are independently observable
- -- even if the richer C_TaxiMap row list is incomplete. Preserve the exact
- -- ordered slot receipt before booking clears the board; never route-plan.
--function nativeSelection.routeOrder(names, master, destination, count)
-+function nativeSelection.routeOrder(names, master, destination, count, allowSingle)
-     local n,ok=ordinaryRead(GetNumRoutes,destination)
--    if not ok or not id(n) or n<2 then return end
-+    if not ok or not id(n) then return end
-+    if n==1 then
-+        if not allowSingle then return end
-+        -- This weaker chart only earns a name-bound display estimate if
-+        -- both ends of the actual native single hop were positively read.
-+        local a,ar=ordinaryRead(TaxiGetNodeSlot,destination,1,true)
-+        local d,dr=ordinaryRead(TaxiGetNodeSlot,destination,1,false)
-+        if ar and dr and a==master and d==destination then return {master,destination},true end
-+        return nil,true
-+    end
-     if n>32 or n>=count then return nil,true end
-     local order={[1]=master,[n+1]=destination}
-     local function bind(i,v,read)
-@@ -1227,8 +1236,18 @@ function nativeSelection.capture(opening, selectedSlot)
-             else proofRows,projection=classicBoardRows(chart) end
-         else ordinaryChart=false end
+diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
+index 0e807ba..f43554c 100644
+--- a/NQT/Gatherer.lua
++++ b/NQT/Gatherer.lua
+@@ -1362,7 +1362,14 @@ local function sameSoftUnit(unit)
+ end
+ function world.seedVisibleObjects()
+     if world.censusDone then return end
+-    world.censusDone=true
++    -- A cold nameplate provider can settle after our initial world event.
++    -- Retry a bounded number of ordinary reads on the existing .12s poll;
++    -- never mark an unavailable/empty provider permanently complete.
++    local now=clock()
++    if world.censusAt and (not now or now-world.censusAt<.5) then return end
++    world.censusAt=now or 0
++    world.censusAttempts=(world.censusAttempts or 0)+1
++    if world.censusAttempts>=4 then world.censusDone=true end
+     local api=C_NamePlate
+     local getter=skillField(api,"GetNamePlates")
+     local plates=read(getter)
+@@ -1370,13 +1377,17 @@ function world.seedVisibleObjects()
+         or not rawequal(getter,skillField(api,"GetNamePlates")) then return end
+     for i=1,math.min(#plates,128) do
+         local p=plates[i]
+-        if ownedObject(p) and method(p,"IsForbidden")==false and method(p,"IsVisible")==true then
++        if world.validHost(p) and method(p,"IsVisible")==true then
+             local u=method(p,"GetUnit")
+             if type(u)=="string" and u:match("^nameplate%d+$") and SafeCall(UnitIsGameObject,u)==true
+                 and GetNamePlate(u)==p and world.validHost(p,u)
+-                and not (world.removed and (world.removed.plate==p or world.removed.unit==u))
+-                and not world.activeUnits[u] and world.count<128 then
+-                world.activeUnits[u]=true;world.count=world.count+1
++                and not (world.removed and world.removed.unit==u) then
++                -- This is a new positive native token-to-frame receipt,
++                -- not a guess based on the frame's former object.
++                if not world.activeUnits[u] and world.count<128 then
++                    world.activeUnits[u]=true;world.count=world.count+1
++                end
++                if world.activeUnits[u] and not world.removalBlocks(p,u) then world.censusDone=true end
+             end
+         end
      end
-+    -- Complete, ordinary rows on a sparse chart can witness that a
-+    -- station ID is absent, as opposed to rejected/opaque/contradictory.
-+    -- No extrapolation from duplicate, malformed or ambiguous registries.
-+    local coherent=proofRows~=nil and projection==nil and #proofRows>0
-     if proofRows then
-         local found,duplicates={},{}
-+        local rawCount=0
-+        for k in pairs(proofRows) do
-+            rawCount=rawCount+1
-+            if not id(k) or k>#proofRows then coherent=false end
+@@ -1398,7 +1409,7 @@ local function resolveTarget()
+         if SafeCall(UnitIsGameObject,u)==true then
+             local p=GetNamePlate(u)
+             if p and world.validHost(p,u) and method(p,"IsVisible")==true
+-                and not (world.removed and (world.removed.plate==p or world.removed.unit==u)) then
++                and not world.removalBlocks(p,u) then
+                 local k,b=world.classify(u)
+                 if k then
+                     unit,chosenPlate,category,blocked=u,p,k,b;count=count+1
+@@ -1432,13 +1443,34 @@ function world.validHost(p,u)
+     if not allowed or restricted then return false end
+     local protected,knownProtection=optionalFrameFlag(p,"IsProtected")
+     if not knownProtection or protected and not outOfCombat() then return false end
+-    if read(skillField(C_NamePlateManager,"IsNamePlateUnitBehindCamera"),u)==true then return false end
++    if u~=nil and read(skillField(C_NamePlateManager,"IsNamePlateUnitBehindCamera"),u)==true then return false end
+     return true
+ end
+ local function plateToken(p)
+     local u=method(p,"GetUnit")
+     return type(u)=="string" and u:match("^nameplate%d+$") and u or nil
+ end
++-- NAME_PLATE_UNIT_REMOVED retires the old *unit*, not this physical
++-- frame for the rest of the session. Blizzard_NamePlateBase 71619
++-- SetUnit/GetUnit/ClearUnit rebind the publicly exposed base frame; a
++-- distinct game-object token from the direct soft lookup, an ADD event,
++-- or an ordinary census must independently prove current ownership.
++function world.removalBlocks(p,u)
++    local removed=world.removed
++    if not removed then return false end
++    local token=plateToken(p)
++    if removed.plate==p then
++        if token and token~=removed.unit and (u==SOFT or world.activeUnits[token])
++            and SafeCall(UnitIsGameObject,token)==true and GetNamePlate(token)==p
++            and world.validHost(p,token) and plateToken(p)==token
++            and world.removed==removed then
++            world.removed=nil
++            return false
 +        end
-+        if rawCount~=#proofRows then coherent=false end
-         for _,r in ipairs(proofRows) do
-             if not (type(issecretvalue)=="function" and issecretvalue(r)) and type(r)=="table" then
-                 local slot,node,name,state,layer=r.slotIndex,r.nodeID,r.name,r.state,r.isMapLayerTransition
-@@ -1237,14 +1256,15 @@ function nativeSelection.capture(opening, selectedSlot)
-                     and layer==false and names[slot] and ((state==0 and names[slot].type=="CURRENT") or (state==1 and names[slot].type=="REACHABLE") or (state==2 and names[slot].type=="DISTANT"))
-                     and type(name)=="string" and (name==names[slot].name or name:match("^[^,]+")==names[slot].name) then
-                     if found[slot]~=nil or duplicates[node] then
-+                        coherent=false
-                         if duplicates[node] then
-                             found[duplicates[node]]=false
-                             names[duplicates[node]].idConflict=true
-                         end
-                         found[slot]=false;names[slot].idConflict=true
-                     else found[slot]=node;duplicates[node]=slot end
--                end
--            end
-+                elseif type(issecretvalue)=="function" and issecretvalue(layer) or layer~=true then coherent=false end
-+            else coherent=false end
-         end
-         for slot,node in pairs(found) do if id(node) then names[slot].id=node end end
-     end
-@@ -1252,16 +1272,18 @@ function nativeSelection.capture(opening, selectedSlot)
-         character=NQT.char,settings=NQT.db,side=side,guid=guid,taxiFrame=TaxiFrame,flightFrame=FlightMapFrame,
-         mapReader=mapReader,fallbackReader=GetTaxiMapID,api=api,reader=api and api.GetAllTaxiNodes,classicProjection=projection,
-         nodeType=TaxiNodeGetType,nodeName=TaxiNodeName,nodeCount=NumTaxiNodes,routeCount=GetNumRoutes,nodeSlot=TaxiGetNodeSlot}
--    local routes,multi={},{}
-+    local routes,multi,partialSingle={},{},{}
-     if ordinaryChart then
-         for slot,r in pairs(names) do
-             if r.type=="REACHABLE" and (not selectedSlot or slot==selectedSlot) then
--                local order,known=nativeSelection.routeOrder(names,master,slot,count)
-+                local allowSingle=coherent and (not id(names[master].id) or not id(r.id))
-+                local order,known=nativeSelection.routeOrder(names,master,slot,count,allowSingle)
-                 routes[slot]=order;multi[slot]=known
-+                partialSingle[slot]=allowSingle and order and #order==2 or nil
-             end
-         end
-     end
--    nativeSelection.board={booking=b,slots=names,routes=routes,multi=multi,at=t,generation=nativeSelection.generation}
-+    nativeSelection.board={booking=b,slots=names,routes=routes,multi=multi,partialSingle=partialSingle,at=t,generation=nativeSelection.generation}
-     if nativeSelection.hookLegacyButtons then nativeSelection.hookLegacyButtons(names) end
- end
- function nativeSelection.selected(slot,t,source)
-@@ -1280,7 +1302,7 @@ function nativeSelection.selected(slot,t,source)
-         if not ok or type(name)=="string" and name~="INVALID" and name~="" and name~=d.name then return end
-     end
-     local order=nativeSelection.confirmRoute(b,slot)
--    return a,d,b.booking,b.slots,order,b.multi and b.multi[slot]==true
-+    return a,d,b.booking,b.slots,order,b.multi and b.multi[slot]==true,order and b.partialSingle and b.partialSingle[slot]==true
- end
- -- A classic board can legitimately expose only native names. If there is
- -- no chart identity at all, compare the two actual ordinary labels to the
-@@ -2043,8 +2065,22 @@ local function take(slot)
-     if not id(slot) then return end
-     if not t then t,source=clock() end
-     if not t then return end
--    local fallbackFrom,fallbackTo,fallbackProof,fallbackSlots,fallbackOrder,fallbackMulti=nativeSelection.selected(slot,t,source)
-+    local fallbackFrom,fallbackTo,fallbackProof,fallbackSlots,fallbackOrder,fallbackMulti,fallbackSingle=nativeSelection.selected(slot,t,source)
-     local fullBefore=current or status and status.board
-+    local function partialSingleUsable()
-+        if not fallbackSingle then return false end
-+        if not fullBefore then return true end
-+        -- A previous richer snapshot may have been complete for another
-+        -- destination, but not this selected slot. Do not override a
-+        -- rejected positive row or conflicting origin/board evidence.
-+        local b=fullBefore.booking
-+        return b and sameBookingOwner(b) and b.map==fallbackProof.map
-+            and b.masterSlot==fallbackProof.masterSlot
-+            and fullBefore.slots and not fullBefore.slots[slot]
-+            and (not id(fallbackFrom.id) or fullBefore.origin==fallbackFrom.id)
-+            and (fullBefore.originName==fallbackFrom.name
-+                or type(fullBefore.originName)=="string" and fullBefore.originName:match("^[^,]+")==fallbackFrom.name)
++        return true
 +    end
-     local function fallback()
-         if not (fallbackFrom and fallbackTo and fallbackProof
-             and sameBookingOwner(fallbackProof)) then return waitForRide(t) end
-@@ -2060,12 +2096,13 @@ local function take(slot)
-             fromName=fallbackFrom.name,toName=fallbackTo.name,side=fallbackProof.side,
-             requestClock=source,requestTaxi=UnitOnTaxi,lostAt=lost,lostClock=lost and source or nil,
-             booking=fallbackProof,suppliedEndpoints=exact==true}
--        if not fullBefore and fallbackOrder then
-+        if (not fullBefore or partialSingleUsable()) and fallbackOrder then
-             local chain,estimate,named,kind=nativeSelection.routeEstimate(fallbackOrder,fallbackSlots,fallbackProof.side)
-             if exact and chain then
-                 pending.chain,pending.legEstimate=chain,estimate
-             elseif named~=nil then
-                 pending.suppliedBase,pending.namedLegs,pending.suppliedKind=named,true,kind
-+                if fallbackSingle then pending.suppliedEndpointOnly=true end
-             end
-         elseif not fallbackMulti and not exact and not fullBefore and not id(fallbackProof.map) then
-             pending.suppliedBase=nativeSelection.nameEstimate(fallbackFrom,fallbackTo,fallbackSlots,fallbackProof.side)
-@@ -2122,7 +2159,10 @@ local function take(slot)
-     if currentBuild and map.booking and not sameBookingOwner(map.booking) then return waitForRide(t) end
-     if map.proof and safe(freshLateFlight,map)~=true then return waitForRide(t) end
-     local dst = map.slots[slot]
--    if not (dst and dst.reachable and dst.id ~= map.origin) then return waitForRide(t) end
-+    if not (dst and dst.reachable and dst.id ~= map.origin) then
-+        if not dst and partialSingleUsable() then return fallback() end
-+        return waitForRide(t)
-+    end
-     local side = faction()
-     local profiles = observedProfiles(side, map.origin, dst.id)
-     local chain = dst.chain
++    return removed.unit==u or token~=nil and removed.unit==token
++end
+ local function current(u,p)
+     if not enabled() or not inWorld then return false end
+     local accessible=world.validHost(p,u)
+@@ -1451,7 +1483,7 @@ local function current(u,p)
+     local a,b=read(UnitGUID,u),token and read(UnitGUID,token)
+     if token~=u and type(a)=="string" and type(b)=="string" and read(skillField(C_Secrets,"CanCompareUnitTokens"),u,token)==true
+         and read(UnitIsUnit,u,token)==false then return false end
+-    if world.removed and (world.removed.plate==p or token and world.removed.unit==token) then return false end
++    if world.removalBlocks(p,u) then return false end
+     return true
+ end
+ -- Lueur Glow.lua Release, without ghost or native art operations.
+@@ -1470,6 +1502,7 @@ function world.reset()
+     Release()
+     world.activeUnits,world.count={},0
+     world.removed,world.retarget,world.censusDone=nil,nil,nil
++    world.censusAttempts,world.censusAt=nil,nil
+ end
+ function world.change(unit,add)
+     if add then
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index 4eea5c4..e650850 100644
+index e650850..f09ab81 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2567
-+## Version: 1.5.2568
+-## Version: 1.5.2568
++## Version: 1.5.2569
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/Options.lua b/NQT/Options.lua
+index 517b33a..7be9599 100644
+--- a/NQT/Options.lua
++++ b/NQT/Options.lua
+@@ -589,7 +589,7 @@ local function buildPanel()
+         "Quest tracking, drops, and party progress.","Instance maps, the live minimap, and boss markers.",
+         "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor and friendly player nameplates.","Item locks and gear item levels.","Find solo players in WoW Forever\'s Group Finder.","Choose nearby gathering-object markers."}
+     local pages,tabs,containers,pageLayouts,pageHeights={},{},{},{},{}
+-    local contentHeights={850,623,355,443,416,515,511,224,308,706}
++    local contentHeights={850,623,355,443,416,515,511,224,308,610}
+     local function showPage(which)
+         for i,container in ipairs(containers) do
+             container:SetShown(i==which)
+@@ -637,10 +637,10 @@ local function buildPanel()
+     settingsCard(finder,"Group Finder Filters",12,-72,550,119)
+     settingsCard(finder,"Browse Results",12,-201,550,98)
+     settingsCard(gather,"Gathering",12,-66,550,66)
+-    settingsCard(gather,"Marker Style",12,-142,550,162)
+-    settingsCard(gather,"Live Preview",12,-310,273,272)
+-    settingsCard(gather,"Object Filters",295,-310,267,272)
+-    settingsCard(gather,"How It Works",12,-590,550,100)
++    settingsCard(gather,"Marker Style",12,-140,550,156)
++    settingsCard(gather,"Live Preview",12,-304,273,182)
++    settingsCard(gather,"Object Filters",295,-304,267,182)
++    settingsCard(gather,"How It Works",12,-494,550,100)
+     local function option(page, key, label, y, hint, x, width, card)
+         local check = CreateFrame("CheckButton", nil, card or page, "UICheckButtonTemplate")
+         if card then check:SetPoint("TOPLEFT",page,"TOPLEFT",x or 14,controlY(y))
+@@ -1207,30 +1207,38 @@ local function buildPanel()
+         "Ask Yes or No before starting escort or group-event quests from the normal quest Accept button. Uncataloged group offers are also confirmed. On by default.",305,245)
+     option(general,"dungeonFinderTools","Enable LFG Filters",-494,
+         "Show NQT's role, class, search and zone filters beside Group Finder for dungeons and raids. Turn off to use Blizzard's results alone.",305,245)
+-    option(gather,"gathererEnabled","Enable Gatherer",-25,
++    option(gather,"gathererEnabled","Enable Gatherer",-20,
+         "Highlight nearby native gathering objects for learned Herbalism and/or Mining. On your first Enable click, requests the native Interact feed; restores owned settings when disabled. Off by default.",19,245)
+-    option(gather,"gathererRouteOverlays","Route Overlays",-25,
++    option(gather,"gathererRouteOverlays","Route Overlays",-20,
+         "Show dashed herbalism guide paths on the world map and minimap. Independent of gathering-object markers and quest routes. Off by default.",305,245)
+ 
+-    for i,spec in ipairs({{"arrow","Bouncing arrow"},{"circle","Red circle"},{"triangle","Green triangle"}}) do
++    for i,spec in ipairs({{"arrow","Bouncing arrow"},{"circle","Circle"},{"triangle","Triangle"}}) do
+         local key=spec[1]
+-        local x=19+(i-1)*165
+-        local b=setupButton(gather,spec[2],151,x,-87,function()
++        local x=22+(i-1)*180
++        local b=setupButton(gather,spec[2],167,x,-80,function()
+             if AT.SetGathererStyle then AT.SetGathererStyle(key) end
+             refreshPanel()
+         end,false,"Select this marker for detected gathering objects.")
+         gatherStyleButtons[key]=b
+-        b:SetHeight(40)
++        b:SetHeight(46)
+         if AT.CreateGathererPreview then
+-            local preview=AT.CreateGathererPreview(b,key)
++            -- Keep layout offsets on an unscaled child. Gatherer art has
++            -- 132px atlas layers in a 100px frame; anchor the scaled art
++            -- at zero so scale-sensitive native offsets cannot spill into
++            -- the section heading or the next control.
++            local slot=CreateFrame("Frame",nil,b)
++            slot:SetSize(36,36);slot:SetPoint("LEFT",b,"LEFT",6,0)
++            slot:EnableMouse(false)
++            if slot.SetClipsChildren then slot:SetClipsChildren(true) end
++            local preview=AT.CreateGathererPreview(slot,key)
+             if preview then
+-                preview:SetScale(.27)
++                preview:SetScale(.24)
+                 preview:ClearAllPoints()
+-                preview:SetPoint("CENTER",b,"LEFT",20,0)
++                preview:SetPoint("CENTER",slot,"CENTER",0,0)
+                 local label=b:GetFontString()
+                 if label then
+-                    label:ClearAllPoints();label:SetPoint("LEFT",b,"LEFT",38,0)
+-                    label:SetWidth(109);label:SetJustifyH("LEFT")
++                    label:ClearAllPoints();label:SetPoint("LEFT",b,"LEFT",48,0)
++                    label:SetWidth(112);label:SetJustifyH("LEFT");label:SetWordWrap(false)
+                 end
+             end
+         end
+@@ -1252,41 +1260,54 @@ local function buildPanel()
+     end
+     for i,spec in ipairs({{"arrow","Arrow color"},{"circle","Circle color"},{"triangle","Triangle color"}}) do
+         local key=spec[1]
+-        local b=setupButton(gather,spec[2],151,19+(i-1)*165,-125,function() chooseGathererColor(key) end,false,"Set an independent marker color.")
++        local b=setupButton(gather,spec[2],167,22+(i-1)*180,-123,function() chooseGathererColor(key) end,false,"Set an independent marker color.")
+         local swatch=b:CreateTexture(nil,"OVERLAY");swatch:SetSize(15,15);swatch:SetPoint("LEFT",b,"LEFT",9,0)
+         local label=b:GetFontString()
+         if label then
+             label:ClearAllPoints();label:SetPoint("LEFT",b,"LEFT",30,0)
+-            label:SetWidth(116);label:SetJustifyH("LEFT")
++            label:SetWidth(130);label:SetJustifyH("LEFT")
+         end
+         gatherColorSwatches[key]=swatch
+     end
+-    sizeSlider("gathererMarkerSize","Marker size",-160,64,160,1,112," px",
+-        "Adjust all three marker styles. The live preview and active marker update instantly.",AT.RefreshGathererAppearance,19,235,gather)
+-    sizeSlider("gathererMarkerOffset","Vertical position",-160,-110,40,1,-48," px",
++    sizeSlider("gathererMarkerSize","Marker size",-156,64,160,1,112," px",
++        "Adjust all three marker styles. The live preview and active marker update instantly.",AT.RefreshGathererAppearance,22,235,gather)
++    sizeSlider("gathererMarkerOffset","Vertical position",-156,-110,40,1,-48," px",
+         "Negative values move the marker down toward the gatherable object. Camera and model height vary.",AT.RefreshGathererAppearance,304,235,gather)
+ 
+     local previewCard=CreateFrame("Frame",nil,gather,"BackdropTemplate")
+-    previewCard:SetPoint("TOPLEFT",19,controlY(-230));previewCard:SetSize(253,203)
++    previewCard:SetPoint("TOPLEFT",20,controlY(-216));previewCard:SetSize(257,139)
++    local clipsPreview=false
++    if previewCard.SetClipsChildren then
++        local ok,result=pcall(previewCard.SetClipsChildren,previewCard,true)
++        clipsPreview=ok and (not issecretvalue or not issecretvalue(result)) and result~=false
++    end
+     surface(previewCard,.055,.069,.049)
+     if AT.CreateGathererLivePreview then
+         local visual=AT.CreateGathererLivePreview(previewCard)
+-        if visual then visual:SetPoint("CENTER",previewCard,"CENTER",0,0) end
+-    end
+-    shellText(gather,"Sample node · scaled preview",25,controlY(-409),12,{.72,.68,.56})
+-    option(gather,"gathererQuestObjects","Also highlight active quest objects",-230,
+-        "Only game objects confirmed by the native active quest relationship.",291,267)
+-    option(gather,"gathererLootables","Also highlight lootable objects",-266,
+-        "Only world objects with an explicit native loot cursor.",291,267)
+-    option(gather,"gathererObjectFeed","Request native object feed",-302,
+-        "Requests native Interact and the game-object icon while Gatherer is enabled. The stock icon may remain visible. When Lueur is loaded or its status is unknown, NQT only uses existing native plates.",291,267)
+-    gatherFeedStatus=shellText(gather,"",300,controlY(-342),12,{.89,.78,.56})
++        if visual then
++            -- Keep the complete permitted size/offset range inside our
++            -- own preview card. Older/denied clipping gets a smaller
++            -- preview, independent of in-world marker size or animation.
++            visual:SetScale(clipsPreview and .68 or .40)
++            visual:ClearAllPoints();visual:SetPoint("CENTER",previewCard,"CENTER",0,0)
++        end
++    end
++    shellText(gather,"Sample node · scaled preview",25,controlY(-337),12,{.72,.68,.56})
++    option(gather,"gathererQuestObjects","Also highlight active quest objects",-216,
++        "Only game objects confirmed by the native active quest relationship.",303,250)
++    option(gather,"gathererLootables","Also highlight lootable objects",-243,
++        "Only world objects with an explicit native loot cursor.",303,250)
++    option(gather,"gathererObjectFeed","Request native object feed",-270,
++        "Requests native Interact and the game-object icon while Gatherer is enabled. The stock icon may remain visible. When Lueur is loaded or its status is unknown, NQT only uses existing native plates.",303,250)
++    gatherFeedStatus=shellText(gather,"",305,controlY(-299),12,{.89,.78,.56})
++    gatherFeedStatus:SetWidth(245);gatherFeedStatus:SetHeight(23)
++    gatherFeedStatus:SetWordWrap(true);gatherFeedStatus:SetJustifyV("TOP")
+     gather:HookScript("OnShow",AT.RefreshGathererFeedStatus)
+-    shellText(gather,"Align the marker with the node",300,controlY(-371),13,{.89,.78,.56})
+-    shellText(gather,"Adjust vertical position if needed.",300,controlY(-393),12,{.72,.68,.56})
+-    makeText(gather,"GameFontHighlightSmall",-462,"One native Interact target at a time, within about 15 yards.")
+-    makeText(gather,"GameFontDisableSmall",-483,"Does not gather automatically or draw over NPCs.")
+-    makeText(gather,"GameFontDisableSmall",-504,"If Lueur is loaded, Gatherer uses the existing feed; both effects may appear.")
++    local align=shellText(gather,"Adjust vertical position to align the marker with the node.",305,controlY(-319),12,{.72,.68,.56})
++    align:SetWidth(245);align:SetHeight(30);align:SetWordWrap(true);align:SetJustifyV("TOP")
++    makeText(gather,"GameFontHighlightSmall",-383,"One native Interact target at a time, within about 15 yards.")
++    makeText(gather,"GameFontDisableSmall",-405,"Does not gather automatically or draw over NPCs.")
++    makeText(gather,"GameFontDisableSmall",-427,"If Lueur is loaded, Gatherer uses the existing feed; both effects may appear.")
+     makeText(finder,"GameFontHighlightSmall",-26,"Turn LFG filters on or off in General.")
+     setupButton(finder,"Open Dungeon Finder Filters",226,22,-63,function()
+         if AT.OpenDungeonFinderTools then AT.OpenDungeonFinderTools() end
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+index b767825..e94dc00 100644
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -593,6 +593,11 @@ local function manualMapMetrics(map,u,v)
+ end
+ 
+ local function hide(reason,authority)
++    local ink=watchedSwitch.ink
++    -- A planning/projection miss is not an instruction to clear a visible
++    -- route. Only the presentation owner can keep that prior generation.
++    if ink.holdPresentation and ink.holdPresentation(reason,authority) then return end
++    ink.presentation,ink.presentationHeld=nil,nil
+     if AT.routeInkPair then AT.routeInkPair.revoked=true end
+     watchedSwitch.ink.committed=nil;watchedSwitch.ink.livePath=nil
+     watchedSwitch.diag.drop(reason or "unclassified-hide",authority)
+@@ -2501,6 +2506,12 @@ function watchedSwitch.ink.settlePair()
+         end
+     end
+     -- A failed two-surface handoff is not a committed generation.
++    if not t.published and not t.revoked and ink.presentation and ink.presentationCurrent
++        and call(ink.presentationCurrent,ink.presentation)==true then
++        painted=ink.presentation.paint
++        mapRoute,travelDetail,distanceSource=nil,nil,nil
++        watchedSwitch.frozenInk=true;ink.presentationHeld=true;routeStatus="loading"
++    end
+     if t.frontNext then
+         if t.published then ink.recordCommitted(t.frontNext)
+         elseif not t.revoked and ink.committed==t.frontPrevious then
+@@ -7695,6 +7706,105 @@ function watchedSwitch.ink.holdLastFront(quest)
+     return ink.holdFront(p,p.minimapData,quest)
+ end
+ 
++-- A displayed quest route and the asynchronous planner have different
++-- lifetimes. Keep one independent *presentation* receipt. It never grants
++-- a new route, distance, native objective, floor, pin or arrival authority.
++-- In particular a new planner generation must not destroy the old ink.
++function watchedSwitch.ink.questSource(source)
++    return source=="selected" or source=="nearby" or source=="watched" or source=="hud"
++        or source=="order" or source=="turn-in" or source=="nearby-turn-in"
++end
++function watchedSwitch.ink.presentationCurrent(record)
++    local ink=watchedSwitch.ink
++    local r=record
++    if not (r and ink.presentation==r and not ink.retiring and frame==r.frame and Minimap==r.host
++        and lines==r.bank and ink.livePath==r.path and AT.char==r.character and AT.db==r.settings
++        and AT.db and AT.db.enabled~=false and AT.db.showQuestRoute~=false and not dunemaulDisplayMuted
++        and scopeQuest==r.quest and not (scopeWaypoint or scopeGuide or exteriorWake)
++        and C_Map==r.maps and C_Map.GetBestMapForUnit==r.best and C_QuestLog==r.log and AT.GetWalkingNavigationID==r.nav
++        and call(r.best,"player")==r.map and call(frame.IsShown,frame)==true
++        and call(frame.IsVisible,frame)==true and (lines.used or 0)>0
++        and routeFaction()==r.side) then return false end
++    local q,source=call(r.nav)
++    if not (finite(q) and q==r.quest and ordinary(source) and ink.questSource(source)
++        and scopeTurnIn==r.turnIn and call(r.log.IsOnQuest,q)==true
++        and call(AT.IsQuestTurnInNavigation,q)==r.turnIn) then return false end
++    -- Do not extend a route across transport, a different chart, an
++    -- instance, or a deliberate target/role retirement. Ordinary nil from
++    -- a travel boolean is not positive travel; opaque/error is rejected.
++    local function stationaryMode(f,...)
++        if type(f)~="function" then return false end
++        local good,v=pcall(f,...)
++        return good and ordinary(v) and (v==false or v==nil)
++    end
++    if not (stationaryMode(IsIndoors) and stationaryMode(IsInInstance)
++        and stationaryMode(IsFlying) and stationaryMode(UnitOnTaxi,"player")
++        and stationaryMode(UnitInVehicle,"player") and stationaryMode(UnitIsDeadOrGhost,"player")
++        and call(AT.GetWalkingTravelSuspension)==nil and call(r.maps.GetBestMapForUnit,"player")==r.map) then return false end
++    if not (ink.pairVisible(frame) and call(ink.visibleBodies,lines,lines.used,ink.pairVisible)==true) then return false end
++    return ink.presentation==r and frame==r.frame and lines==r.bank and AT.char==r.character and AT.db==r.settings
++end
++function watchedSwitch.ink.capturePresentation()
++    local ink=watchedSwitch.ink
++    local p,s=painted,mapRoute
++    local d=p and p.minimapData
++    local path=s and s.path
++    -- Capture only completed ordinary outdoor quest paint. Specialized
++    -- layered, transit, approach and supplemental metric paths retain their
++    -- original stricter presentation/retirement contracts.
++    if not (not watchedSwitch.frozenInk and not AT.routeInkPair and routeStatus=="routed"
++        and p and s and p.snapshot==s and d and path and currentPath==path and d.rawPlayerChart==p.map
++        and finite(s.quest) and s.quest>0 and scopeQuest==s.quest and ink.questSource(selectionSource)
++        and not (scopeWaypoint or scopeGuide or path.caveLayered or path.sw71542 or path.explicit71427
++            or path.transitLeg or path.genericApproach or path.freewindApproach or path.gromgolApproach
++            or path.measuredFloorOrigin or path.surveyedNarrowOrigin or path.signedAlternative
++            or d.coldGround or d.recoveredOrigin or d.metricWitness or d.displayOnly or d.atomicPending)
++        and s.selected and AT.char and AT.db and C_Map and C_QuestLog and type(AT.GetWalkingNavigationID)=="function"
++        and frame and call(frame.IsShown,frame)==true and (lines.used or 0)>0) then return end
++    local map=WorldMapFrame
++    if map and call(map.IsVisible,map)==true and call(AT.HasWorldRouteBank,path,s.quest)~=true then return end
++    -- Reuse this lightweight receipt while the path and native pool remain
++    -- identical. It is not the planner's strict committed paint lease.
++    local r=ink.presentation
++    if r and r.frame==frame and r.bank==lines and r.path==path and r.quest==s.quest and r.map==p.map
++        and r.turnIn==scopeTurnIn and r.character==AT.char and r.settings==AT.db and r.maps==C_Map
++        and r.log==C_QuestLog and r.nav==AT.GetWalkingNavigationID and r.best==C_Map.GetBestMapForUnit then
++        r.paint=p;ink.presentationHeld=nil;return
++    end
++    ink.livePath=path
++    ink.presentation={paint=p,path=path,quest=s.quest,map=p.map,turnIn=scopeTurnIn,side=routeFaction(),
++        character=AT.char,settings=AT.db,frame=frame,host=Minimap,bank=lines,maps=C_Map,log=C_QuestLog,
++        nav=AT.GetWalkingNavigationID,best=C_Map.GetBestMapForUnit}
++    ink.presentationHeld=nil
++end
++function watchedSwitch.ink.holdPresentation(reason,authority)
++    local ink=watchedSwitch.ink
++    local transient=reason=="provider-no-path" or reason=="provider-no-data" or reason=="walk-projection-wait"
++        or reason=="no-route-snapshot-after-walk" or reason=="no-minimap-projection"
++        or reason=="published-route-receipt-failed" or reason=="atomic-commit-and-recovery-failed"
++        or reason=="draw-exception"
++    if not transient or authority~="unproved" and authority~="native or source failure" then return false end
++    if routeStatus=="position_conflict" or routeStatus=="no_quest" or routeStatus=="disabled"
++        or routeStatus=="arrival" or routeStatus=="not_walking" or routeStatus=="interior" then return false end
++    local r=ink.presentation
++    if not ink.presentationCurrent(r) then return false end
++    if ink.plan and not ink.abort() then return false end
++    -- The previous native strokes remain intact; never publish this old
++    -- snapshot as the current walking result or display its old distance.
++    painted=r.paint
++    mapRoute,travelDetail,distanceSource=nil,nil,nil
++    watchedSwitch.frozenInk=true;ink.presentationHeld=true
++    routeStatus="loading"
++    return true
++end
++function AT.ShouldKeepQuestWorldInk(quest,path)
++    local ink=watchedSwitch.ink
++    local r=ink.presentation
++    if not (r and r.quest==quest and r.path==path and (ink.presentationHeld or watchedSwitch.frozenInk
++        or AT.routeInkPair and not AT.routeInkPair.revoked and not AT.routeInkPair.published)) then return false end
++    return ink.presentationCurrent(r)
++end
++
+ local function draw(diagnostic)
+     watchedSwitch.emptyCredit=nil
+     if watchedSwitch.pending and not watchedSwitch.fresh(watchedSwitch.pending) then watchedSwitch.pending=nil end
+@@ -8225,6 +8335,12 @@ local function draw(diagnostic)
+         and d.selected and oldPaint.snapshot.selected and d.selected.map==d.origin.map
+         and atomic.frontReady(oldPaint,d,quest) and call(AT.CheckPublishedDryWalk,d.path,quest,d.origin)==true
+     if frontReplacement then retain=true end
++    local persistentReplacement=not retain and minimapScale and atomic.presentation
++        and atomic.presentation.path~=d.path and d.origin.map==atomic.presentation.map
++        and d.path.current71542Graph==true and not d.path.caveLayered
++        and call(AT.CheckPublishedDryWalk,d.path,quest,d.origin)==true
++        and atomic.presentationCurrent(atomic.presentation)
++    if persistentReplacement then retain=true end
+     if retain then
+         atomic.begin(d.path)
+         if not (fixedLift or detour) and oldPaint and oldPaint.snapshot.path~=d.path then
+@@ -8399,6 +8515,11 @@ local function draw(diagnostic)
+                     and mapRoute and mapRoute.path==d.path and atomic.bankCurrent()
+                     and (not d.blankXY or atomic.current(oldPaint,d,false,true))
+             end
++            if persistentReplacement then
++                return currentPath==d.path and painted and painted.snapshot==mapRoute and atomic.bankCurrent()
++                    and atomic.presentationCurrent(atomic.presentation)
++                    and call(AT.CheckPublishedDryWalk,d.path,quest,d.origin)==true
++            end
+             if frontReplacement then
+                 return currentPath==d.path and atomic.frontReady(oldPaint,d,quest)
+                     and call(AT.CheckPublishedDryWalk,d.path,quest,d.origin)==true
+@@ -8598,6 +8719,10 @@ function padOpenWake.routePaintFailed(err)
+             return
+         end
+     end
++    if ordinary(err) and watchedSwitch.ink.holdPresentation("draw-exception","native or source failure") then
++        if meter then call(meter.Hide,meter) end
++        return
++    end
+     painted,mapRoute,travelDetail,metadata=nil,nil,nil,nil
+     routeStatus,distanceSource="position",nil
+     dunemaulDisplayMuted=nil
+@@ -8697,7 +8822,10 @@ function padOpenWake.refreshBody(periodic,diagnostic)
+         if idle then pcall(AT.UpdatePinnedFerryCard,routeStatus,statusQuest,idle)
+         else pcall(AT.UpdatePinnedFerryCard,routeStatus,statusQuest,nil,cardDraw) end
+     end
+-    if AT.RenderWorldQuestRoute and not (ok and holdPair) then
++    local preservePair=ok and watchedSwitch.frozenInk and not mapRoute and not gapVisual
++        and painted and painted.snapshot and (WorldMapFrame and call(WorldMapFrame.IsVisible,WorldMapFrame)==false
++            or call(AT.HasWorldRouteBank,painted.snapshot.path,statusQuest)==true)
++    if AT.RenderWorldQuestRoute and not (ok and holdPair) and not preservePair then
+         local visual=mapRoute
+         if not visual and ok and not headingBlocked and watchedSwitch.frozenInk and gapVisual
+             and routeStatus=="routed" and gapVisual.quest==statusQuest then visual=gapVisual end
+@@ -8835,6 +8963,7 @@ refresh=function(periodic,diagnostic)
+     watchedSwitch.ink.settlePair()
+     refreshing=nil
+     if not ok then padOpenWake.routePaintFailed(err);return end
++    call(watchedSwitch.ink.capturePresentation)
+     call(AT.UpdateVisibleRouteModeLease,periodic==true and mapRoute or nil,padOpenWake.stockChartProof)
+     call(padOpenWake.captureTaxiIdle)
+ end
+@@ -9249,7 +9378,7 @@ end
+ local function fastMinimap()
+     watchedSwitch.ink.chartRoundoff=nil
+     local p,now=painted,call(GetTime)
+-    if p and p.detourHold then return false end
++    if watchedSwitch.ink.presentationHeld or p and p.detourHold then return false end
+     local paced=padOpenWake.pacedDry(p)
+     local deadline=paced and stableRefreshPeriod or refreshPeriod
+     local pending=p and p.shortPending
+diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
+index 857bb3f..c70b2bb 100644
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -1588,6 +1588,17 @@ function stockChartInk.stagePair(t,path)
+ end
+ 
+ function AT.HideWorldQuestRoute(reason)
++    -- A failed projection or pending planner result may not retire the
++    -- other half of a still-owned visible quest generation. The route
++    -- coordinator alone owns the prior minimap receipt; this check also
++    -- confirms the old world bank belongs to the actual visible surface.
++    local transient=reason=="no walking geometry" or reason=="missing route geometry"
++        or reason=="world-map chart loading" or reason=="world-map dimensions unavailable"
++        or reason=="world-map canvas unavailable" or reason=="OpenMap projection unavailable"
++        or reason=="OpenMap canvas unavailable" or reason=="world route withdrawn during paint"
++    if transient and lines and lines.walkPath and finite(lines.walkQuest)
++        and call(AT.ShouldKeepQuestWorldInk,lines.walkQuest,lines.walkPath)==true
++        and AT.HasWorldRouteBank(lines.walkPath,lines.walkQuest) then return end
+     if lines then lines.parked,lines.walkQuest,lines.pendingSuffix=nil,nil,nil end
+     if AT.routeInkPair then AT.routeInkPair.revoked=true end
+     if lines then
+@@ -5051,6 +5062,10 @@ function stockChartInk.advanceLeading(path,used)
+ end
+ 
+ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
++    if not snapshot and (status=="planning" or status=="loading" or status=="replan")
++        and lines and lines.walkQuest==quest and lines.walkPath
++        and call(AT.ShouldKeepQuestWorldInk,quest,lines.walkPath)==true
++        and AT.HasWorldRouteBank(lines.walkPath,quest) then return end
+     do
+     local pendingPair=AT.routeInkPair
+     if pendingPair and status=="routed" and snapshot and quest==pendingPair.quest

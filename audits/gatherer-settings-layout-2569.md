@@ -1,0 +1,15 @@
+# Gatherer settings layout — 1.5.2569 candidate
+
+Base: exact staged .2568 NQT tree `b4c641a5093f2906c0a14550227066d97b02a2a7`. Only runtime edit is `NQT/Options.lua`; Gatherer world marker/route behavior is not changed by this settings patch. No user PC, live WoW client, process or SavedVariables read or used.
+
+## Reproduction and fix
+
+Actual `AT.InitOptions()` plus actual Gatherer `CreateGathererPreview`/`CreateGathererLivePreview` through a public-frame adapter, not the earlier nominal 100px regex geometry. Actual marker layers are 132px inside the 100px art frame. With a scaled anchor offset, the previous .27-scale art placed 35.64px layers at x6.58..42.22 for the first selector starting x19. Baseline also had first checkboxes ending y133 outside their 132 bottom card; three Object Filters hitboxes started x291 outside their card starting x295. The live-preview/footer control cards extended to y582, below y490 default viewport. Red fixture: 16 geometry failures (9 atlas layer spills, 5 checkbox gutter violations, 2 default-card visibility failures). The exact failure list is in `layout-red.log`.
+
+The selector now owns a 36px unscaled, optionally clipped private holder and a zero-offset .24-scale icon; atlas occupies 31.68px and has independent label space. Full-width aligned selector/color columns, correctly inset filters, 46px button rows, more breathing room before slider captions, and neutral Circle/Triangle labels that remain accurate for custom colors. The preview card and native preview use explicit centering and owned clipping; if unavailable/refused, .40 preview scale fits the entire range. Feed text and hint have independent wrapped height bounds. Content height is reduced 706→610. Four interactive cards end at y486 and fit the ordinary y490 viewport (How It Works intentionally scrolls); scroll at maximum reaches every card at minimum and larger sizes.
+
+## Validation
+
+Real Options.lua and Gatherer.lua construction through a geometry fixture, 46 measured regions per configuration, 10 window/UI configurations (5 display/window sizes × two anchor-offset semantics), plus 2 no-clipping fallback configurations. All 12 passed, including actual selector/overlay checkbox/size-slider click callbacks and 24 extreme preview placements each (three styles × two sizes × two offsets × two animation phases = 288 placements aggregate), including active 132px layers and clipping-unavailable containment. Existing card test updated to validate current accurate 132px contract; PASS all 26 card bounds, four window sizes×ten pages. Fonts/text measurement and frame/compositor behavior are approximated by a native API adapter; not live gameplay validation. `layout-comparison.png` is a labeled diagnostic mock from measured widget bounds and local Gatherer art, not a WoW screenshot.
+
+Run geometry from repo root with installed `lupa.lua51`: `python tests/test-gatherer-settings-layout.py NQT/Options.lua NQT/Gatherer.lua`; static layout: `python tests/test-settings-card-geometry-2561.py NQT/Options.lua`.

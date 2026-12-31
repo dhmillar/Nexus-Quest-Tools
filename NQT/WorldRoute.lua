@@ -1588,6 +1588,17 @@ function stockChartInk.stagePair(t,path)
 end
 
 function AT.HideWorldQuestRoute(reason)
+    -- A failed projection or pending planner result may not retire the
+    -- other half of a still-owned visible quest generation. The route
+    -- coordinator alone owns the prior minimap receipt; this check also
+    -- confirms the old world bank belongs to the actual visible surface.
+    local transient=reason=="no walking geometry" or reason=="missing route geometry"
+        or reason=="world-map chart loading" or reason=="world-map dimensions unavailable"
+        or reason=="world-map canvas unavailable" or reason=="OpenMap projection unavailable"
+        or reason=="OpenMap canvas unavailable" or reason=="world route withdrawn during paint"
+    if transient and lines and lines.walkPath and finite(lines.walkQuest)
+        and call(AT.ShouldKeepQuestWorldInk,lines.walkQuest,lines.walkPath)==true
+        and AT.HasWorldRouteBank(lines.walkPath,lines.walkQuest) then return end
     if lines then lines.parked,lines.walkQuest,lines.pendingSuffix=nil,nil,nil end
     if AT.routeInkPair then AT.routeInkPair.revoked=true end
     if lines then
@@ -5051,6 +5062,10 @@ function stockChartInk.advanceLeading(path,used)
 end
 
 function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
+    if not snapshot and (status=="planning" or status=="loading" or status=="replan")
+        and lines and lines.walkQuest==quest and lines.walkPath
+        and call(AT.ShouldKeepQuestWorldInk,quest,lines.walkPath)==true
+        and AT.HasWorldRouteBank(lines.walkPath,quest) then return end
     do
     local pendingPair=AT.routeInkPair
     if pendingPair and status=="routed" and snapshot and quest==pendingPair.quest

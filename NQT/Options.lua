@@ -589,7 +589,7 @@ local function buildPanel()
         "Quest tracking, drops, and party progress.","Instance maps, the live minimap, and boss markers.",
         "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor and friendly player nameplates.","Item locks and gear item levels.","Find solo players in WoW Forever\'s Group Finder.","Choose nearby gathering-object markers."}
     local pages,tabs,containers,pageLayouts,pageHeights={},{},{},{},{}
-    local contentHeights={850,623,355,443,416,515,511,224,308,706}
+    local contentHeights={850,623,355,443,416,515,511,224,308,610}
     local function showPage(which)
         for i,container in ipairs(containers) do
             container:SetShown(i==which)
@@ -637,10 +637,10 @@ local function buildPanel()
     settingsCard(finder,"Group Finder Filters",12,-72,550,119)
     settingsCard(finder,"Browse Results",12,-201,550,98)
     settingsCard(gather,"Gathering",12,-66,550,66)
-    settingsCard(gather,"Marker Style",12,-142,550,162)
-    settingsCard(gather,"Live Preview",12,-310,273,272)
-    settingsCard(gather,"Object Filters",295,-310,267,272)
-    settingsCard(gather,"How It Works",12,-590,550,100)
+    settingsCard(gather,"Marker Style",12,-140,550,156)
+    settingsCard(gather,"Live Preview",12,-304,273,182)
+    settingsCard(gather,"Object Filters",295,-304,267,182)
+    settingsCard(gather,"How It Works",12,-494,550,100)
     local function option(page, key, label, y, hint, x, width, card)
         local check = CreateFrame("CheckButton", nil, card or page, "UICheckButtonTemplate")
         if card then check:SetPoint("TOPLEFT",page,"TOPLEFT",x or 14,controlY(y))
@@ -1207,30 +1207,38 @@ local function buildPanel()
         "Ask Yes or No before starting escort or group-event quests from the normal quest Accept button. Uncataloged group offers are also confirmed. On by default.",305,245)
     option(general,"dungeonFinderTools","Enable LFG Filters",-494,
         "Show NQT's role, class, search and zone filters beside Group Finder for dungeons and raids. Turn off to use Blizzard's results alone.",305,245)
-    option(gather,"gathererEnabled","Enable Gatherer",-25,
+    option(gather,"gathererEnabled","Enable Gatherer",-20,
         "Highlight nearby native gathering objects for learned Herbalism and/or Mining. On your first Enable click, requests the native Interact feed; restores owned settings when disabled. Off by default.",19,245)
-    option(gather,"gathererRouteOverlays","Route Overlays",-25,
+    option(gather,"gathererRouteOverlays","Route Overlays",-20,
         "Show dashed herbalism guide paths on the world map and minimap. Independent of gathering-object markers and quest routes. Off by default.",305,245)
 
-    for i,spec in ipairs({{"arrow","Bouncing arrow"},{"circle","Red circle"},{"triangle","Green triangle"}}) do
+    for i,spec in ipairs({{"arrow","Bouncing arrow"},{"circle","Circle"},{"triangle","Triangle"}}) do
         local key=spec[1]
-        local x=19+(i-1)*165
-        local b=setupButton(gather,spec[2],151,x,-87,function()
+        local x=22+(i-1)*180
+        local b=setupButton(gather,spec[2],167,x,-80,function()
             if AT.SetGathererStyle then AT.SetGathererStyle(key) end
             refreshPanel()
         end,false,"Select this marker for detected gathering objects.")
         gatherStyleButtons[key]=b
-        b:SetHeight(40)
+        b:SetHeight(46)
         if AT.CreateGathererPreview then
-            local preview=AT.CreateGathererPreview(b,key)
+            -- Keep layout offsets on an unscaled child. Gatherer art has
+            -- 132px atlas layers in a 100px frame; anchor the scaled art
+            -- at zero so scale-sensitive native offsets cannot spill into
+            -- the section heading or the next control.
+            local slot=CreateFrame("Frame",nil,b)
+            slot:SetSize(36,36);slot:SetPoint("LEFT",b,"LEFT",6,0)
+            slot:EnableMouse(false)
+            if slot.SetClipsChildren then slot:SetClipsChildren(true) end
+            local preview=AT.CreateGathererPreview(slot,key)
             if preview then
-                preview:SetScale(.27)
+                preview:SetScale(.24)
                 preview:ClearAllPoints()
-                preview:SetPoint("CENTER",b,"LEFT",20,0)
+                preview:SetPoint("CENTER",slot,"CENTER",0,0)
                 local label=b:GetFontString()
                 if label then
-                    label:ClearAllPoints();label:SetPoint("LEFT",b,"LEFT",38,0)
-                    label:SetWidth(109);label:SetJustifyH("LEFT")
+                    label:ClearAllPoints();label:SetPoint("LEFT",b,"LEFT",48,0)
+                    label:SetWidth(112);label:SetJustifyH("LEFT");label:SetWordWrap(false)
                 end
             end
         end
@@ -1252,41 +1260,54 @@ local function buildPanel()
     end
     for i,spec in ipairs({{"arrow","Arrow color"},{"circle","Circle color"},{"triangle","Triangle color"}}) do
         local key=spec[1]
-        local b=setupButton(gather,spec[2],151,19+(i-1)*165,-125,function() chooseGathererColor(key) end,false,"Set an independent marker color.")
+        local b=setupButton(gather,spec[2],167,22+(i-1)*180,-123,function() chooseGathererColor(key) end,false,"Set an independent marker color.")
         local swatch=b:CreateTexture(nil,"OVERLAY");swatch:SetSize(15,15);swatch:SetPoint("LEFT",b,"LEFT",9,0)
         local label=b:GetFontString()
         if label then
             label:ClearAllPoints();label:SetPoint("LEFT",b,"LEFT",30,0)
-            label:SetWidth(116);label:SetJustifyH("LEFT")
+            label:SetWidth(130);label:SetJustifyH("LEFT")
         end
         gatherColorSwatches[key]=swatch
     end
-    sizeSlider("gathererMarkerSize","Marker size",-160,64,160,1,112," px",
-        "Adjust all three marker styles. The live preview and active marker update instantly.",AT.RefreshGathererAppearance,19,235,gather)
-    sizeSlider("gathererMarkerOffset","Vertical position",-160,-110,40,1,-48," px",
+    sizeSlider("gathererMarkerSize","Marker size",-156,64,160,1,112," px",
+        "Adjust all three marker styles. The live preview and active marker update instantly.",AT.RefreshGathererAppearance,22,235,gather)
+    sizeSlider("gathererMarkerOffset","Vertical position",-156,-110,40,1,-48," px",
         "Negative values move the marker down toward the gatherable object. Camera and model height vary.",AT.RefreshGathererAppearance,304,235,gather)
 
     local previewCard=CreateFrame("Frame",nil,gather,"BackdropTemplate")
-    previewCard:SetPoint("TOPLEFT",19,controlY(-230));previewCard:SetSize(253,203)
+    previewCard:SetPoint("TOPLEFT",20,controlY(-216));previewCard:SetSize(257,139)
+    local clipsPreview=false
+    if previewCard.SetClipsChildren then
+        local ok,result=pcall(previewCard.SetClipsChildren,previewCard,true)
+        clipsPreview=ok and (not issecretvalue or not issecretvalue(result)) and result~=false
+    end
     surface(previewCard,.055,.069,.049)
     if AT.CreateGathererLivePreview then
         local visual=AT.CreateGathererLivePreview(previewCard)
-        if visual then visual:SetPoint("CENTER",previewCard,"CENTER",0,0) end
+        if visual then
+            -- Keep the complete permitted size/offset range inside our
+            -- own preview card. Older/denied clipping gets a smaller
+            -- preview, independent of in-world marker size or animation.
+            visual:SetScale(clipsPreview and .68 or .40)
+            visual:ClearAllPoints();visual:SetPoint("CENTER",previewCard,"CENTER",0,0)
+        end
     end
-    shellText(gather,"Sample node · scaled preview",25,controlY(-409),12,{.72,.68,.56})
-    option(gather,"gathererQuestObjects","Also highlight active quest objects",-230,
-        "Only game objects confirmed by the native active quest relationship.",291,267)
-    option(gather,"gathererLootables","Also highlight lootable objects",-266,
-        "Only world objects with an explicit native loot cursor.",291,267)
-    option(gather,"gathererObjectFeed","Request native object feed",-302,
-        "Requests native Interact and the game-object icon while Gatherer is enabled. The stock icon may remain visible. When Lueur is loaded or its status is unknown, NQT only uses existing native plates.",291,267)
-    gatherFeedStatus=shellText(gather,"",300,controlY(-342),12,{.89,.78,.56})
+    shellText(gather,"Sample node · scaled preview",25,controlY(-337),12,{.72,.68,.56})
+    option(gather,"gathererQuestObjects","Also highlight active quest objects",-216,
+        "Only game objects confirmed by the native active quest relationship.",303,250)
+    option(gather,"gathererLootables","Also highlight lootable objects",-243,
+        "Only world objects with an explicit native loot cursor.",303,250)
+    option(gather,"gathererObjectFeed","Request native object feed",-270,
+        "Requests native Interact and the game-object icon while Gatherer is enabled. The stock icon may remain visible. When Lueur is loaded or its status is unknown, NQT only uses existing native plates.",303,250)
+    gatherFeedStatus=shellText(gather,"",305,controlY(-299),12,{.89,.78,.56})
+    gatherFeedStatus:SetWidth(245);gatherFeedStatus:SetHeight(23)
+    gatherFeedStatus:SetWordWrap(true);gatherFeedStatus:SetJustifyV("TOP")
     gather:HookScript("OnShow",AT.RefreshGathererFeedStatus)
-    shellText(gather,"Align the marker with the node",300,controlY(-371),13,{.89,.78,.56})
-    shellText(gather,"Adjust vertical position if needed.",300,controlY(-393),12,{.72,.68,.56})
-    makeText(gather,"GameFontHighlightSmall",-462,"One native Interact target at a time, within about 15 yards.")
-    makeText(gather,"GameFontDisableSmall",-483,"Does not gather automatically or draw over NPCs.")
-    makeText(gather,"GameFontDisableSmall",-504,"If Lueur is loaded, Gatherer uses the existing feed; both effects may appear.")
+    local align=shellText(gather,"Adjust vertical position to align the marker with the node.",305,controlY(-319),12,{.72,.68,.56})
+    align:SetWidth(245);align:SetHeight(30);align:SetWordWrap(true);align:SetJustifyV("TOP")
+    makeText(gather,"GameFontHighlightSmall",-383,"One native Interact target at a time, within about 15 yards.")
+    makeText(gather,"GameFontDisableSmall",-405,"Does not gather automatically or draw over NPCs.")
+    makeText(gather,"GameFontDisableSmall",-427,"If Lueur is loaded, Gatherer uses the existing feed; both effects may appear.")
     makeText(finder,"GameFontHighlightSmall",-26,"Turn LFG filters on or off in General.")
     setupButton(finder,"Open Dungeon Finder Filters",226,22,-63,function()
         if AT.OpenDungeonFinderTools then AT.OpenDungeonFinderTools() end

@@ -1362,7 +1362,14 @@ local function sameSoftUnit(unit)
 end
 function world.seedVisibleObjects()
     if world.censusDone then return end
-    world.censusDone=true
+    -- A cold nameplate provider can settle after our initial world event.
+    -- Retry a bounded number of ordinary reads on the existing .12s poll;
+    -- never mark an unavailable/empty provider permanently complete.
+    local now=clock()
+    if world.censusAt and (not now or now-world.censusAt<.5) then return end
+    world.censusAt=now or 0
+    world.censusAttempts=(world.censusAttempts or 0)+1
+    if world.censusAttempts>=4 then world.censusDone=true end
     local api=C_NamePlate
     local getter=skillField(api,"GetNamePlates")
     local plates=read(getter)
@@ -1370,13 +1377,17 @@ function world.seedVisibleObjects()
         or not rawequal(getter,skillField(api,"GetNamePlates")) then return end
     for i=1,math.min(#plates,128) do
         local p=plates[i]
-        if ownedObject(p) and method(p,"IsForbidden")==false and method(p,"IsVisible")==true then
+        if world.validHost(p) and method(p,"IsVisible")==true then
             local u=method(p,"GetUnit")
             if type(u)=="string" and u:match("^nameplate%d+$") and SafeCall(UnitIsGameObject,u)==true
                 and GetNamePlate(u)==p and world.validHost(p,u)
-                and not (world.removed and (world.removed.plate==p or world.removed.unit==u))
-                and not world.activeUnits[u] and world.count<128 then
-                world.activeUnits[u]=true;world.count=world.count+1
+                and not (world.removed and world.removed.unit==u) then
+                -- This is a new positive native token-to-frame receipt,
+                -- not a guess based on the frame's former object.
+                if not world.activeUnits[u] and world.count<128 then
+                    world.activeUnits[u]=true;world.count=world.count+1
+                end
+                if world.activeUnits[u] and not world.removalBlocks(p,u) then world.censusDone=true end
             end
         end
     end
@@ -1398,7 +1409,7 @@ local function resolveTarget()
         if SafeCall(UnitIsGameObject,u)==true then
             local p=GetNamePlate(u)
             if p and world.validHost(p,u) and method(p,"IsVisible")==true
-                and not (world.removed and (world.removed.plate==p or world.removed.unit==u)) then
+                and not world.removalBlocks(p,u) then
                 local k,b=world.classify(u)
                 if k then
                     unit,chosenPlate,category,blocked=u,p,k,b;count=count+1
@@ -1432,12 +1443,33 @@ function world.validHost(p,u)
     if not allowed or restricted then return false end
     local protected,knownProtection=optionalFrameFlag(p,"IsProtected")
     if not knownProtection or protected and not outOfCombat() then return false end
-    if read(skillField(C_NamePlateManager,"IsNamePlateUnitBehindCamera"),u)==true then return false end
+    if u~=nil and read(skillField(C_NamePlateManager,"IsNamePlateUnitBehindCamera"),u)==true then return false end
     return true
 end
 local function plateToken(p)
     local u=method(p,"GetUnit")
     return type(u)=="string" and u:match("^nameplate%d+$") and u or nil
+end
+-- NAME_PLATE_UNIT_REMOVED retires the old *unit*, not this physical
+-- frame for the rest of the session. Blizzard_NamePlateBase 71619
+-- SetUnit/GetUnit/ClearUnit rebind the publicly exposed base frame; a
+-- distinct game-object token from the direct soft lookup, an ADD event,
+-- or an ordinary census must independently prove current ownership.
+function world.removalBlocks(p,u)
+    local removed=world.removed
+    if not removed then return false end
+    local token=plateToken(p)
+    if removed.plate==p then
+        if token and token~=removed.unit and (u==SOFT or world.activeUnits[token])
+            and SafeCall(UnitIsGameObject,token)==true and GetNamePlate(token)==p
+            and world.validHost(p,token) and plateToken(p)==token
+            and world.removed==removed then
+            world.removed=nil
+            return false
+        end
+        return true
+    end
+    return removed.unit==u or token~=nil and removed.unit==token
 end
 local function current(u,p)
     if not enabled() or not inWorld then return false end
@@ -1451,7 +1483,7 @@ local function current(u,p)
     local a,b=read(UnitGUID,u),token and read(UnitGUID,token)
     if token~=u and type(a)=="string" and type(b)=="string" and read(skillField(C_Secrets,"CanCompareUnitTokens"),u,token)==true
         and read(UnitIsUnit,u,token)==false then return false end
-    if world.removed and (world.removed.plate==p or token and world.removed.unit==token) then return false end
+    if world.removalBlocks(p,u) then return false end
     return true
 end
 -- Lueur Glow.lua Release, without ghost or native art operations.
@@ -1470,6 +1502,7 @@ function world.reset()
     Release()
     world.activeUnits,world.count={},0
     world.removed,world.retarget,world.censusDone=nil,nil,nil
+    world.censusAttempts,world.censusAt=nil,nil
 end
 function world.change(unit,add)
     if add then

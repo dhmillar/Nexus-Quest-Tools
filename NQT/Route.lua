@@ -593,6 +593,11 @@ local function manualMapMetrics(map,u,v)
 end
 
 local function hide(reason,authority)
+    local ink=watchedSwitch.ink
+    -- A planning/projection miss is not an instruction to clear a visible
+    -- route. Only the presentation owner can keep that prior generation.
+    if ink.holdPresentation and ink.holdPresentation(reason,authority) then return end
+    ink.presentation,ink.presentationHeld=nil,nil
     if AT.routeInkPair then AT.routeInkPair.revoked=true end
     watchedSwitch.ink.committed=nil;watchedSwitch.ink.livePath=nil
     watchedSwitch.diag.drop(reason or "unclassified-hide",authority)
@@ -2501,6 +2506,12 @@ function watchedSwitch.ink.settlePair()
         end
     end
     -- A failed two-surface handoff is not a committed generation.
+    if not t.published and not t.revoked and ink.presentation and ink.presentationCurrent
+        and call(ink.presentationCurrent,ink.presentation)==true then
+        painted=ink.presentation.paint
+        mapRoute,travelDetail,distanceSource=nil,nil,nil
+        watchedSwitch.frozenInk=true;ink.presentationHeld=true;routeStatus="loading"
+    end
     if t.frontNext then
         if t.published then ink.recordCommitted(t.frontNext)
         elseif not t.revoked and ink.committed==t.frontPrevious then
@@ -7695,6 +7706,105 @@ function watchedSwitch.ink.holdLastFront(quest)
     return ink.holdFront(p,p.minimapData,quest)
 end
 
+-- A displayed quest route and the asynchronous planner have different
+-- lifetimes. Keep one independent *presentation* receipt. It never grants
+-- a new route, distance, native objective, floor, pin or arrival authority.
+-- In particular a new planner generation must not destroy the old ink.
+function watchedSwitch.ink.questSource(source)
+    return source=="selected" or source=="nearby" or source=="watched" or source=="hud"
+        or source=="order" or source=="turn-in" or source=="nearby-turn-in"
+end
+function watchedSwitch.ink.presentationCurrent(record)
+    local ink=watchedSwitch.ink
+    local r=record
+    if not (r and ink.presentation==r and not ink.retiring and frame==r.frame and Minimap==r.host
+        and lines==r.bank and ink.livePath==r.path and AT.char==r.character and AT.db==r.settings
+        and AT.db and AT.db.enabled~=false and AT.db.showQuestRoute~=false and not dunemaulDisplayMuted
+        and scopeQuest==r.quest and not (scopeWaypoint or scopeGuide or exteriorWake)
+        and C_Map==r.maps and C_Map.GetBestMapForUnit==r.best and C_QuestLog==r.log and AT.GetWalkingNavigationID==r.nav
+        and call(r.best,"player")==r.map and call(frame.IsShown,frame)==true
+        and call(frame.IsVisible,frame)==true and (lines.used or 0)>0
+        and routeFaction()==r.side) then return false end
+    local q,source=call(r.nav)
+    if not (finite(q) and q==r.quest and ordinary(source) and ink.questSource(source)
+        and scopeTurnIn==r.turnIn and call(r.log.IsOnQuest,q)==true
+        and call(AT.IsQuestTurnInNavigation,q)==r.turnIn) then return false end
+    -- Do not extend a route across transport, a different chart, an
+    -- instance, or a deliberate target/role retirement. Ordinary nil from
+    -- a travel boolean is not positive travel; opaque/error is rejected.
+    local function stationaryMode(f,...)
+        if type(f)~="function" then return false end
+        local good,v=pcall(f,...)
+        return good and ordinary(v) and (v==false or v==nil)
+    end
+    if not (stationaryMode(IsIndoors) and stationaryMode(IsInInstance)
+        and stationaryMode(IsFlying) and stationaryMode(UnitOnTaxi,"player")
+        and stationaryMode(UnitInVehicle,"player") and stationaryMode(UnitIsDeadOrGhost,"player")
+        and call(AT.GetWalkingTravelSuspension)==nil and call(r.maps.GetBestMapForUnit,"player")==r.map) then return false end
+    if not (ink.pairVisible(frame) and call(ink.visibleBodies,lines,lines.used,ink.pairVisible)==true) then return false end
+    return ink.presentation==r and frame==r.frame and lines==r.bank and AT.char==r.character and AT.db==r.settings
+end
+function watchedSwitch.ink.capturePresentation()
+    local ink=watchedSwitch.ink
+    local p,s=painted,mapRoute
+    local d=p and p.minimapData
+    local path=s and s.path
+    -- Capture only completed ordinary outdoor quest paint. Specialized
+    -- layered, transit, approach and supplemental metric paths retain their
+    -- original stricter presentation/retirement contracts.
+    if not (not watchedSwitch.frozenInk and not AT.routeInkPair and routeStatus=="routed"
+        and p and s and p.snapshot==s and d and path and currentPath==path and d.rawPlayerChart==p.map
+        and finite(s.quest) and s.quest>0 and scopeQuest==s.quest and ink.questSource(selectionSource)
+        and not (scopeWaypoint or scopeGuide or path.caveLayered or path.sw71542 or path.explicit71427
+            or path.transitLeg or path.genericApproach or path.freewindApproach or path.gromgolApproach
+            or path.measuredFloorOrigin or path.surveyedNarrowOrigin or path.signedAlternative
+            or d.coldGround or d.recoveredOrigin or d.metricWitness or d.displayOnly or d.atomicPending)
+        and s.selected and AT.char and AT.db and C_Map and C_QuestLog and type(AT.GetWalkingNavigationID)=="function"
+        and frame and call(frame.IsShown,frame)==true and (lines.used or 0)>0) then return end
+    local map=WorldMapFrame
+    if map and call(map.IsVisible,map)==true and call(AT.HasWorldRouteBank,path,s.quest)~=true then return end
+    -- Reuse this lightweight receipt while the path and native pool remain
+    -- identical. It is not the planner's strict committed paint lease.
+    local r=ink.presentation
+    if r and r.frame==frame and r.bank==lines and r.path==path and r.quest==s.quest and r.map==p.map
+        and r.turnIn==scopeTurnIn and r.character==AT.char and r.settings==AT.db and r.maps==C_Map
+        and r.log==C_QuestLog and r.nav==AT.GetWalkingNavigationID and r.best==C_Map.GetBestMapForUnit then
+        r.paint=p;ink.presentationHeld=nil;return
+    end
+    ink.livePath=path
+    ink.presentation={paint=p,path=path,quest=s.quest,map=p.map,turnIn=scopeTurnIn,side=routeFaction(),
+        character=AT.char,settings=AT.db,frame=frame,host=Minimap,bank=lines,maps=C_Map,log=C_QuestLog,
+        nav=AT.GetWalkingNavigationID,best=C_Map.GetBestMapForUnit}
+    ink.presentationHeld=nil
+end
+function watchedSwitch.ink.holdPresentation(reason,authority)
+    local ink=watchedSwitch.ink
+    local transient=reason=="provider-no-path" or reason=="provider-no-data" or reason=="walk-projection-wait"
+        or reason=="no-route-snapshot-after-walk" or reason=="no-minimap-projection"
+        or reason=="published-route-receipt-failed" or reason=="atomic-commit-and-recovery-failed"
+        or reason=="draw-exception"
+    if not transient or authority~="unproved" and authority~="native or source failure" then return false end
+    if routeStatus=="position_conflict" or routeStatus=="no_quest" or routeStatus=="disabled"
+        or routeStatus=="arrival" or routeStatus=="not_walking" or routeStatus=="interior" then return false end
+    local r=ink.presentation
+    if not ink.presentationCurrent(r) then return false end
+    if ink.plan and not ink.abort() then return false end
+    -- The previous native strokes remain intact; never publish this old
+    -- snapshot as the current walking result or display its old distance.
+    painted=r.paint
+    mapRoute,travelDetail,distanceSource=nil,nil,nil
+    watchedSwitch.frozenInk=true;ink.presentationHeld=true
+    routeStatus="loading"
+    return true
+end
+function AT.ShouldKeepQuestWorldInk(quest,path)
+    local ink=watchedSwitch.ink
+    local r=ink.presentation
+    if not (r and r.quest==quest and r.path==path and (ink.presentationHeld or watchedSwitch.frozenInk
+        or AT.routeInkPair and not AT.routeInkPair.revoked and not AT.routeInkPair.published)) then return false end
+    return ink.presentationCurrent(r)
+end
+
 local function draw(diagnostic)
     watchedSwitch.emptyCredit=nil
     if watchedSwitch.pending and not watchedSwitch.fresh(watchedSwitch.pending) then watchedSwitch.pending=nil end
@@ -8225,6 +8335,12 @@ local function draw(diagnostic)
         and d.selected and oldPaint.snapshot.selected and d.selected.map==d.origin.map
         and atomic.frontReady(oldPaint,d,quest) and call(AT.CheckPublishedDryWalk,d.path,quest,d.origin)==true
     if frontReplacement then retain=true end
+    local persistentReplacement=not retain and minimapScale and atomic.presentation
+        and atomic.presentation.path~=d.path and d.origin.map==atomic.presentation.map
+        and d.path.current71542Graph==true and not d.path.caveLayered
+        and call(AT.CheckPublishedDryWalk,d.path,quest,d.origin)==true
+        and atomic.presentationCurrent(atomic.presentation)
+    if persistentReplacement then retain=true end
     if retain then
         atomic.begin(d.path)
         if not (fixedLift or detour) and oldPaint and oldPaint.snapshot.path~=d.path then
@@ -8398,6 +8514,11 @@ local function draw(diagnostic)
                 return scopeQuest==quest and currentPath==d.path and painted and painted.snapshot==mapRoute
                     and mapRoute and mapRoute.path==d.path and atomic.bankCurrent()
                     and (not d.blankXY or atomic.current(oldPaint,d,false,true))
+            end
+            if persistentReplacement then
+                return currentPath==d.path and painted and painted.snapshot==mapRoute and atomic.bankCurrent()
+                    and atomic.presentationCurrent(atomic.presentation)
+                    and call(AT.CheckPublishedDryWalk,d.path,quest,d.origin)==true
             end
             if frontReplacement then
                 return currentPath==d.path and atomic.frontReady(oldPaint,d,quest)
@@ -8598,6 +8719,10 @@ function padOpenWake.routePaintFailed(err)
             return
         end
     end
+    if ordinary(err) and watchedSwitch.ink.holdPresentation("draw-exception","native or source failure") then
+        if meter then call(meter.Hide,meter) end
+        return
+    end
     painted,mapRoute,travelDetail,metadata=nil,nil,nil,nil
     routeStatus,distanceSource="position",nil
     dunemaulDisplayMuted=nil
@@ -8697,7 +8822,10 @@ function padOpenWake.refreshBody(periodic,diagnostic)
         if idle then pcall(AT.UpdatePinnedFerryCard,routeStatus,statusQuest,idle)
         else pcall(AT.UpdatePinnedFerryCard,routeStatus,statusQuest,nil,cardDraw) end
     end
-    if AT.RenderWorldQuestRoute and not (ok and holdPair) then
+    local preservePair=ok and watchedSwitch.frozenInk and not mapRoute and not gapVisual
+        and painted and painted.snapshot and (WorldMapFrame and call(WorldMapFrame.IsVisible,WorldMapFrame)==false
+            or call(AT.HasWorldRouteBank,painted.snapshot.path,statusQuest)==true)
+    if AT.RenderWorldQuestRoute and not (ok and holdPair) and not preservePair then
         local visual=mapRoute
         if not visual and ok and not headingBlocked and watchedSwitch.frozenInk and gapVisual
             and routeStatus=="routed" and gapVisual.quest==statusQuest then visual=gapVisual end
@@ -8835,6 +8963,7 @@ refresh=function(periodic,diagnostic)
     watchedSwitch.ink.settlePair()
     refreshing=nil
     if not ok then padOpenWake.routePaintFailed(err);return end
+    call(watchedSwitch.ink.capturePresentation)
     call(AT.UpdateVisibleRouteModeLease,periodic==true and mapRoute or nil,padOpenWake.stockChartProof)
     call(padOpenWake.captureTaxiIdle)
 end
@@ -9249,7 +9378,7 @@ end
 local function fastMinimap()
     watchedSwitch.ink.chartRoundoff=nil
     local p,now=painted,call(GetTime)
-    if p and p.detourHold then return false end
+    if watchedSwitch.ink.presentationHeld or p and p.detourHold then return false end
     local paced=padOpenWake.pacedDry(p)
     local deadline=paced and stableRefreshPeriod or refreshPeriod
     local pending=p and p.shortPending

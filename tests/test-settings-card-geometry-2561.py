@@ -13,17 +13,19 @@ for page in pages:
     for i,(a,x,t,w,h) in enumerate(cards[page]):
         for b,X,T,W,H in cards[page][i+1:]:
             assert max(x,X)>=min(x+w,X+W) or max(t-h,T-H)>=min(t,T),(page,a,b)
-assert 'preview:SetPoint("CENTER",b,"LEFT",20,0)' in txt and 'preview:SetScale(.27)' in txt
-assert 'AT.CreateGathererPreview(b,key)' in txt
+assert 'preview:SetPoint("CENTER",slot,"CENTER",0,0)' in txt and 'preview:SetScale(.24)' in txt
+assert 'AT.CreateGathererPreview(slot,key)' in txt and 'slot:SetSize(36,36)' in txt
 style=next(c for c in cards['gather'] if c[0]=='Marker Style')
 _,x,t,w,h=style
-assert y(-87)<=t-26 and y(-160-18)-11>=t-h+5
-assert y(-87)-40>y(-125) and y(-125)-32>y(-160)
-assert 20-13.5>=0 and 20+13.5<38 and 38+109<=151
-assert 'label:SetWidth(109)' in txt
+assert y(-80)<=t-26 and y(-156-18)-11>=t-h+5
+assert y(-80)-46>y(-123) and y(-123)-32>y(-156)
+# Actual atlas layers are 132px; an unscaled holder keeps local offsets
+# invariant even on clients that express SetPoint offsets in child scale.
+assert 132*.24<36 and 6+36<48 and 48+112<=167
+assert 'label:SetWidth(112)' in txt
 assert 'card or page, "UICheckButtonTemplate"' in txt and 'Red: missing enchant or gem.",47,-103' in txt
 # Check cards fit declared content/document height and scroll range at representative viewport sizes.
-hlist=[850,623,355,443,416,515,511,224,308,706]
+hlist=list(map(int,re.search(r'local contentHeights=\{([0-9,]+)\}',txt).group(1).split(',')))
 order=['general','character','macro','rank','dungeon','classes','nameplates','bags','finder','gather']
 for page in pages:
     assert all(-t+h<=hlist[order.index(page)] for _,x,t,w,h in cards[page]), page
