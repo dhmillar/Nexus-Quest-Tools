@@ -3,7 +3,7 @@ local preferredRole={}
 local panel,minimapButton,checks,status,primaryChoice,targetStatus
 local updateMinimap,minimapHiddenByUs,minimapLayoutDirty
 local deadzonePreviewButton, deadzonePreviewHint, buffPreviewButton, buffScaleText, warlockStoneButton, hunterAspectButton
-local playerILVLOpen
+local rankUpdateButton
 local ammoPreviewButton
 local gatherStyleButtons={}
 local gatherFeedStatus
@@ -70,7 +70,10 @@ local function refreshPanel()
     if checks.playerILVLFloating then
         local active=AT.db.enabled and AT.db.playerILVLEnabled
         checks.playerILVLFloating:SetEnabled(not not active)
-        playerILVLOpen:SetEnabled(not not active)
+
+    end
+    if rankUpdateButton then
+        rankUpdateButton:SetEnabled(AT.db.enabled==true and type(AT.UpdateHighestRankSpells)=="function")
     end
     if AT.GetKillToLevelShape then
         local shape=AT.GetKillToLevelShape()
@@ -557,6 +560,16 @@ local function settingsSection(page,label,x,y,width)
     line:SetHeight(1)
     line:SetColorTexture(.58,.43,.22,.72)
 end
+local function settingsCard(page,label,x,y,width,height)
+    local border=page:CreateTexture(nil,"BACKGROUND",nil,0)
+    border:SetPoint("TOPLEFT",page,"TOPLEFT",x,y);border:SetSize(width,height)
+    border:SetColorTexture(.39,.31,.20,1)
+    local fill=page:CreateTexture(nil,"BACKGROUND",nil,1)
+    fill:SetPoint("TOPLEFT",border,"TOPLEFT",1,-1)
+    fill:SetPoint("BOTTOMRIGHT",border,"BOTTOMRIGHT",-1,1)
+    fill:SetColorTexture(.10,.084,.061,1)
+    settingsSection(page,label,x+10,y-9,width-21)
+end
 local function buildPanel()
     panel=AT.CreateSettingsShell("AutoTrackOptionsFrame","Nexus Quest Tools","Settings")
     enableSettingsResize(panel)
@@ -572,7 +585,7 @@ local function buildPanel()
         "Quest tracking, drops, and party progress.","Instance maps, the live minimap, and boss markers.",
         "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor and friendly player nameplates.","Item locks and gear item levels.","Find solo players in WoW Forever\'s Group Finder.","Choose nearby gathering-object markers."}
     local pages,tabs,containers,pageLayouts,pageHeights={},{},{},{},{}
-    local contentHeights={624,623,355,443,416,515,511,224,308,720}
+    local contentHeights={850,623,355,443,416,515,511,224,308,706}
     local function showPage(which)
         for i,container in ipairs(containers) do
             container:SetShown(i==which)
@@ -598,27 +611,32 @@ local function buildPanel()
         for _,layout in ipairs(pageLayouts) do layout() end
     end)
     local general, character, macro, rank, dungeon, classes, nameplates, bags, finder, gather = unpack(pages)
-    settingsSection(general,"Navigation & services",19,-74,271)
-    settingsSection(general,"Group & guide tools",314,-74,239)
-    settingsSection(general,"Leveling counter",19,-323,271)
-    settingsSection(general,"Experience bar",19,-492,270)
-    settingsSection(macro,"Target behavior",19,-76,266)
-    settingsSection(macro,"Raid marking",312,-76,242)
-    settingsSection(macro,"Action bar",19,-235,535)
-    settingsSection(rank,"Tracking & routes",19,-76,266)
-    settingsSection(rank,"Quest information",312,-76,242)
-    settingsSection(rank,"Tracking shortcuts",19,-321,535)
-    settingsSection(dungeon,"Map & party positions",19,-76,535)
-    settingsSection(dungeon,"Boss markers",19,-286,535)
-    settingsSection(nameplates,"Vendors & NPC names",19,-76,535)
-    settingsSection(nameplates,"Friendly names & health",19,-229,535)
-    settingsSection(bags,"Item protection",19,-76,535)
-    settingsSection(bags,"Equipment",19,-143,535)
-    settingsSection(finder,"Group Finder filters",19,-76,535)
-    settingsSection(finder,"Browse results",19,-201,535)
-    settingsSection(gather,"Marker style",19,-117,535)
-    settingsSection(gather,"Live preview",19,-349,253)
-    settingsSection(gather,"Object filters",294,-349,260)
+    settingsCard(general,"Core & Action Bars",12,-66,550,78)
+    settingsCard(general,"Nearby Services",12,-153,550,160)
+    settingsCard(general,"Experience Bar",12,-323,550,166)
+    settingsCard(general,"Leveling Counter",12,-499,273,120)
+    settingsCard(general,"Flight Timer",295,-499,267,120)
+    settingsCard(general,"Group Tools",12,-629,550,116)
+    settingsCard(general,"Writ Completion",12,-755,550,76)
+    settingsCard(macro,"Target Behavior",12,-72,273,152)
+    settingsCard(macro,"Raid Marking",295,-72,267,152)
+    settingsCard(macro,"Action Bar",12,-235,550,98)
+    settingsCard(rank,"Tracking & Routes",12,-72,273,239)
+    settingsCard(rank,"Quest Information",295,-72,267,239)
+    settingsCard(rank,"Tracking Shortcuts",12,-321,550,110)
+    settingsCard(dungeon,"Map & Party Positions",12,-72,550,202)
+    settingsCard(dungeon,"Boss Markers",12,-283,550,124)
+    settingsCard(nameplates,"Vendors & NPC Names",12,-72,550,175)
+    settingsCard(nameplates,"Friendly Names & Health",12,-256,550,219)
+    settingsCard(bags,"Item Protection",12,-72,550,65)
+    settingsCard(bags,"Equipment",12,-145,550,68)
+    settingsCard(finder,"Group Finder Filters",12,-72,550,119)
+    settingsCard(finder,"Browse Results",12,-201,550,98)
+    settingsCard(gather,"Gathering",12,-66,550,66)
+    settingsCard(gather,"Marker Style",12,-142,550,158)
+    settingsCard(gather,"Live Preview",12,-310,273,272)
+    settingsCard(gather,"Object Filters",295,-310,267,272)
+    settingsCard(gather,"How It Works",12,-590,550,100)
     local function option(page, key, label, y, hint, x, width)
         local check = CreateFrame("CheckButton", nil, page, "UICheckButtonTemplate")
         check:SetPoint("TOPLEFT", x or 14, controlY(y))
@@ -763,7 +781,12 @@ local function buildPanel()
     shellText(character,"These options affect your Character window, not the group item-level list.",20,-449,13,{.78,.72,.61})
     option(bags,"bagItemLocks","Enable item locks",-24,"Ctrl-right-click an item in your bags to lock or unlock it.")
     option(bags,"bagItemLevels","Show equipment item levels",-81,"Display item levels on supported equipment in your bags.")
-    option(general, "enabled", "Enable Nexus Quest Tools", -26, "Turn NQT features on or pause them without resetting your settings.")
+    option(general, "enabled", "Enable Nexus Quest Tools", -20, "Turn NQT features on or pause them without resetting your settings.",23,263)
+    rankUpdateButton=setupButton(general,"Update to Highest Rank Spells",245,305,-20,function()
+        if AT.UpdateHighestRankSpells then AT.UpdateHighestRankSpells()
+        elseif AT.Say then AT.Say("Spell rank updater is unavailable on this client.") end
+    end,false,"Explicitly replace lower-ranked learned spells on eligible action bars with their highest learned rank. Includes intentional downranks. Leave combat, clear your cursor and leave temporary forms for all ordinary bars; macros, items and unverified slots stay as placed.")
+
     local classNames={"Smart Buff","Hunter","Paladin","Warlock","Druid"}
     local classHelp={
         "Configure buff reminders, the Smart Buff macro, pet health bars and Smart Debuff.",
@@ -1013,9 +1036,9 @@ local function buildPanel()
     makeText(druid,"GameFontHighlightSmall",-386,"Travel Priority: outdoors out of combat. Press again to return.")
 
     option(nameplates, "vendorIcons", "Vendor Icons", -36, "Show service icons for vendors and trainers with usable nameplates. Includes fixed-size NPC names and subtitles where WoW provides editable nameplates. The quest marker is untouched.")
-    option(nameplates, "friendlyNames", "Friendly Names", -163,
+    option(nameplates, "friendlyNames", "Friendly Names", -180,
         "Use class-colored friendly player names. In dungeons and raids, use WoW’s native options when supported; the custom name size only applies outdoors.")
-    option(nameplates, "friendlyBars", "Friendly Bars", -209,
+    option(nameplates, "friendlyBars", "Friendly Bars", -226,
         "Use a slim, class-colored health bar above friendly player characters. Enable Friendly Names as well to show both.")
     local function sizeSlider(key,caption,y,minimum,maximum,step,fallback,suffix,help,refresh,x,width,page,card,normalize)
         page=page or nameplates
@@ -1113,55 +1136,49 @@ local function buildPanel()
     sizeSlider("friendlyNPCNameHeight","NPC Name Height",-83,-60,60,1,0," px",
         "Move friendly NPC captions on visible outdoor nameplates with Vendor Icons or Friendly Names. Positive raises, negative lowers, 0 resets. World names without a nameplate cannot move. Quest and service icons stay in place.",
         AT.RefreshFriendlyNPCNameHeight,19,220,nameplates,nil,AT.NormalizeFriendlyNPCNameHeight)
-    sizeSlider("friendlyNameSize","Name size",-161,0,26,1,16," pt","Set the size of friendly player names. Set it to 0 to hide the names without turning off Friendly Names or Friendly Bars.")
-    sizeSlider("friendlyBarWidth","Bar width",-207,32,160,1,64," px","Change how wide friendly player health bars are.")
-    sizeSlider("friendlyBarHeight","Bar height",-248,4,26,1,9," px","Change the thickness of friendly player health bars.")
-    makeText(nameplates,"GameFontDisableSmall",-288,"Custom friendly styling applies outdoors. Dungeons and raids use native settings when supported.")
-    option(nameplates,"vendorIconsExpandNPCs","Expand vendor icon coverage",-330,
+    sizeSlider("friendlyNameSize","Name size",-180,0,26,1,16," pt","Set the size of friendly player names. Set it to 0 to hide the names without turning off Friendly Names or Friendly Bars.")
+    sizeSlider("friendlyBarWidth","Bar width",-226,32,160,1,64," px","Change how wide friendly player health bars are.")
+    sizeSlider("friendlyBarHeight","Bar height",-265,4,26,1,9," px","Change the thickness of friendly player health bars.")
+    makeText(nameplates,"GameFontDisableSmall",-307,"Custom friendly styling applies outdoors. Dungeons and raids use native settings when supported.")
+    option(nameplates,"vendorIconsExpandNPCs","Expand vendor icon coverage",-111,
         "Let NQT enable WoW's friendly NPC nameplates to show additional vendor icons. NQT replaces the game’s friendly special NPC captions while this is enabled. Leave it off to preserve WoW’s stock caption settings. Friendly nameplates must also be enabled in WoW.")
-    option(general,"playerILVLEnabled","Player ILVL",-27,
-        "Show equipped item levels for your party or raid in a popup and on player character or nameplate tooltips. WoW must allow inspecting the player. Off by default.",310,212)
-    option(general,"playerILVLFloating","Show floating ILVL button",-60,
-        "Add a movable ILVL shortcut. Drag to position it; click to open the group list.",310,220)
-    playerILVLOpen=setupButton(general,"Open Player ILVL",196,314,-97,function()
-        if AT.TogglePlayerILVL then AT.TogglePlayerILVL() end
-    end,false,"View equipped item levels for your party or raid.")
-    option(general,"writCompletion","Enable Writ Completion",-134,
-        "Mark Craftsman's Writs your character already completed in bags and the Auction House, and add Already Completed to their tooltips. Off by default.",310,220)
-    setupButton(general,"Open Level Guide",196,314,-175,openLevelGuide,false,
-        "Open Leveling, Top 10 Zones or Dungeons. Nexus Quest and the Routing Engine can stay off. Shortcut: /nqt guide.")
-    shellText(general,"Shortcut: /nqt guide",318,controlY(-205),13,{.78,.72,.61})
+    option(general,"playerILVLEnabled","Player ILVL",-494,
+        "Show equipped item levels for your party or raid in a popup and on player character or nameplate tooltips. WoW must allow inspecting the player. Off by default.",23,250)
+    option(general,"playerILVLFloating","Show floating ILVL button",-524,
+        "Add a movable ILVL shortcut. Drag to position it; click to open the group list.",23,250)
+    option(general,"writCompletion","Enable Writ Completion",-605,
+        "Mark Craftsman's Writs your character already completed in bags and the Auction House, and add Already Completed to their tooltips. Off by default.",23,507)
     if AT.RefreshFlightTimer then
-        option(general,"flightTimerEnabled","Enable Flight Timer",-243,
-            "Show the NQT countdown on flight paths. Turn off to stop the timer and let other addons show theirs. On by default.",310,220)
+        option(general,"flightTimerEnabled","Enable Flight Timer",-384,
+            "Show the NQT countdown on flight paths. Turn off to stop the timer and let other addons show theirs. On by default.",305,245)
     end
 
 
 
 
 
-    option(general,"townServicesAlwaysShow","Enable Nearby Services Window",-64,
-        "Show Town Services without a Nexus Quest toolbar button. Use the minus button to minimize it, or turn this off to hide it.")
-    sizeSlider("townServicesScale","Nearby Services scale",-109,60,150,1,100,"%","Resize the Nearby Services window, including its text and buttons.",AT.RefreshTownServicesWindow,19,220,general)
-    sizeSlider("townServicesOpacity","Background opacity",-154,0,100,1,98,"%","Adjust the Nearby Services background from transparent to opaque. Text and buttons remain visible.",AT.RefreshTownServicesWindow,19,220,general)
-    option(general,"townServicesDock","Dock Nearby Services to screen edge",-202,
-        "Snap Nearby Services flush to the nearest edge, or both edges when dragged to a corner. Expanded and minimized positions are saved separately.")
+    option(general,"townServicesAlwaysShow","Enable Nearby Services Window",-88,
+        "Show Town Services without a Nexus Quest toolbar button. Use the minus button to minimize it, or turn this off to hide it.",23,510)
+    sizeSlider("townServicesScale","Nearby Services scale",-121,60,150,1,100,"%","Resize the Nearby Services window, including its text and buttons.",AT.RefreshTownServicesWindow,26,220,general)
+    sizeSlider("townServicesOpacity","Background opacity",-121,0,100,1,98,"%","Adjust the Nearby Services background from transparent to opaque. Text and buttons remain visible.",AT.RefreshTownServicesWindow,305,220,general)
+    option(general,"townServicesDock","Dock Nearby Services to screen edge",-169,
+        "Snap Nearby Services flush to the nearest edge, or both edges when dragged to a corner. Expanded and minimized positions are saved separately.",23,510)
 
 
-    option(general,"killToLevelEnabled","Enable Kill-to-Level Counter",-241,
-        "Show the estimated kills to level and XP per kill using recent matched kill XP. Drag the widget to move it or the lower-right grip to resize. Off by default.",14,278)
-    shellText(general,"Widget shape",19,controlY(-270)-5,13,{.87,.78,.62})
+    option(general,"killToLevelEnabled","Enable Kill-to-Level Counter",-384,
+        "Show the estimated kills to level and XP per kill using recent matched kill XP. Drag the widget to move it or the lower-right grip to resize. Off by default.",23,259)
+    shellText(general,"Widget shape",26,controlY(-420)-5,13,{.87,.78,.62})
     for i,spec in ipairs({{"square","Square"},{"circle","Circle"}}) do
         local key=spec[1]
-        killShapeButtons[key]=setupButton(general,spec[2],84,125+(i-1)*90,-266,function()
+        killShapeButtons[key]=setupButton(general,spec[2],73,118+(i-1)*78,-420,function()
             if AT.SetKillToLevelShape then AT.SetKillToLevelShape(key) end
             refreshPanel()
         end,false,"Set the shape of the Kill-to-Level Counter. Position, size and calibrated XP are retained.")
     end
-    option(general,"xpMeter","Replace XP Bar",-348,
-        "Show a double-size XP bar with ready quest XP, rested XP and session pace. Drag to move or right-click to lock. If Wowdee's XP bar is visible, turn it off first. Off by default.",310,220)
-    option(general,"xpMeterInvert","Invert Text Position",-374,
-        "Put level progress and XP pace directly below the bar so the fill can sit against the top edge.",310,240)
+    option(general,"xpMeter","Replace XP Bar",-234,
+        "Show a double-size XP bar with ready quest XP, rested XP and session pace. Drag to move or right-click to lock. If Wowdee's XP bar is visible, turn it off first. Off by default.",23,255)
+    option(general,"xpMeterInvert","Invert Text Position",-234,
+        "Put level progress and XP pace directly below the bar so the fill can sit against the top edge.",305,245)
     local function xpSlider(key,title,y,x,lo,hi,default,suffix,help)
         local function normalize(v)
             if issecretvalue and issecretvalue(v) then return default end
@@ -1171,20 +1188,20 @@ local function buildPanel()
         local function apply() if AT.RefreshPlayerXPBar then AT.RefreshPlayerXPBar() end end
         sizeSlider(key,title,y,lo,hi,1,default,suffix,help,apply,x,220,general,nil,normalize)
     end
-    xpSlider("xpMeterWidth","XP bar width",-374,19,320,1600,840," px","Set the fill width before scaling. The meter fits the screen.")
-    xpSlider("xpMeterHeight","XP bar height",-418,19,12,64,28," px","Set the fill height independently of the text.")
-    xpSlider("xpMeterScale","XP bar scale",-418,314,50,200,100,"%","Scale the entire meter, including both text lines.")
-    option(general,"groupEscortConfirm","Confirm group escort quests",-315,
-        "Ask Yes or No before starting escort or group-event quests from the normal quest Accept button. Uncataloged group offers are also confirmed. On by default.",310,250)
-    option(general,"dungeonFinderTools","Enable LFG Filters",-281,
-        "Show NQT's role, class, search and zone filters beside Group Finder for dungeons and raids. Turn off to use Blizzard's results alone.",310,220)
-    option(gather,"gathererEnabled","Enable Gatherer",-2,
+    xpSlider("xpMeterWidth","XP bar width",-266,26,320,1600,840," px","Set the fill width before scaling. The meter fits the screen.")
+    xpSlider("xpMeterHeight","XP bar height",-266,305,12,64,28," px","Set the fill height independently of the text.")
+    xpSlider("xpMeterScale","XP bar scale",-309,26,50,200,100,"%","Scale the entire meter, including both text lines.")
+    option(general,"groupEscortConfirm","Confirm group escort quests",-524,
+        "Ask Yes or No before starting escort or group-event quests from the normal quest Accept button. Uncataloged group offers are also confirmed. On by default.",305,245)
+    option(general,"dungeonFinderTools","Enable LFG Filters",-494,
+        "Show NQT's role, class, search and zone filters beside Group Finder for dungeons and raids. Turn off to use Blizzard's results alone.",305,245)
+    option(gather,"gathererEnabled","Enable Gatherer",-25,
         "Highlight nearby native gathering objects only for your learned Herbalism and/or Mining professions. Restores owned Interact settings when disabled. Off by default.")
 
     for i,spec in ipairs({{"arrow","Bouncing arrow"},{"circle","Red circle"},{"triangle","Green triangle"}}) do
         local key=spec[1]
         local x=19+(i-1)*165
-        local b=setupButton(gather,spec[2],151,x,-125,function()
+        local b=setupButton(gather,spec[2],151,x,-87,function()
             if AT.SetGathererStyle then AT.SetGathererStyle(key) end
             refreshPanel()
         end,false,"Select this marker for detected gathering objects.")
@@ -1211,36 +1228,36 @@ local function buildPanel()
     end
     for i,spec in ipairs({{"arrow","Arrow color"},{"circle","Circle color"},{"triangle","Triangle color"}}) do
         local key=spec[1]
-        local b=setupButton(gather,spec[2],151,19+(i-1)*165,-157,function() chooseGathererColor(key) end,false,"Set an independent marker color.")
+        local b=setupButton(gather,spec[2],151,19+(i-1)*165,-120,function() chooseGathererColor(key) end,false,"Set an independent marker color.")
         local swatch=b:CreateTexture(nil,"OVERLAY");swatch:SetSize(15,15);swatch:SetPoint("LEFT",b,"LEFT",9,0)
         gatherColorSwatches[key]=swatch
     end
-    sizeSlider("gathererMarkerSize","Marker size",-196,64,160,1,112," px",
+    sizeSlider("gathererMarkerSize","Marker size",-160,64,160,1,112," px",
         "Adjust all three marker styles. The live preview and active marker update instantly.",AT.RefreshGathererAppearance,19,235,gather)
-    sizeSlider("gathererMarkerOffset","Vertical position",-196,-110,40,1,-48," px",
+    sizeSlider("gathererMarkerOffset","Vertical position",-160,-110,40,1,-48," px",
         "Negative values move the marker down toward the gatherable object. Camera and model height vary.",AT.RefreshGathererAppearance,304,235,gather)
 
     local previewCard=CreateFrame("Frame",nil,gather,"BackdropTemplate")
-    previewCard:SetPoint("TOPLEFT",19,controlY(-255));previewCard:SetSize(253,203)
+    previewCard:SetPoint("TOPLEFT",19,controlY(-230));previewCard:SetSize(253,203)
     surface(previewCard,.055,.069,.049)
     if AT.CreateGathererLivePreview then
         local visual=AT.CreateGathererLivePreview(previewCard)
         if visual then visual:SetPoint("CENTER",previewCard,"CENTER",0,0) end
     end
-    shellText(gather,"Sample node · scaled preview",25,controlY(-438),12,{.72,.68,.56})
-    option(gather,"gathererQuestObjects","Also highlight active quest objects",-263,
+    shellText(gather,"Sample node · scaled preview",25,controlY(-409),12,{.72,.68,.56})
+    option(gather,"gathererQuestObjects","Also highlight active quest objects",-230,
         "Only game objects confirmed by the native active quest relationship.",291,267)
-    option(gather,"gathererLootables","Also highlight lootable objects",-299,
+    option(gather,"gathererLootables","Also highlight lootable objects",-266,
         "Only world objects with an explicit native loot cursor.",291,267)
-    option(gather,"gathererObjectFeed","Request native object feed",-335,
+    option(gather,"gathererObjectFeed","Request native object feed",-302,
         "Requests the game-object icon while Gatherer is enabled. The stock icon may remain visible. When Lueur is loaded or its status is unknown, NQT only uses existing native plates. Check Interact in WoW and the feed in Lueur.",291,267)
-    gatherFeedStatus=shellText(gather,"",300,controlY(-375),12,{.89,.78,.56})
+    gatherFeedStatus=shellText(gather,"",300,controlY(-342),12,{.89,.78,.56})
     gather:HookScript("OnShow",AT.RefreshGathererFeedStatus)
-    shellText(gather,"Align the marker with the node",300,controlY(-404),13,{.89,.78,.56})
-    shellText(gather,"Adjust vertical position if needed.",300,controlY(-426),12,{.72,.68,.56})
-    makeText(gather,"GameFontHighlightSmall",-466,"One native Interact target at a time, within about 15 yards.")
-    makeText(gather,"GameFontDisableSmall",-487,"Does not gather automatically or draw over NPCs.")
-    makeText(gather,"GameFontDisableSmall",-508,"If Lueur is loaded, Gatherer uses the existing feed; both effects may appear.")
+    shellText(gather,"Align the marker with the node",300,controlY(-371),13,{.89,.78,.56})
+    shellText(gather,"Adjust vertical position if needed.",300,controlY(-393),12,{.72,.68,.56})
+    makeText(gather,"GameFontHighlightSmall",-462,"One native Interact target at a time, within about 15 yards.")
+    makeText(gather,"GameFontDisableSmall",-483,"Does not gather automatically or draw over NPCs.")
+    makeText(gather,"GameFontDisableSmall",-504,"If Lueur is loaded, Gatherer uses the existing feed; both effects may appear.")
     makeText(finder,"GameFontHighlightSmall",-26,"Turn LFG filters on or off in General.")
     setupButton(finder,"Open Dungeon Finder Filters",226,22,-63,function()
         if AT.OpenDungeonFinderTools then AT.OpenDungeonFinderTools() end

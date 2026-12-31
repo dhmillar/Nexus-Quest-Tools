@@ -499,6 +499,27 @@ local function snapshot(npc,kind)
     return a
 end
 
+-- The explicit settings button deliberately upgrades previously placed
+-- lower ranks, unlike automatic post-training prompts that preserve a
+-- deliberate downrank. Native skill-line and exact known-ID proof stay.
+local function readManualDestinations(a)
+    for line,l in pairs(a.lines) do
+        l.destinations=nil
+        local before=l.before
+        local fresh=before and readLine(line,l.names)
+        if fresh and fresh.name==before.name and fresh.icon==before.icon then
+            l.destinations={}
+            for name,family in pairs(fresh.families) do
+                local prior=before.families[name]
+                if prior and not prior.bad and not family.bad and family.top
+                    and sameRank(prior.top,family.top) then
+                    l.destinations[name]=family.top
+                end
+            end
+        end
+    end
+end
+
 local function readDestinations(a,settling)
     local waiting=false
     for line,l in pairs(a.lines) do
@@ -636,47 +657,14 @@ local function transfer(a,row,from,fromSlot,to,toSlot,permitted)
     return false,cursor()~="empty",actual~=from.id,refused and actual==from.id
 end
 
-local function apply(dialog,a)
-    if not a or a~=prompt or dialog~=promptDialog or not shown(dialog) then return end
-    local valid=currentOffer(a,cooldownClock())
-    if valid and visit and visit.browsedPrompt==a then
-        say("Close the trainer before updating your action bars.")
-        return true -- Keep this same native dialog and its original timeout.
-    end
-    if value(InCombatLockdown)==true and deferCombat(a) then return end
-    if valid and cursor()~="empty" then
-        say("Clear your cursor first, then click Yes again. No spell ranks were replaced.")
-        return true
-    end
-    -- Do not consume an otherwise valid offer if the native cursor observer
-    -- has not been armed. A second affirmative click may retry a declined
-    -- registration; a timer or event never initiates the bar transaction.
-    if valid then
-        local armed=accepted(frame.RegisterEvent,frame,"CURSOR_CHANGED") and cursorLeaseCurrent()
-        if not armed then
-            call(frame.UnregisterEvent,frame,"CURSOR_CHANGED")
-            say("The game could not observe cursor changes. No spell ranks were replaced. Click Yes to retry.")
-            return true
-        end
-    end
-    prompt,promptDialog=nil,nil
-    if not valid then
-        if not visit then watch(false) end
-        say("The spell or action-bar layout changed. No spell ranks were replaced.")
-        return
-    end
-    if cursor()~="empty" then
-        call(frame.UnregisterEvent,frame,"CURSOR_CHANGED")
-        watch(false)
-        say("Clear your cursor first. No spell ranks were replaced.")
-        return
-    end
+local function applyRows(a,manual)
     local replaced,restored,cursorLeft,uncertain,refused=0,0,false,nil,false
     local committed={}
     a.written={}
     applying=a
     cursorSerial=0
-    readDestinations(a) -- Re-check the same approved choices; never expand them from a newer book.
+    if manual then readManualDestinations(a) else readDestinations(a) end
+    -- Re-check the same approved choices; never expand them from a newer book.
     for _,row in ipairs(a.rows) do
         if not unchanged(a) or cursor()~="empty" then break end
         local l=a.lines[row.old.line]
@@ -737,6 +725,44 @@ local function apply(dialog,a)
     if uncertain then status=status..(" The game return could not be verified for slot %d; check your action bar."):format(uncertain) end
     if cursorLeft then status=status.." Check your cursor before continuing." end
     say(status)
+end
+
+local function apply(dialog,a)
+    if not a or a~=prompt or dialog~=promptDialog or not shown(dialog) then return end
+    local valid=currentOffer(a,cooldownClock())
+    if valid and visit and visit.browsedPrompt==a then
+        say("Close the trainer before updating your action bars.")
+        return true -- Keep this same native dialog and its original timeout.
+    end
+    if value(InCombatLockdown)==true and deferCombat(a) then return end
+    if valid and cursor()~="empty" then
+        say("Clear your cursor first, then click Yes again. No spell ranks were replaced.")
+        return true
+    end
+    -- Do not consume an otherwise valid offer if the native cursor observer
+    -- has not been armed. A second affirmative click may retry a declined
+    -- registration; a timer or event never initiates the bar transaction.
+    if valid then
+        local armed=accepted(frame.RegisterEvent,frame,"CURSOR_CHANGED") and cursorLeaseCurrent()
+        if not armed then
+            call(frame.UnregisterEvent,frame,"CURSOR_CHANGED")
+            say("The game could not observe cursor changes. No spell ranks were replaced. Click Yes to retry.")
+            return true
+        end
+    end
+    prompt,promptDialog=nil,nil
+    if not valid then
+        if not visit then watch(false) end
+        say("The spell or action-bar layout changed. No spell ranks were replaced.")
+        return
+    end
+    if cursor()~="empty" then
+        call(frame.UnregisterEvent,frame,"CURSOR_CHANGED")
+        watch(false)
+        say("Clear your cursor first. No spell ranks were replaced.")
+        return
+    end
+    applyRows(a,false)
 end
 local function dismissed(_,a)
     if a==prompt then
@@ -1161,6 +1187,52 @@ end)
 hookAccepted=hookOK and (hookResult==nil or hookResult==true)
 -- A refused/partial secure observer is inert. Actual native spell-learn
 -- observation remains usable; no protected action is ever triggered here.
+-- Synchronous, explicit button click. Never run this from a timer,
+-- purchase observer, login callback or combat-deferred queue.
+function AT.UpdateHighestRankSpells()
+    if not enabled() then say("Enable NQT before updating spell ranks.");return end
+    if applying then return end
+    if value(InCombatLockdown)~=false then say("Leave combat before updating your action bars.");return end
+    if visit then say("Close the trainer before updating your action bars.");return end
+    if cursor()~="empty" then say("Clear your cursor first. No spell ranks were replaced.");return end
+    generation=generation+1
+    cancel()
+    if not watch(true) then
+        watch(false);say("The game could not verify action-bar changes. Try again.");return
+    end
+    local a=snapshot(nil,nil)
+    if not a or not unchanged(a) then
+        watch(false);say("No readable ranked spells on eligible action bars.");return
+    end
+    local updates={}
+    for _,row in ipairs(a.rows) do
+        local before=a.lines[row.old.line].before
+        local family=before and before.families[row.old.name]
+        local old=family and family.byID[row.id]
+        local target=family and family.top
+        if family and not family.bad and old and old.low==true and target and target.low==false
+            and sameRank(row.old,old) and target.rank>old.rank and currentSlot(row)
+            and bookRank(row.old,row.old.line,true) and bookRank(target,row.old.line,false) then
+            row.previous,row.target=row.old,target
+            updates[#updates+1]=row
+        end
+    end
+    if #updates==0 then
+        watch(false);say("No eligible lower-rank action-bar spells need updating.");return
+    end
+    a.rows=updates
+    if not unchanged(a) or cursor()~="empty" then
+        watch(false);say("The spell or action-bar layout changed. No spells were replaced.");return
+    end
+    if not accepted(frame.RegisterEvent,frame,"CURSOR_CHANGED") or not cursorLeaseCurrent() then
+        watch(false);say("The game could not observe cursor changes. No spells were replaced.");return
+    end
+    if not unchanged(a) or cursor()~="empty" then
+        watch(false);say("The spell or action-bar layout changed. No spells were replaced.");return
+    end
+    applyRows(a,true)
+end
+
 function AT.CancelTrainerRankPrompt()
     generation=generation+1
     cancel()

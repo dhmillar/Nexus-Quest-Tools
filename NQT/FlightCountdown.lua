@@ -352,6 +352,16 @@ local function construct()
             if sample.pooled then
                 GameTooltip:AddLine("Rider speed perks were not reported.",.82,.76,.68,true)
             end
+        elseif trip and not trip.early and trip.timingKind=="supplied" then
+            GameTooltip:AddLine("Base flight time from your supplied route table.",.82,.76,.68,true)
+            if trip.suppliedKind=="legs" then
+                GameTooltip:AddLine("Sum of the selected native legs.",.82,.76,.68,true)
+            elseif not trip.direct then
+                GameTooltip:AddLine("Endpoint estimate; intermediate stops may vary.",.82,.76,.68,true)
+            end
+            if not trip.factor then
+                GameTooltip:AddLine("Normal speed shown; your speed perk could not be read.",.82,.76,.68,true)
+            end
         elseif trip and trip.legEstimate and not trip.early and trip.timingKind=="legs" then
             GameTooltip:AddLine("Estimate from the flight master's selected legs.",.82,.76,.68,true)
             if not trip.factor then
@@ -414,7 +424,8 @@ local function layout(t,unit,note,countdown)
     if early then caption="Landing early"
     elseif not rawTo then
         caption=countdown and "Destination unavailable" or "Destination unavailable · Duration unavailable"
-    elseif not countdown then caption="Duration unavailable"
+    elseif not countdown then
+        caption=trip.suppliedBase==false and (trip.key and trip.departureObserved==true and not trip.earlyHookChanged and landingHookToken and TaxiRequestEarlyLanding==earlyHook and "TBD · recording flight" or "TBD · duration unknown") or "Duration unavailable"
     else caption=unit=="EST. TIME LEFT" and "Estimated time remaining" or "Time remaining" end
     local inner=width-20
     local th=fitRoute(widgets.header,heading,inner)
@@ -476,6 +487,8 @@ local function draw(t)
             note="Departure timing uncertain"
         elseif trip.speedVerifiedLate then
             note="Speed verified after boarding"
+        elseif trip.timingKind=="supplied" then
+            note=trip.factor and "Supplied route estimate" or "Supplied base time"
         elseif trip.timingKind=="speed-normalized" then
             note="Previous ride, speed adjusted"
         elseif trip.timingKind=="measured" then
@@ -497,6 +510,9 @@ local function draw(t)
         note="Flight route not identified"
     elseif trip.partial then
         note="Departure not observed"
+    elseif trip.suppliedBase==false and trip.confirmed and trip.departureObserved==true and trip.key
+        and not trip.earlyHookChanged and landingHookToken and TaxiRequestEarlyLanding==earlyHook then
+        note="TBD · recording this flight"
     elseif trip.confirmed and trip.departureObserved==false then
         note="Departure time not observed"
     elseif trip.confirmed and trip.key and not trip.cancelled then
@@ -561,9 +577,17 @@ local function learnedValue(item)
 end
 local function lookup(tr)
     local rows = tr.key and db(false)
+    -- The user's known base times supersede older community/model values.
+    -- Normalise only with an ordinary known speed factor. An unreadable
+    -- speed leaves a labelled nominal estimate, never a recording key.
+    if minutes(tr.suppliedBase) then
+        return tr.suppliedBase*(tr.factor or 1),true,nil,"supplied"
+    end
     local direct = learnedValue(rows and rows.byRoute[tr.key])
     if direct then return direct end
-    if tr.observed and minutes(tr.observed.seconds) then
+    -- Explicit TBD is genuinely unmeasured until a complete, exact
+    -- itinerary has been flown and recorded in the existing database.
+    if tr.suppliedBase~=false and tr.observed and minutes(tr.observed.seconds) then
         return tr.observed.seconds, true, tr.observed
     end
     -- Learning remains keyed by actual same-build / faction / exact
@@ -579,6 +603,7 @@ local function lookup(tr)
             if minutes(converted) then return converted,true,nil,"speed-normalized" end
         end
     end
+    if tr.suppliedBase==false then return end
     if tr.pooled and minutes(tr.pooled.seconds) then
         -- Current pooled samples do not report rider speed. A player
         -- with a positively read boosted speed gets the independently
@@ -764,6 +789,12 @@ tick=function(_, elapsed, departing)
                 trip.factor, trip.boost = factor, boost
                 local chain = trip.chain
                 trip.direct = chain and chain == trip.from..">"..trip.to
+                if build=="71619" and trip.booking and sameBookingOwner(trip.booking)
+                    and id(trip.from) and id(trip.to) and trip.from~=trip.to
+                    and type(NQT.GetSuppliedTaxiEstimate)=="function" then
+                    trip.suppliedBase,trip.suppliedKind,trip.suppliedRow=NQT.GetSuppliedTaxiEstimate(
+                        trip.side,trip.from,trip.to,chain,trip.suppliedEndpoints==true)
+                end
                 trip.key = trip.side and factor and chain and id(tonumber(build))
                     and table.concat({build, trip.side, boost, chain}, ":") or nil
                 local profile = trip.key and trip.profiles and trip.profiles[boost]
@@ -1115,6 +1146,11 @@ local function snapshot(opening,expected)
             and (dst.state == 1 or safe(TaxiNodeGetType, slot) == "REACHABLE") then
             local n,readable=ordinaryRead(GetNumRoutes,slot)
             local partial
+            if build=="71619" and currentBuild and not duplicateNode and dst.ordinary and dst.state==1
+                and slots[originSlot].ordinary and slots[originSlot].state==0
+                and safe(TaxiNodeGetType,originSlot)=="CURRENT" and safe(TaxiNodeName,originSlot)==originName
+                and safe(TaxiNodeGetType,slot)=="REACHABLE" and safe(TaxiNodeName,slot)==dst.name
+                and safe(NumTaxiNodes)==size then dst.suppliedEndpoints=true end
             if id(n) and n <= 32 then
                 if currentBuild then
                     -- A partial slot sequence cannot key a previous ride,
@@ -1551,6 +1587,7 @@ local function take(slot)
         -- may have used a different board, even when its numeric slot matches.
         receipt.from, receipt.fromName, receipt.to, receipt.toName = nil, nil, nil, nil
         receipt.key, receipt.observed, receipt.pooled, receipt.compatible, receipt.legEstimate, receipt.cancelled = nil, nil, nil, nil, nil, true
+        receipt.suppliedEndpoints=nil
         return
     end
     if not id(slot) then return end
@@ -1619,7 +1656,8 @@ local function take(slot)
     end
     pending = { at=lost or t, from=map.origin, fromName=map.originName, to=dst.id, toName=dst.name,
         side=side, profiles=profiles, chain=chain, pooled=dst.pooled, compatible=dst.compatible, legEstimate=dst.legEstimate,
-        requestClock=source,requestTaxi=taxiReader,lostAt=lost,lostClock=lost and source or nil,closing=closing,booking=map.booking }
+        requestClock=source,requestTaxi=taxiReader,lostAt=lost,lostClock=lost and source or nil,closing=closing,booking=map.booking,
+        suppliedEndpoints=dst.suppliedEndpoints==true }
     current, dormant, resumeProbe = nil, nil, nil
     armTicks()
 end

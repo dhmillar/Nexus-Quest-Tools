@@ -1459,7 +1459,8 @@ local function observerWrite(frame,receipt,kind,key,wanted)
     local old=receipt[id]
     if available and observed==wanted and (kind=="event" or wanted~=nil or observed==nil)
         or not available and old and old.confirmed and old.wanted==wanted then
-        receipt[id]={confirmed=true,wanted=wanted};return true
+        if not (old and old.confirmed and old.wanted==wanted) then receipt[id]={confirmed=true,wanted=wanted} end
+        return true
     end
     -- Missing native script readback is distinguishable from nil. A
     -- present script reader that throws/returns opaque is not evidence
@@ -1479,10 +1480,28 @@ end
 local gearEvents={"ADDON_LOADED","PLAYER_EQUIPMENT_CHANGED","UNIT_INVENTORY_CHANGED","ITEM_DATA_LOAD_RESULT","GET_ITEM_INFO_RECEIVED",
     "PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","UI_SCALE_CHANGED","DISPLAY_SIZE_CHANGED"}
 local gearReceipt,gearCallback={},nil
-local function syncGearObserver(wanted)
+local gearAuditAt,gearAuditClock,gearAuditGetter,gearAuditScript
+local function syncGearObserver(wanted,irrelevantMetadata)
     if not driver then return end
+    -- The global item-cache broadcast also fires for auction scans.
+    -- No unrelated item can affect an equipped badge. Match the bag
+    -- observer's bounded drift audit, but keep relevant/native lifecycle
+    -- events immediate. These are our own observer's readbacks only.
+    local clock,now=GetTime,nativeTime()
+    local readersOK,getter,script=pcall(function()return driver.IsEventRegistered,driver.GetScript end)
+    if irrelevantMetadata and wanted and now and gearAuditAt and plain(clock) and readersOK
+        and plain(getter) and type(getter)=="function" and plain(script) and type(script)=="function" and rawequal(clock,gearAuditClock)
+        and rawequal(getter,gearAuditGetter) and rawequal(script,gearAuditScript)
+        and now>=gearAuditAt and now-gearAuditAt<.5 then return end
     observerWrite(driver,gearReceipt,"script","OnEvent",wanted and gearCallback or nil)
     for _,event in ipairs(gearEvents)do observerWrite(driver,gearReceipt,"event",event,wanted) end
+    local currentOK,currentGetter,currentScript=pcall(function()return driver.IsEventRegistered,driver.GetScript end)
+    if wanted and now and readersOK and currentOK and plain(clock) and plain(GetTime) and rawequal(clock,GetTime)
+        and plain(getter) and type(getter)=="function" and plain(script) and type(script)=="function"
+        and plain(currentGetter) and plain(currentScript) and rawequal(getter,currentGetter)
+        and rawequal(script,currentScript) then
+        gearAuditAt,gearAuditClock,gearAuditGetter,gearAuditScript=now,clock,getter,script
+    else gearAuditAt,gearAuditClock,gearAuditGetter,gearAuditScript=nil,nil,nil,nil end
 end
 function AT.RefreshCharacterGear()
     local checkLevel,checkDetail=toggles()
@@ -1501,6 +1520,11 @@ function AT.RefreshCharacterGear()
         gearCallback=function(_,event,itemID,ok)
             local level,detail=toggles()
             if not watching or not (level or detail) then return end
+            local metadata=event=="ITEM_DATA_LOAD_RESULT" or event=="GET_ITEM_INFO_RECEIVED"
+            if metadata and not (plain(itemID) and plain(ok) and items[itemID]) then
+                syncGearObserver(true,true)
+                return
+            end
             syncGearObserver(true)
             if event=="PLAYER_REGEN_DISABLED" then
                 combatEvent=true;revision=revision+1;queued=false;queueFallbackAt=nil;gearSettlement=nil

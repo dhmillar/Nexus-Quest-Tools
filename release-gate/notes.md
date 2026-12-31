@@ -1,9 +1,8 @@
-## Gatherer, Smart Debuff, route continuity and flight tracking
+## Flight times, action bar spell ranks, settings cards and metadata workload
 
-- Rebuild Gatherer from the MIT-licensed Lueur native cursor and direct-target lifecycle; preserve NQT marker styles, preview, profession eligibility, opt-in native feed and manual-off preference. Remove legacy event/proof index and approximately 900 lines.
-- Combat Smart Debuff alerts use Blizzard-permitted public dispellable aura types without requiring unrelated identity/time metadata. Preselected secure left-click falls back to the player when the target is hostile or absent; a live friendly target takes precedence. Separate schools still require the chosen combat spell; no automatic combat selection or protected-data access.
-- Keep a compatible existing pair of route lines visible while staging the same positively verified route and a world draw is refused.
-- Preserve positively verified flight destination and itinerary if the stock native taxi board settles at selection time. Unknown durations are not invented.
-- Retain an explicitly chosen native role-poll preference when the actual assignment confirms it.
+- Integrate the supplied 263 directional flight-time rows (251 known base times, 12 TBD), preserving faction-specific identities and current 71619 native taxi IDs. Known base times supersede community/model estimates; nominal speed adjustment requires the actual known perk. A TBD or new flight remains unknown until an exact complete ride is recorded; no guessed reverse or truncated flight times.
+- Add General settings' Update to Highest Rank Spells button. Only explicit user click replaces verified lower-rank learned direct spell actions with the highest known same-family spell; combat, nonempty cursor, unsupported slots, macros/items and ambiguous ranks are excluded. Existing trainer prompts remain intact.
+- Organize settings into clearly labeled cards, including the five Experience Bar controls together. Remove duplicate Open Player ILVL and Open Level Guide settings shortcuts.
+- Bound unrelated global item-metadata observer reconciliation for Character Gear to twice per second; matching items and lifecycle events remain immediate.
 
-Exact official 1.5.2551 base; Lua 5.1 and 371-module offline replay, bounded native fixture controls and static checks. Live gameplay has not been verified. Non-fifth release; CurseForge mirror deferred.
+Exact official 1.5.2552 base. Wago current TaxiNodes and TaxiPath hashes independently matched; 282 reachable faction-specific mappings checked, two non-reachable Nighthaven directions retained only as supplied records. Actual Lua 5.1 tests for timer/learning/reverse/boost/early landing/reload, action bar replacements and rollback, settings construction, metadata storm, and all 371 TOC modules. Live WoW gameplay is unverified. Non-fifth release; CurseForge mirror deferred.
