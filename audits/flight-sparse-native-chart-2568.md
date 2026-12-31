@@ -1,0 +1,17 @@
+# NQT exact .2567 sparse native chart countdown correction
+
+Base tree 970d37f4f4f67c4c8cf14a65e695d0b45c246cbf. No actual game/process/SavedVariables/customer computer access; separate cloud candidate only. No publishing, install or production changes performed.
+
+## Reproduction and narrow correction
+In an ordinary nonempty native chart containing only unrelated valid rows, the classic native CURRENT and REACHABLE labels can survive, but C_TaxiMap omits numeric IDs for one or both actual endpoints. The .2567 fallback rejects named timing merely because the chart ID exists; its independent native route receipt discards GetNumRoutes=1. This reproduces the reported symptom: correct heading, Duration unavailable, Elapsed 0:00. The stock pinned 71619 TaxiFrame.lua (lines 142, 176–179, 244–247) reads the native GetNumRoutes and TaxiGetNodeSlot endpoints to draw the user's actual route, and TaxiFrame.xml line 16 actually calls TakeTaxiNode(self:GetID()). The fix uses only those ordinary actual reads for n=1 when the native chart has coherent rows and a positively missing endpoint ID, with a unique native names-to-supplied-data match, and verifies both exact slot ends. If an earlier rich snapshot is present, it may only be superseded for missing selected slot and matching same-board/current-owner/origin evidence. Contradictory, duplicate, opaque, wrong-name or wrong-hop evidence does not grant the new fallback. No numeric identity learned from names.
+
+## Evidence
+The exact original Library workbook wow_forever_flight_paths.xlsx SHA256 f06784f652b84ec1737100b1434f6762151305130fd3fd991987e6f71ddf154f matches the embedded source. Every All Routes row matched faction, native supplied station labels, base seconds/TBD: 263/263, 251 known, 12 TBD. ForeverTaxiMeasured.lua unchanged SHA256 0f09824aa6be118c25ef7d67aff86e72d38ced42a4d6a31f7da7e6e634b59559. Known native name-only estimate labeled 'Estimated endpoint time remaining'; actual source fixture starts ~3:44, advances ten seconds to ~3:34. Missing numeric identity does not authorize saving a nominal route; complete native numeric TBD itinerary learning and early landing rejection remain covered in established regressions.
+
+## Offline validation
+- Red actual source: correct Thunder Bluff destination, Duration unavailable, Elapsed 0:00; TBD named Rog'mar duration erroneously unavailable.
+- Green: 10 focused cases (ordinary incomplete chart, countdown, only source omitted, only destination omitted, duplicate, TBD, hop conflict, secret, native numeric-ID/name conflict); no saved label-derived key.
+- 738 additional directly mapped spreadsheet legs x three sparse-chart shapes passed, 3,124 existing booking cases passed, alternate itinerary topology 326 and native label fixtures 284 passed. Existing exact route precedence, known duration, unknown TBD learning and replay, no early-landing samples, and rejection matrices passed. This is reproduced offline, not proof that this specific native omission occurred on the user's actual flight.
+- Runtime SHA256 6c73b682bb96886d305abcc8a28194741dd233a2d55f905d5a05f436b64e5fff; fixture e19f37d6dfefa87606a991ddb0a4fc1efe34a7614cdbc375047163ecc9f84da1; test 7f5613b41803d2f394d08f9eff007509e55c54f9e3c82f257a701265618b8135.
+
+Ship only NQT/FlightCountdown.lua and the two test files alongside this audit. Do not copy the user's workbook, original baseline or unchanged source copies.

@@ -1,604 +1,157 @@
-diff --git a/NQT/GatherRouteData.lua b/NQT/GatherRouteData.lua
-index e5819e8..f7f5012 100644
---- a/NQT/GatherRouteData.lua
-+++ b/NQT/GatherRouteData.lua
-@@ -265,3 +265,14 @@ AT.GatherRouteData = {
-         },
-     },
- }
-+
-+-- Skill brackets reproduced from the guide's section headings, not player levels.
-+AT.GatherRouteSkillRanges = {
-+    [1411]="1-70", [1412]="1-70", [1420]="1-70", [2521]="1-70",
-+    [1429]="1-70", [1426]="1-70", [1438]="1-70",
-+    [1421]="70-115", [1432]="70-115", [1439]="70-115",
-+    [1424]="115-170", [1442]="115-170",
-+    [1434]="170-205", [1417]="170-205",
-+    [1446]="205-230", [1427]="205-230",
-+    [1425]="230-280", [1448]="280-300",
-+}
-diff --git a/NQT/GatherRouteOverlays.lua b/NQT/GatherRouteOverlays.lua
-index dc61a4d..8c4255a 100644
---- a/NQT/GatherRouteOverlays.lua
-+++ b/NQT/GatherRouteOverlays.lua
-@@ -189,6 +189,14 @@ local function worldSurface(m,id)
+diff --git a/NQT/FlightCountdown.lua b/NQT/FlightCountdown.lua
+index 0d1bbd3..e694be0 100644
+--- a/NQT/FlightCountdown.lua
++++ b/NQT/FlightCountdown.lua
+@@ -1130,9 +1130,18 @@ end
+ -- The native taxi board's ordinary leg slots are independently observable
+ -- even if the richer C_TaxiMap row list is incomplete. Preserve the exact
+ -- ordered slot receipt before booking clears the board; never route-plan.
+-function nativeSelection.routeOrder(names, master, destination, count)
++function nativeSelection.routeOrder(names, master, destination, count, allowSingle)
+     local n,ok=ordinaryRead(GetNumRoutes,destination)
+-    if not ok or not id(n) or n<2 then return end
++    if not ok or not id(n) then return end
++    if n==1 then
++        if not allowSingle then return end
++        -- This weaker chart only earns a name-bound display estimate if
++        -- both ends of the actual native single hop were positively read.
++        local a,ar=ordinaryRead(TaxiGetNodeSlot,destination,1,true)
++        local d,dr=ordinaryRead(TaxiGetNodeSlot,destination,1,false)
++        if ar and dr and a==master and d==destination then return {master,destination},true end
++        return nil,true
++    end
+     if n>32 or n>=count then return nil,true end
+     local order={[1]=master,[n+1]=destination}
+     local function bind(i,v,read)
+@@ -1227,8 +1236,18 @@ function nativeSelection.capture(opening, selectedSlot)
+             else proofRows,projection=classicBoardRows(chart) end
+         else ordinaryChart=false end
      end
-     if shownSurface(host) then return host,port,"stock",nil,nil,nil,id end
- end
-+-- Quest visuals use the very same read-only visible surface receipt, even
-+-- if the independent Gatherer checkbox is disabled. No frame is created here.
-+function AT.GetNQTVisibleWorldMapSurface(map,id)
-+    if not usable(map) or get(map,"IsVisible")~=true then return end
-+    local actual=get(map,"GetMapID")
-+    if not finite(actual) or actual~=id then return end
-+    return worldSurface(map,id)
-+end
- local function rectClip(x,y,X,Y,l,b,r,t)
-     local lo,hi=0,1
-     for axis=1,2 do
-@@ -220,6 +228,10 @@ local function viewport(host,port,w,h,kind)
-     if kind=="pad" then l,b,r,t=max(0,l),max(-h,b),min(w,r),min(0,t) end
-     if l<r and b<t then return l,b,r,t end
- end
-+-- Same measured viewport contract for independent annotated quest pins.
-+function AT.GetNQTVisibleWorldMapViewport(host,port,w,h,kind)
-+    return viewport(host,port,w,h,kind)
-+end
- local function projectWorld(bank,kind,api,id,chart)
-     if kind=="stock" then return routes(id) end
-     local forward=member(api,"WorldFromMap")
-@@ -231,7 +243,7 @@ local function projectWorld(bank,kind,api,id,chart)
-     if bank.projectKind==kind and bank.projectAPI==api and bank.projectID==id
-         and bank.projectChart==chart and bank.projectForward==forward and bank.projectInverse==inverse
-         and bank.projectData then return bank.projectData end
--    local data={}
-+    local data={ranges={}}
-     for src,paths in pairs(AT.GatherRouteData or {}) do
-         for _,path in ipairs(paths) do
-             local result,valid={},true
-@@ -247,7 +259,10 @@ local function projectWorld(bank,kind,api,id,chart)
-                 result[#result+1]=u;result[#result+1]=v
++    -- Complete, ordinary rows on a sparse chart can witness that a
++    -- station ID is absent, as opposed to rejected/opaque/contradictory.
++    -- No extrapolation from duplicate, malformed or ambiguous registries.
++    local coherent=proofRows~=nil and projection==nil and #proofRows>0
+     if proofRows then
+         local found,duplicates={},{}
++        local rawCount=0
++        for k in pairs(proofRows) do
++            rawCount=rawCount+1
++            if not id(k) or k>#proofRows then coherent=false end
++        end
++        if rawCount~=#proofRows then coherent=false end
+         for _,r in ipairs(proofRows) do
+             if not (type(issecretvalue)=="function" and issecretvalue(r)) and type(r)=="table" then
+                 local slot,node,name,state,layer=r.slotIndex,r.nodeID,r.name,r.state,r.isMapLayerTransition
+@@ -1237,14 +1256,15 @@ function nativeSelection.capture(opening, selectedSlot)
+                     and layer==false and names[slot] and ((state==0 and names[slot].type=="CURRENT") or (state==1 and names[slot].type=="REACHABLE") or (state==2 and names[slot].type=="DISTANT"))
+                     and type(name)=="string" and (name==names[slot].name or name:match("^[^,]+")==names[slot].name) then
+                     if found[slot]~=nil or duplicates[node] then
++                        coherent=false
+                         if duplicates[node] then
+                             found[duplicates[node]]=false
+                             names[duplicates[node]].idConflict=true
+                         end
+                         found[slot]=false;names[slot].idConflict=true
+                     else found[slot]=node;duplicates[node]=slot end
+-                end
+-            end
++                elseif type(issecretvalue)=="function" and issecretvalue(layer) or layer~=true then coherent=false end
++            else coherent=false end
+         end
+         for slot,node in pairs(found) do if id(node) then names[slot].id=node end end
+     end
+@@ -1252,16 +1272,18 @@ function nativeSelection.capture(opening, selectedSlot)
+         character=NQT.char,settings=NQT.db,side=side,guid=guid,taxiFrame=TaxiFrame,flightFrame=FlightMapFrame,
+         mapReader=mapReader,fallbackReader=GetTaxiMapID,api=api,reader=api and api.GetAllTaxiNodes,classicProjection=projection,
+         nodeType=TaxiNodeGetType,nodeName=TaxiNodeName,nodeCount=NumTaxiNodes,routeCount=GetNumRoutes,nodeSlot=TaxiGetNodeSlot}
+-    local routes,multi={},{}
++    local routes,multi,partialSingle={},{},{}
+     if ordinaryChart then
+         for slot,r in pairs(names) do
+             if r.type=="REACHABLE" and (not selectedSlot or slot==selectedSlot) then
+-                local order,known=nativeSelection.routeOrder(names,master,slot,count)
++                local allowSingle=coherent and (not id(names[master].id) or not id(r.id))
++                local order,known=nativeSelection.routeOrder(names,master,slot,count,allowSingle)
+                 routes[slot]=order;multi[slot]=known
++                partialSingle[slot]=allowSingle and order and #order==2 or nil
              end
-             end
--            if valid and #result>=4 then data[#data+1]=result end
-+            if valid and #result>=4 then
-+                data[#data+1]=result
-+                data.ranges[#data]=AT.GatherRouteSkillRanges and AT.GatherRouteSkillRanges[src]
-+            end
          end
      end
-     if #data==0 then return end -- retry normally if its projection is loading
-@@ -255,6 +270,28 @@ local function projectWorld(bank,kind,api,id,chart)
-     bank.projectForward,bank.projectInverse,bank.projectData=forward,inverse,data
-     return data
+-    nativeSelection.board={booking=b,slots=names,routes=routes,multi=multi,at=t,generation=nativeSelection.generation}
++    nativeSelection.board={booking=b,slots=names,routes=routes,multi=multi,partialSingle=partialSingle,at=t,generation=nativeSelection.generation}
+     if nativeSelection.hookLegacyButtons then nativeSelection.hookLegacyButtons(names) end
  end
-+local function worldLabel(bank,i,text,x,y)
-+    if not bank.labels then bank.labels={} end
-+    local label=bank.labels[i]
-+    local ok=pcall(function()
-+        if not label then
-+            if type(member(bank.frame,"CreateFontString"))~="function" then return end
-+            label=bank.frame:CreateFontString(nil,"OVERLAY","GameFontNormalSmall")
-+            bank.labels[i]=label
-+        end
-+        label:SetTextColor(.79,1,.66,1)
-+        label:SetShadowColor(0,0,0,1)
-+        label:SetShadowOffset(1,-1)
-+        label:ClearAllPoints()
-+        label:SetPoint("BOTTOMLEFT",bank.frame,"TOPLEFT",x+4,y+4)
-+        label:SetText("Herbalism "..text)
-+        label:Show()
-+    end)
-+    -- An optional label failing native placement must not withdraw the
-+    -- route stroke the user already confirmed working in OpenMap.
-+    if not ok and label then pcall(label.Hide,label) end
-+    return ok and label~=nil
-+end
- local function worldUpdate()
-     local m=WorldMapFrame
-     if not usable(m) or get(m,"IsVisible")~=true then hide(world);return end
-@@ -301,18 +338,35 @@ local function worldUpdate()
+ function nativeSelection.selected(slot,t,source)
+@@ -1280,7 +1302,7 @@ function nativeSelection.selected(slot,t,source)
+         if not ok or type(name)=="string" and name~="INVALID" and name~="" and name~=d.name then return end
      end
-     if world.id~=id or world.kind~=kind then hide(world) end
-     world.dashUnit=max(1,w/1002,h/668)
--    local used=0
--    for _,path in ipairs(data) do
-+    local used,labelCount=0,0
-+    local labelPlaced={}
-+    for pathIndex,path in ipairs(data) do
-         local phase=0
-+        local candidateX,candidateY,candidateScore
-+        local range=(data.ranges and data.ranges[pathIndex]) or (AT.GatherRouteSkillRanges and AT.GatherRouteSkillRanges[id])
-         for i=1,#path-2,2 do
-             local x,y=path[i]*w,-path[i+1]*h
-             local X,Y=path[i+2]*w,-path[i+3]*h
-             local length=sqrt((X-x)^2+(Y-y)^2)
-             local lo,hi=rectClip(x,y,X,Y,l,b,r,t)
-             used=emit(world,used,x,y,X,Y,length,phase,lo,hi,"TOPLEFT",2.5)
-+            if range and lo and hi and length>0 then
-+                local q=(lo+hi)*.5
-+                local cx,cy=x+(X-x)*q,y+(Y-y)*q
-+                local score=abs(i-(#path-2)*.5)
-+                local free=cx>=l+4 and cx<=r-55 and cy>=b+6 and cy<=t-13
-+                for _,p in ipairs(labelPlaced) do
-+                    if abs(cx-p[1])<85 and abs(cy-p[2])<16 then free=false;break end
-+                end
-+                if free and (not candidateScore or score<candidateScore) then candidateX,candidateY,candidateScore=cx,cy,score end
-+            end
-             phase=phase+length
-         end
-+        if candidateX and worldLabel(world,labelCount+1,range,candidateX,candidateY) then
-+            labelCount=labelCount+1;labelPlaced[labelCount]={candidateX,candidateY}
-+        end
-     end
-+    for i=labelCount+1,#(world.labels or {}) do pcall(world.labels[i].Hide,world.labels[i]) end
-     world.id,world.kind,world.data,world.w,world.h=id,kind,data,w,h
-     world.l,world.b,world.r,world.t=l,b,r,t
-     finish(world,used)
+     local order=nativeSelection.confirmRoute(b,slot)
+-    return a,d,b.booking,b.slots,order,b.multi and b.multi[slot]==true
++    return a,d,b.booking,b.slots,order,b.multi and b.multi[slot]==true,order and b.partialSingle and b.partialSingle[slot]==true
+ end
+ -- A classic board can legitimately expose only native names. If there is
+ -- no chart identity at all, compare the two actual ordinary labels to the
+@@ -2043,8 +2065,22 @@ local function take(slot)
+     if not id(slot) then return end
+     if not t then t,source=clock() end
+     if not t then return end
+-    local fallbackFrom,fallbackTo,fallbackProof,fallbackSlots,fallbackOrder,fallbackMulti=nativeSelection.selected(slot,t,source)
++    local fallbackFrom,fallbackTo,fallbackProof,fallbackSlots,fallbackOrder,fallbackMulti,fallbackSingle=nativeSelection.selected(slot,t,source)
+     local fullBefore=current or status and status.board
++    local function partialSingleUsable()
++        if not fallbackSingle then return false end
++        if not fullBefore then return true end
++        -- A previous richer snapshot may have been complete for another
++        -- destination, but not this selected slot. Do not override a
++        -- rejected positive row or conflicting origin/board evidence.
++        local b=fullBefore.booking
++        return b and sameBookingOwner(b) and b.map==fallbackProof.map
++            and b.masterSlot==fallbackProof.masterSlot
++            and fullBefore.slots and not fullBefore.slots[slot]
++            and (not id(fallbackFrom.id) or fullBefore.origin==fallbackFrom.id)
++            and (fullBefore.originName==fallbackFrom.name
++                or type(fullBefore.originName)=="string" and fullBefore.originName:match("^[^,]+")==fallbackFrom.name)
++    end
+     local function fallback()
+         if not (fallbackFrom and fallbackTo and fallbackProof
+             and sameBookingOwner(fallbackProof)) then return waitForRide(t) end
+@@ -2060,12 +2096,13 @@ local function take(slot)
+             fromName=fallbackFrom.name,toName=fallbackTo.name,side=fallbackProof.side,
+             requestClock=source,requestTaxi=UnitOnTaxi,lostAt=lost,lostClock=lost and source or nil,
+             booking=fallbackProof,suppliedEndpoints=exact==true}
+-        if not fullBefore and fallbackOrder then
++        if (not fullBefore or partialSingleUsable()) and fallbackOrder then
+             local chain,estimate,named,kind=nativeSelection.routeEstimate(fallbackOrder,fallbackSlots,fallbackProof.side)
+             if exact and chain then
+                 pending.chain,pending.legEstimate=chain,estimate
+             elseif named~=nil then
+                 pending.suppliedBase,pending.namedLegs,pending.suppliedKind=named,true,kind
++                if fallbackSingle then pending.suppliedEndpointOnly=true end
+             end
+         elseif not fallbackMulti and not exact and not fullBefore and not id(fallbackProof.map) then
+             pending.suppliedBase=nativeSelection.nameEstimate(fallbackFrom,fallbackTo,fallbackSlots,fallbackProof.side)
+@@ -2122,7 +2159,10 @@ local function take(slot)
+     if currentBuild and map.booking and not sameBookingOwner(map.booking) then return waitForRide(t) end
+     if map.proof and safe(freshLateFlight,map)~=true then return waitForRide(t) end
+     local dst = map.slots[slot]
+-    if not (dst and dst.reachable and dst.id ~= map.origin) then return waitForRide(t) end
++    if not (dst and dst.reachable and dst.id ~= map.origin) then
++        if not dst and partialSingleUsable() then return fallback() end
++        return waitForRide(t)
++    end
+     local side = faction()
+     local profiles = observedProfiles(side, map.origin, dst.id)
+     local chain = dst.chain
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index 001710b..4eea5c4 100644
+index 4eea5c4..e650850 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2566
-+## Version: 1.5.2567
+-## Version: 1.5.2567
++## Version: 1.5.2568
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/QuestMenu.lua b/NQT/QuestMenu.lua
-index 6a8092d..bc5a6b2 100644
---- a/NQT/QuestMenu.lua
-+++ b/NQT/QuestMenu.lua
-@@ -1020,6 +1020,7 @@ end
- do
-     local canvas,frame,markers,lastPaint,activeChart
-     local activeView
-+    local banks={}
-     local function pointReadModule(mod,key)
-         local fn=readFrame(mod,key)
-         if type(fn)=="function" then
-@@ -1037,36 +1038,68 @@ do
-             if ok and readable(mod) and type(mod)=="table" then return mod end
-         end
-     end
--    local function stitchedView(api,mod)
-+    local function stitchedView(api,mod,map,chart)
-         if not rawequal(OpenMapAPI,api) or not rawequal(worldModule(),mod) or readFrame(api,"major")~=1 or readFrame(api,"version")~=7
--            or invoke(api,"Showing")~="stitched" or invoke(api,"IsStitched")~=true
--            or pointReadModule(mod,"OwnViewOn")~=false or pointReadModule(mod,"DungeonViewShown")~=false then return end
--        local get=readFrame(api,"GetView")
--        if type(get)~="function" then return end
--        local ok,u,v,z=pcall(get)
--        local top=invoke(api,"ArtTopLevel")
--        if ok and number(u) and number(v) and number(z) and z>0 and number(top) and top>=0 and top<9990 then
--            return u,v,z,top
--        end
-+            or pointReadModule(mod,"DungeonViewShown")~=false then return end
-+        local read=AT.GetNQTVisibleWorldMapSurface
-+        if type(read)~="function" then return end
-+        local ok,host,port,kind,provider,top,pinLevel,projectChart,strata=pcall(read,map,chart)
-+        if not ok or not readable(host) or not host or provider~=api or (kind~="stitched" and kind~="pad")
-+            or not number(top) or top<0 or top>=9990 then return end
-+        local forward,inverse=readFrame(api,"WorldFromMap"),readFrame(api,"MapFromWorld")
-+        if type(forward)~="function" or kind=="stitched" and type(inverse)~="function" then return end
-+        return {api=api,addon=OpenMap,mod=mod,map=map,chart=chart,host=host,port=port,kind=kind,
-+            projectChart=projectChart,forward=forward,inverse=inverse,top=top,pinLevel=pinLevel,strata=strata}
-     end
-     local function sameView(view)
--        local a,b,c,d=stitchedView(view.api,view.mod)
--        return a==view.u and b==view.v and c==view.z and d==view.top
--            and rawequal(view.addon,OpenMap) and rawequal(view.project,readFrame(view.api,"CanvasFromWorldPos"))
--    end
--    local function projectApproaches(api)
-+        if not (view and rawequal(view.addon,OpenMap) and rawequal(view.map,WorldMapFrame)
-+            and invoke(view.map,"GetMapID")==view.chart) then return false end
-+        local live=stitchedView(view.api,view.mod,view.map,view.chart)
-+        -- The shared host projection is in normalized map coordinates, so
-+        -- panning and zooming do not revoke identical marker positions.
-+        return live and live.host==view.host and live.kind==view.kind
-+            and live.projectChart==view.projectChart and live.forward==view.forward and live.inverse==view.inverse
-+    end
-+    local function projectApproaches(api,map,chart)
-         local mod=worldModule()
--        local project=readFrame(api,"CanvasFromWorldPos")
--        local u,v,z,top=stitchedView(api,mod)
--        if not u or type(project)~="function" then return end
--        local points={}
--        for _,p in ipairs(AT.GetStitchedPickupApproaches())do
--            local ok,x,y=pcall(project,p.world,p.wx,p.wy)
--            if ok and number(x) and number(y) and x>0 and x<1 and y>0 and y<1 then
--                p.x,p.y=x,y;points[#points+1]=p
-+        local view=stitchedView(api,mod,map,chart)
-+        if not view then return end
-+        local points,seen={},{}
-+        local function coordinates(src,x,y)
-+            if not number(src) or not number(x) or not number(y) or x<0 or y<0 or x>1 or y>1 then return end
-+            if view.kind=="stitched" and src==view.projectChart then return x,y end
-+            local ok,u,v=pcall(view.forward,src,x,y)
-+            if not ok or not number(u) or not number(v) then return end
-+            if view.kind=="stitched" then
-+                ok,u,v=pcall(view.inverse,view.projectChart,u,v)
-+                if not ok or not number(u) or not number(v) then return end
-             end
-+            if math.abs(u)<100 and math.abs(v)<100 then return u,v end
-         end
--        local view={api=api,addon=OpenMap,mod=mod,project=project,u=u,v=v,z=z,top=top}
-+        local function add(p,src)
-+            if not readable(p) or type(p)~="table" or not readable(p.kind) or not readable(p.label) or not readable(p.quest)
-+                or type(p.kind)~="string" or type(p.label)~="string" then return end
-+            local x,y=coordinates(src,p.x,p.y)
-+            if not number(x) or not number(y) then return end
-+            local key=tostring(p.quest)..":"..p.kind..":"..string.format("%.6f:%.6f",x,y)..":"..p.label
-+            if seen[key] then return end
-+            local q={}
-+            for k,v in pairs(p) do if readable(v) then q[k]=v end end
-+            q.x,q.y=x,y
-+            if p.kind=="trigger" and number(p.rx) and number(p.ry) then
-+                local ex,ey=coordinates(src,p.x+p.rx,p.y)
-+                local fx,fy=coordinates(src,p.x,p.y+p.ry)
-+                if not (number(ex) and number(ey) and number(fx) and number(fy)
-+                    and math.abs(ey-y)<.00001 and math.abs(fx-x)<.00001) then return end
-+                q.rx,q.ry=math.abs(ex-x),math.abs(fy-y)
-+            elseif p.kind=="trigger" then return end
-+            seen[key]=true;points[#points+1]=q
-+        end
-+        -- Retain the exact current zone's existing marker set, and any
-+        -- already-authorized cross-zone observed pickup approaches.
-+        -- No new quest scan, invented locations, or native pin modifications.
-+        for _,p in ipairs(AT.GetClassRiteMapMarkers(chart) or {}) do add(p,chart) end
-+        for _,p in ipairs(AT.GetStitchedPickupApproaches and AT.GetStitchedPickupApproaches() or {}) do add(p,p.map) end
-         if sameView(view) then return points,view end
-     end
-     local charts={[1411]=true,[1412]=true,[1413]=true,[1417]=true,[1421]=true,[1424]=true,[1426]=true,[1432]=true,[1433]=true,[1436]=true,[1437]=true,[1439]=true,[1440]=true,[1450]=true,[1453]=true,[1454]=true,[1458]=true,[2521]=true}
-@@ -1097,9 +1130,9 @@ do
-         if type(api)=="table" and type(readFrame(api,"Showing"))=="function" then
-             local ok,showing=pcall(readFrame(api,"Showing"))
-             if not ok or not readable(showing) then AT.HideTrialLakeMapMarkers();return end
--            if showing=="pad" or showing~="stitched" and invoke(api,"IsStitched")==true then AT.HideTrialLakeMapMarkers();return end
--            if showing=="stitched" then
--                points,view=projectApproaches(api)
-+            if showing~="pad" and showing~="stitched" and invoke(api,"IsStitched")==true then AT.HideTrialLakeMapMarkers();return end
-+            if showing=="stitched" or showing=="pad" then
-+                points,view=projectApproaches(api,map,chart)
-                 if not points then AT.HideTrialLakeMapMarkers();return end
-             end
-         end
-@@ -1115,7 +1148,7 @@ do
-             points=AT.GetClassRiteMapMarkers(chart)
-         end
-         if type(points)~="table" or #points==0 then AT.HideTrialLakeMapMarkers();return end
--        local host=invoke(map,"GetCanvas")
-+        local host=view and view.host or invoke(map,"GetCanvas")
-         if overview and (not stockOverview() or WorldMapFrame~=map or invoke(map,"GetMapID")~=chart
-             or invoke(host,"IsForbidden")~=false or invoke(host,"CanBeAccessedInContext")~=true
-             or invoke(host,"IsProtected")~=false or invoke(host,"IsAnchoringRestricted")~=false
-@@ -1128,8 +1161,29 @@ do
-             or invoke(host,"IsAnchoringRestricted")==true
-             or type(w)~="number" or type(h)~="number" or w<=0 or h<=0 or w~=w or h~=h
-             or w==math.huge or h==math.huge then AT.HideTrialLakeMapMarkers();return end
-+        if view then
-+            local vp=AT.GetNQTVisibleWorldMapViewport
-+            local ok,l,b,r,t
-+            if type(vp)=="function" then ok,l,b,r,t=pcall(vp,host,view.port,w,h,view.kind) end
-+            if not (ok and number(l) and number(b) and number(r) and number(t)) then
-+                if activeView and activeChart==chart and sameView(activeView) then return end
-+                AT.HideTrialLakeMapMarkers();return
-+            end
-+            local visible={}
-+            for _,p in ipairs(points) do
-+                local x,y=p.x*w,-p.y*h
-+                if x>=l and x<=r and y>=b and y<=t then visible[#visible+1]=p end
-+            end
-+            points=visible
-+            if #points==0 then AT.HideTrialLakeMapMarkers();return end
-+        end
-         if host~=canvas or not frame then
-             AT.HideTrialLakeMapMarkers()
-+            local saved=banks[host]
-+            if saved then
-+                canvas,frame,markers=host,saved.frame,saved.markers
-+                lastPaint=nil
-+            else
-             local f
-             local ok=pcall(function()
-                 f=CreateFrame("Frame",nil,host)
-@@ -1141,8 +1195,9 @@ do
-                     elapsed=elapsed+(type(dt)=="number" and dt or 0)
-                     if elapsed<.05 then return end;elapsed=0
-                     local live=WorldMapFrame
--                    if live~=map or invoke(live,"GetMapID")~=activeChart or invoke(live,"GetCanvas")~=host
-+                    if live~=map or invoke(live,"GetMapID")~=activeChart
-                         or activeView and not sameView(activeView)
-+                        or not activeView and invoke(live,"GetCanvas")~=host
-                         or not activeView and (activeChart==1414 or activeChart==1415) and not stockOverview()
-                         or (InCombatLockdown and pointRead(InCombatLockdown)~=false) then
-                         lastPaint=nil;self:Hide()
-@@ -1153,15 +1208,22 @@ do
-             end)
-             if not ok or not f then if f then pcall(f.Hide,f) end;return end
-             canvas,frame,markers=host,f,{}
-+            banks[host]={frame=f,markers=markers}
-             lastPaint=nil
-+            end
-         end
-         local signature={tostring(chart),tostring(w),tostring(h),view and tostring(view.top) or "stock"}
-         for _,p in ipairs(points)do signature[#signature+1]=p.kind..":"..p.x..":"..p.y..":"..p.label..":"..tostring(p.rx)..":"..tostring(p.ry) end
-         signature=table.concat(signature,"|")
--        if lastPaint==signature and invoke(frame,"IsShown")==true then activeView=view;return end
-         local ok=pcall(function()
-             local level=invoke(host,"GetFrameLevel")
--            if number(level) then frame:SetFrameLevel(math.max(level+16,view and view.top+2 or 0)) end
-+            if number(level) then
-+                local top=math.min(9900,math.max(level+16,view and view.top+2 or 0,view and number(view.pinLevel) and view.pinLevel-1 or 0))
-+                if invoke(frame,"GetFrameLevel")~=top then frame:SetFrameLevel(top) end
-+            end
-+            if view and type(view.strata)=="string" and type(readFrame(frame,"SetFrameStrata"))=="function"
-+                and invoke(frame,"GetFrameStrata")~=view.strata then frame:SetFrameStrata(view.strata) end
-+            if lastPaint==signature and invoke(frame,"IsShown")==true then return end
-             local lanes
-             if overview then
-                 lanes={}
-diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
-index 4088bb5..857bb3f 100644
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -112,6 +112,18 @@ local function openMapSurface(map,usingMapWise)
-     local api=OpenMapAPI
-     if not clean(api) or type(api)~="table" or not finite(api.major) or api.major~=1
-         or not finite(api.version) or api.version<2 then return end
-+    -- Route visuals and Gatherer now ask the same proven display owner.
-+    -- OpenMap OwnView sets the original stock child alpha to 0; a visible
-+    -- IsVisible flag on that child does not establish visible map art.
-+    if type(AT.GetNQTVisibleWorldMapSurface)=="function" and api.version>=7
-+        and call(api.Showing)=="stitched" then
-+        local ok,host,port,kind,provider,art,level,chart,strata=pcall(AT.GetNQTVisibleWorldMapSurface,map,call(map.GetMapID,map))
-+        if ok and kind=="stitched" and provider==api and measurable(host) and finite(art) then
-+            if rawequal(host,call(map.GetCanvas,map)) then return api,nil,port,nil,nil,strata,art end
-+            return api,host,port,level,nil,strata,art
-+        end
-+        return nil,nil,nil,nil,true
-+    end
-     local addon=OpenMap
-     local mod=clean(addon) and type(addon)=="table" and call(addon.GetModule,addon,"worldmap")
-     local owns=clean(mod) and type(mod)=="table" and call(mod.OwnViewOn)==true
-@@ -383,7 +395,8 @@ local function project(src,x,y,dst,allowSibling,chart,strictWake,window,index,pr
-     end
-     if not finite(src) or not finite(x) or not finite(y) then return end
-     if src==dst and not stitch and not mapWise then return x,y end
--    if not (CreateVector2D and C_Map.GetWorldPosFromMapPos) then return end
-+    if not (CreateVector2D and C_Map.GetWorldPosFromMapPos
-+        or stitch and type(stitch.WorldFromMap)=="function" and type(stitch.MapFromWorld)=="function") then return end
-     if mapWise then
-         local world,vec=call(C_Map.GetWorldPosFromMapPos,src,CreateVector2D(x,y))
-         if not finite(world) or not clean(vec) or not vec then return end
-@@ -394,6 +407,18 @@ local function project(src,x,y,dst,allowSibling,chart,strictWake,window,index,pr
-         return
-     end
-     if stitch then
-+        -- These are already ordinary, sourced chart coordinates of the
-+        -- verified walking path/objective, not a hidden player position.
-+        -- OpenMap's documented normalized chart transform is the same
-+        -- one used by the now working herbalism overlays.
-+        if type(stitch.WorldFromMap)=="function" and type(stitch.MapFromWorld)=="function" and fraction(x,y) then
-+            local u,v=call(stitch.WorldFromMap,src,x,y)
-+            if finite(u) and finite(v) then
-+                local a,b=call(stitch.MapFromWorld,dst,u,v)
-+                if finite(a) and finite(b) and math.abs(a)<100 and math.abs(b)<100 then return a,b end
-+            end
-+            return
-+        end
-         local world,vec=call(C_Map.GetWorldPosFromMapPos,src,CreateVector2D(x,y))
-         if not finite(world) or not clean(vec) or not vec then return end
-         local wx,wy=call(vec.GetXY,vec)
-@@ -776,6 +801,39 @@ function stockChartInk.localInk(host,parent,bank,count,path)
-     if alpha==0 and current() then r:SetAlpha(1) end
-     if shown==false and current() then r:Show() end
- end
-+-- A small passive ring identifies the already verified route endpoint,
-+-- including approach-only routes. It is not a native quest POI or an
-+-- interactive destination; never invent a pin past the solved line.
-+function stockChartInk.paintRouteEnd(bank,path,used,w,h,turnIn)
-+    if not bank then return end
-+    local pin=bank.routeEnd
-+    local pt=path and points and points[#path.waypoints]
-+    local bounds=viewBounds
-+    if used<=0 or not pt or not finite(pt[1]) or not finite(pt[2])
-+        or not bounds or pt[1]<bounds[1] or pt[1]>bounds[2] or pt[2]<bounds[3] or pt[2]>bounds[4]
-+        or not overlay or type(overlay.CreateTexture)~="function" then
-+        if pin then call(pin.Hide,pin) end
-+        return
-+    end
-+    if not pin then
-+        pin=overlay:CreateTexture(nil,"OVERLAY")
-+        -- Some legacy frame adapters lack texture methods. Do not require
-+        -- a new decoration for a successful route paint.
-+        if not pin or type(pin.SetTexture)~="function" or type(pin.SetSize)~="function" or type(pin.SetPoint)~="function"
-+            or type(pin.Show)~="function" or type(pin.Hide)~="function" then return end
-+        pin:SetTexture("Interface\\AddOns\\NQT\\LevelGuideQuestCircle")
-+        pin:SetSize(16,16)
-+        bank.routeEnd=pin
-+    end
-+    if type(pin.SetVertexColor)=="function" then pin:SetVertexColor(turnIn and .43 or 1,turnIn and 1 or .85,turnIn and .38 or .30,1) end
-+    local x,y=pt[1]*w,-pt[2]*h
-+    if bank.endX~=x or bank.endY~=y then
-+        if pin.ClearAllPoints then pin:ClearAllPoints() end
-+        pin:SetPoint("CENTER",overlay,"TOPLEFT",x,y)
-+        bank.endX,bank.endY=x,y
-+    end
-+    if not pin.IsShown or call(pin.IsShown,pin)~=true then pin:Show() end
-+end
- function stockChartInk.retire(used)
-     for i=used+1,#lines do
-         local hidden=lines[i]
-@@ -1453,14 +1511,30 @@ function AT.ParkClosedRouteBank(map)
-     return bank.parked==bank.walkPath
- end
- 
-+-- Pairing must validate the current visible map's real canvas, rather
-+-- than require Blizzard's transparent stock child on OpenMap.
- function AT.HasWorldRouteBank(path,quest)
--    return lines and lines.walkPath and not lines.revoked and overlay and canvas
--        and (path==nil or path==lines.walkPath and quest==lines.walkQuest and not lines.parked
--            and lines.mapHost==WorldMapFrame and lines.canvasHost==canvas
--            and call(WorldMapFrame.GetMapID,WorldMapFrame)==lines.chart
--            and call(WorldMapFrame.GetCanvas,WorldMapFrame)==canvas
--            and call(canvas.IsVisible,canvas)==true and call(overlay.IsVisible,overlay)==true)
--        and (lines.parked or call(overlay.IsShown,overlay)==true) and call(WorldMapFrame.IsVisible,WorldMapFrame)==true
-+    if not (lines and lines.walkPath and not lines.revoked and overlay and canvas
-+        and lines.mapHost==WorldMapFrame and lines.canvasHost==canvas
-+        and call(WorldMapFrame.GetMapID,WorldMapFrame)==lines.chart
-+        and call(canvas.IsVisible,canvas)==true and call(WorldMapFrame.IsVisible,WorldMapFrame)==true
-+        and (path==nil or path==lines.walkPath and quest==lines.walkQuest and not lines.parked)) then return false end
-+    if type(AT.GetNQTVisibleWorldMapSurface)=="function" and not mapWise then
-+        local ok,host=pcall(AT.GetNQTVisibleWorldMapSurface,WorldMapFrame,lines.chart)
-+        if not ok or not rawequal(host,canvas) then return false end
-+    elseif not (controller or mapWise or lines.combatCanvas) and not rawequal(call(WorldMapFrame.GetCanvas,WorldMapFrame),canvas) then
-+        return false
-+    end
-+    -- A parked bank participates in the next joint reopening without
-+    -- pretending its hidden strokes are a visible same-path receipt.
-+    if lines.parked then return path==nil end
-+    if call(overlay.IsVisible,overlay)~=true or call(overlay.IsShown,overlay)~=true then return false end
-+    local alpha=overlay.GetEffectiveAlpha or overlay.GetAlpha
-+    if alpha then
-+        local value=call(alpha,overlay)
-+        if not finite(value) or value<=0 then return false end
-+    end
-+    return true
- end
- 
- function stockChartInk.returnOrder(t,bank)
-@@ -1549,6 +1623,7 @@ function AT.HideWorldQuestRoute(reason)
-         end
-     end
-     if lines then
-+        if lines.routeEnd then call(lines.routeEnd.Hide,lines.routeEnd) end
-         lines.walkPath,lines.revoked,lines.guard=nil,true,nil
-         -- The flag belongs to this canvas pool. Every reveal, including a
-         -- clipped-view callback, invalidates it even during nested withdrawals.
-@@ -4913,17 +4988,18 @@ function AT.HasCommittedWorldPaint(snapshot,quest,layoutPair,holdOnly)
-             or bank.pendingSuffix and snapshot.previousInkPath==bank.pendingSuffix)
-     if not (path and (path.current71542Graph and not path.caveLayered
-             or holdOnly and path.caveLayered and bank and bank.walkQuest==quest) and snapshot.quest==quest
--        and bank and not bank.revoked and not bank.sliding and not bank.sizing and not bank.combatCanvas
-+        and bank and not bank.revoked and not bank.sliding and not bank.sizing
-         and (prior==path or joining) and bank.mapHost==map and bank.canvasHost==host
-         and measurable(map) and measurable(host) and call(map.IsVisible,map)==true
--        and call(map.GetCanvas,map)==host and call(map.GetMapID,map)==bank.chart
-+        and AT.HasWorldRouteBank() and call(map.GetMapID,map)==bank.chart
-         and call(host.GetWidth,host)==bank.chartW and call(host.GetHeight,host)==bank.chartH
-         and layer and stockChartInk.movable(layer,host)
-         and stockChartInk.providerAbsent("MapWiseAPI")) then return false end
-     local basis=bank.stitchedView
-     if basis then
-         local api,other,_,_,blocked=openMapSurface(map,false)
--        if blocked or other or not api or api~=basis.api or not clean(api.CanvasFromWorldPos) or not rawequal(api.CanvasFromWorldPos,basis.project)
-+        if blocked or other and other~=host or (bank.combatCanvas and other~=host) or not api or api~=basis.api or not clean(api.CanvasFromWorldPos) or not rawequal(api.CanvasFromWorldPos,basis.project)
-+            or not rawequal(api.WorldFromMap,basis.worldFromMap) or not rawequal(api.MapFromWorld,basis.mapFromWorld)
-             or call(api.Showing)~="stitched" or call(api.IsStitched)~=true then return false end
-         local u,v,z=call(api.GetView)
-         if not (finite(u) and finite(v) and finite(z) and u==basis.u and v==basis.v and z==basis.zoom) then return false end
-@@ -5301,8 +5377,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
-         end
-         if not child then suspendWorldProjection("interior chart unavailable");return end
-     end
--    local nextStitch,ownCanvas,ownPort,pinLevel,ownUnavailable
--    if not pad then nextStitch,ownCanvas,ownPort,pinLevel,ownUnavailable=openMapSurface(map,r~=nil) end
-+    local nextStitch,ownCanvas,ownPort,pinLevel,ownUnavailable,ownStrata,ownArt
-+    if not pad then nextStitch,ownCanvas,ownPort,pinLevel,ownUnavailable,ownStrata,ownArt=openMapSurface(map,r~=nil) end
-     if (child or chartInk or modeInk) and (nextStitch or ownCanvas or ownUnavailable) then
-         suspendWorldProjection("world-map stock surface changed")
-         return
-@@ -5317,7 +5393,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
-     local sizeHost=m and m.canvas or parent
-     if not measurable(parent) or not measurable(sizeHost) then suspendWorldProjection("world-map canvas unavailable");return end
-     local w,h=stockChartInk.dimensions(sizeHost,walk and not (pad or m or ownCanvas) and snapshot.path,id,map,walk and not nextStitch and snapshot.previousInkPath)
--    if not finite(w) or not finite(h) or w<1 or h<1 then suspendWorldProjection("world-map dimensions unavailable");return end
-+    if not finite(w) or not finite(h) or w<1 or h<1 then
-+        if walk and rawequal(canvas,parent) and AT.HasWorldRouteBank(snapshot.path,quest) then return end
-+        suspendWorldProjection("world-map dimensions unavailable");return
-+    end
-     local changedSurface=parent~=canvas
-     local combatPin=changedSurface and nextStitch and directStockPin and not layered
-         and stockChartInk.combatPin(snapshot,map,id,parent,nextStitch)
-@@ -5365,7 +5444,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
-             viewBounds=stockChartInk.full
-         end
-     else
--        local art=pad and pad.top or stitch and call(stitch.ArtTopLevel)
-+        local art=pad and pad.top or ownArt or stitch and call(stitch.ArtTopLevel)
-         if finite(art) then level=math.max(level,art+2) end
-         if ownCanvas and finite(pinLevel) then level=math.max(level,pinLevel+1) end
-         -- ScrollContainer can exist before its geometry API is readable.
-@@ -5410,6 +5489,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
-                     lines.pendingSuffix=snapshot.path~=lines.walkPath and snapshot.path or nil
-                     return
-                 end
-+                -- Transient zoom/layout can lose a rectangle on the same
-+                -- visible canvas. Preserve the last verified same-route ink
-+                -- while the normal joint update waits for a real viewport.
-+                if walk and AT.HasWorldRouteBank(snapshot.path,quest) then return end
-                 suspendWorldProjection("world-map viewport geometry unavailable")
-                 return
-             end
-@@ -5417,7 +5500,12 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
-             viewBounds=stockChartInk.full
-         end
-     end
--    if overlay.questRouteLevel~=level then
-+    -- OpenMap raises its icon/art strata after opening. Follow the actual
-+    -- exposed own-view layer as the working Gatherer overlay does.
-+    if ownStrata and type(overlay.SetFrameStrata)=="function" and call(overlay.GetFrameStrata,overlay)~=ownStrata then
-+        overlay:SetFrameStrata(ownStrata)
-+    end
-+    if overlay.questRouteLevel~=level or call(overlay.GetFrameLevel,overlay)~=level and type(overlay.GetFrameLevel)=="function" then
-         overlay:SetFrameLevel(level)
-         overlay.questRouteLevel=level
-     end
-@@ -5436,11 +5524,11 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
-     if transaction then
-         if transaction.quest~=quest or transaction.path~=snapshot.path or transaction.rollback then return end
-         stockChartInk.stagePair(transaction,snapshot.path)
--    elseif walk and (lines.walkPath==snapshot.path or lines.walkPath==snapshot.previousInkPath)
-+    elseif walk and lines.walkPath~=snapshot.path and lines.walkPath==snapshot.previousInkPath
-         and lines.chart==id and lines.canvasHost==canvas
-         and AT.HasWorldRouteBank() and call(AT.HasMinimapRouteBank)==true then
--        -- A map-only callback cannot promote a replacement ahead of its
--        -- minimap. Wait for the normal joint refresh on this same chart.
-+        -- A map-only callback cannot promote NEW geometry ahead of its
-+        -- minimap. A same-route projection change is not a replacement.
-         return
-     end
-     lines.continues=walk and snapshot.previousInkPath and snapshot.previousInkPath==lines.walkPath
-@@ -5602,7 +5690,9 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
-         -- A stitched host can change its projection without changing
-         -- Blizzard's map ID, the canvas object or the API table.
-         local changed=path.current71542Graph and basis and stitch and
--            (not rawequal(basis.project,stitch.CanvasFromWorldPos) or not rawequal(basis.forward,forward)
-+            (not rawequal(basis.project,stitch.CanvasFromWorldPos)
-+            or not rawequal(basis.worldFromMap,stitch.WorldFromMap) or not rawequal(basis.mapFromWorld,stitch.MapFromWorld)
-+            or not rawequal(basis.forward,forward)
-             or not rawequal(basis.maps,maps) or not rawequal(basis.vector,CreateVector2D)
-             or basis.u~=u0 or basis.v~=v0 or basis.zoom~=z0)
-             or points and mapWise and (not points.mapWiseBasis
-@@ -5657,7 +5747,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
-                 stockMaps=(stockRoundTrip or dryOverview or zoneWorld) and maps or nil,
-                 stockForward=(stockRoundTrip or dryOverview or zoneWorld) and forward or nil,
-                 stockInverse=(stockRoundTrip or dryOverview or zoneWorld) and inverse or nil,atlas=atlas,
--                stitchedBasis=stitch and {u=u0,v=v0,zoom=z0,api=stitch,project=stitch.CanvasFromWorldPos,maps=C_Map,vector=CreateVector2D,
-+                stitchedBasis=stitch and {u=u0,v=v0,zoom=z0,api=stitch,project=stitch.CanvasFromWorldPos,
-+                    worldFromMap=stitch.WorldFromMap,mapFromWorld=stitch.MapFromWorld,maps=C_Map,vector=CreateVector2D,
-                     forward=C_Map.GetWorldPosFromMapPos,inverse=C_Map.GetMapPosFromWorldPos,info=C_Map.GetMapInfo},
-                 mapWiseBasis=mapWise and {project=mapWise.Projection,maps=maps,forward=forward,vector=CreateVector2D},
-                 crossOpen=edgeScope~=nil,edgeBasis=edgeScope and {maps=edgeScope.maps,info=edgeScope.info,
-@@ -6416,6 +6507,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
-         if call(overlay.IsShown,overlay)~=true then overlay:Show() end
-     else overlay:Hide() end
-     stockChartInk.retire(used)
-+    pcall(stockChartInk.paintRouteEnd,lines,walk and not mute and snapshot.path or nil,used,w,h,turnIn)
-     if walk and not mute then pcall(stockChartInk.localInk,overlay,canvas,lines,used,snapshot.path) end
-     if used>0 and pad and pad.commitNativeItemPaint then call(pad.commitNativeItemPaint) end
-     if used>0 and not outsidePort and kind=="selected" and nav==quest and (quest==4290 or quest==3881)
