@@ -1450,31 +1450,40 @@ function preferredRole.build(card)
     local buttons,observed={},{}
     local pending
     local lifecycle=0
-    local groupState,worldSeen,roleDeferred
-    local function cancelReapply() lifecycle=lifecycle+1;roleDeferred=nil end
+    local groupState,worldSeen,roleDeferred,roleBlockedTicket,roleDBMTime
+    local function cancelReapply()
+        lifecycle=lifecycle+1;roleDeferred=nil;roleBlockedTicket=nil;roleDBMTime=nil
+    end
+    local function roleDBMAuto()
+        local dbm=roleRead(_G,"DBM")
+        return roleRead(roleRead(dbm,"Options"),"AutoSetRole")==true,dbm
+    end
+    local function tryRole(ticket,owner,key)
+        if roleBlockedTicket==ticket or ticket~=lifecycle or not rawequal(owner,AT.char)
+            or AT.GetPreferredRole()~=key or not AT.db or AT.db.enabled~=true or pending then return end
+        if miniRead(IsInGroup)~=true then return end
+        if miniRead(InCombatLockdown)==true then roleDeferred=ticket;return end
+        roleDeferred=nil
+        syncFinderChoice(owner,key,false)
+        local result=requestSelfRole(key)
+        -- Native refusal is final for the lifecycle ticket, including any
+        -- addon post-hook. Do not bypass it with a different API or retry.
+        if result=="refused" then roleBlockedTicket=ticket end
+        return result
+    end
     local function reapplyOnJoin()
         cancelReapply()
         local ticket,owner,key=lifecycle,AT.char,AT.GetPreferredRole()
         if not key or not AT.db or AT.db.enabled~=true or not rawequal(owner,AT.char) then return end
-        local blocked=false
-        local function attempt()
-            if blocked or ticket~=lifecycle or not rawequal(owner,AT.char)
-                or AT.GetPreferredRole()~=key or not AT.db or AT.db.enabled~=true or pending then return end
-            if miniRead(IsInGroup)~=true then return end
-            if miniRead(InCombatLockdown)==true then roleDeferred=ticket;return end
-            roleDeferred=nil
-            syncFinderChoice(owner,key,false)
-            local result=requestSelfRole(key)
-            -- A native refusal is definitive for this group-entry ticket.
-            -- There is no polling or retry storm, and no protected bypass.
-            if result=="refused" then blocked=true end
-        end
-        -- The client can deliver the assigned role after the first roster
-        -- event. Native requests are bounded to two delayed checks.
+        local function attempt() tryRole(ticket,owner,key) end
+        -- DBM Forever queues roster rebuilding for 3.5s and schedules
+        -- RoleCheck another 2s later. An early request and a 2s recheck
+        -- can both precede that competing assignment. The bounded late
+        -- check occurs after the observed 5.5s path.
         local timer=C_Timer and C_Timer.After
         if type(timer)=="function" then
             miniRead(timer,.5,attempt)
-            miniRead(timer,2,attempt)
+            miniRead(timer,6.5,attempt)
         else attempt() end
     end
     local function groupLifecycle(event,initial,reload)
@@ -1515,7 +1524,11 @@ function preferredRole.build(card)
         statusLine:SetText(key and ("Preferred: "..roleKeys[key]..finder..suffix)
             or "Choose your role for this character.")
         if assigned and assigned~=key and key then
-            help:SetText("Preferred role saved; your current group has a different assignment. Click to reapply.")
+            if roleDBMAuto() then
+                help:SetText("DBM auto role is enabled; it may override your saved role. Disable it in DBM General.")
+            else
+                help:SetText("Preferred role saved; your current group has a different assignment. Click to reapply.")
+            end
         else
             help:SetText("Automatically requests your saved role on login and group join when the game permits.")
         end
@@ -1644,12 +1657,42 @@ function preferredRole.build(card)
             end
         end
     end
+    local function observeDBM()
+        if observed.dbm or miniRead(InCombatLockdown)~=false or type(hooksecurefunc)~="function" then return end
+        local auto,dbm=roleDBMAuto()
+        if type(dbm)~="table" or type(roleRead(dbm,"RoleCheck"))~="function" then return end
+        -- Observe the installed DBM public RoleCheck after its own normal
+        -- function returns; never replace it, write its config or call it.
+        -- Only an enabled competing writer and an actual mismatch qualify.
+        local ok=pcall(hooksecurefunc,dbm,"RoleCheck",function(self)
+            local enabled,live=roleDBMAuto()
+            if not enabled or not rawequal(live,dbm) or not rawequal(self,dbm)
+                or not AT.db or AT.db.enabled~=true or pending then return end
+            local ticket,owner,key=lifecycle,AT.char,AT.GetPreferredRole()
+            if not key or roleBlockedTicket==ticket or miniRead(IsInGroup)~=true then return end
+            if miniRead(InCombatLockdown)==true then roleDeferred=ticket;return end
+            local assigned=roleAssigned()
+            if not assigned or assigned==key then return end
+            local now=miniNumber(miniRead(GetTime))
+            if not now or roleDBMTime and now-roleDBMTime<8 then return end
+            roleDBMTime=now
+            local function reconcile()
+                local still,dbmNow=roleDBMAuto()
+                if still and rawequal(dbmNow,dbm) then tryRole(ticket,owner,key) end
+            end
+            -- The original callback has completed; allow native role
+            -- readback to settle once before asking for the saved role.
+            if C_Timer and type(C_Timer.After)=="function" then miniRead(C_Timer.After,.25,reconcile) end
+        end)
+        if ok then observed.dbm=dbm end
+    end
     local function connect()
         observePoll()
         if miniRead(InCombatLockdown)~=false or type(hooksecurefunc)~="function" then return end
+        observeDBM()
         observeGroupMenu()
         for key in pairs(roleKeys) do install(key) end
-        if observed.TANK and observed.HEALER and observed.DAMAGER and observed.listing then
+        if observed.TANK and observed.HEALER and observed.DAMAGER and observed.listing and observed.dbm then
             card:UnregisterEvent("ADDON_LOADED")
         end
     end
@@ -1670,11 +1713,11 @@ function preferredRole.build(card)
         if event~="ADDON_LOADED" and card:IsVisible() and type(IsInGroup)=="function" then draw() end
         if event=="LFG_LIST_ROLE_UPDATE" or event=="PLAYER_ROLES_ASSIGNED" or event=="PLAYER_REGEN_DISABLED" then return end
         if event=="ADDON_LOADED" then
-            if type(issecretvalue)=="function" and not issecretvalue(changed) and (changed=="Blizzard_UnitPopupShared" or changed=="Blizzard_Menu" or changed=="Blizzard_GroupFinder_VanillaStyle") then connect() end
+            if type(issecretvalue)=="function" and not issecretvalue(changed) and (changed=="Blizzard_UnitPopupShared" or changed=="Blizzard_Menu" or changed=="Blizzard_GroupFinder_VanillaStyle" or changed=="DBM-Core") then connect() end
         elseif event=="PLAYER_REGEN_ENABLED" then
             if roleDeferred==lifecycle and miniRead(IsInGroup)==true then reapplyOnJoin() end
             if miniRead(IsInGroup)==false and AT.GetPreferredRole() then syncFinderChoice(AT.char,AT.GetPreferredRole(),false) end
-            if not (observed.TANK and observed.HEALER and observed.DAMAGER and observed.listing) then connect() end
+            if not (observed.TANK and observed.HEALER and observed.DAMAGER and observed.listing and observed.dbm) then connect() end
             preferredRole.refreshBadge()
         elseif event=="ROLE_CHANGED_INFORM" then
             local receipt=pending
