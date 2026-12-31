@@ -941,7 +941,9 @@ local function line(i,w,h,ax,ay,bx,by,turnIn,artScale,waypoint,bounds,path)
             stockChartInk.guardBody(path)
             -- The accepted world path is stationary. Defer movement of
             -- its leading point until all chart and owner checks pass.
-            if not AT.routeInkPair and (i==1 or region.nqtX==a and region.nqtY==b and region.nqtScale~=artScale)
+            local pair=AT.routeInkPair
+            local samePathPair=pair and not pair.revoked and pair.path==path and lines.walkPath==path
+            if (not pair or samePathPair) and (i==1 or region.nqtX==a and region.nqtY==b and region.nqtScale~=artScale)
                 and (lines.walkPath==path or lines.continues==path) and lines.canvasHost==canvas and lines.chartW==w and lines.chartH==h
                 and region.nqtStyle==style and region.nqtEndX==c and region.nqtEndY==d
                 and (region.nqtScale==artScale or lines.zoomChart)
@@ -1451,8 +1453,13 @@ function AT.ParkClosedRouteBank(map)
     return bank.parked==bank.walkPath
 end
 
-function AT.HasWorldRouteBank()
+function AT.HasWorldRouteBank(path,quest)
     return lines and lines.walkPath and not lines.revoked and overlay and canvas
+        and (path==nil or path==lines.walkPath and quest==lines.walkQuest and not lines.parked
+            and lines.mapHost==WorldMapFrame and lines.canvasHost==canvas
+            and call(WorldMapFrame.GetMapID,WorldMapFrame)==lines.chart
+            and call(WorldMapFrame.GetCanvas,WorldMapFrame)==canvas
+            and call(canvas.IsVisible,canvas)==true and call(overlay.IsVisible,overlay)==true)
         and (lines.parked or call(overlay.IsShown,overlay)==true) and call(WorldMapFrame.IsVisible,WorldMapFrame)==true
 end
 
@@ -4940,6 +4947,33 @@ function AT.HasCommittedWorldPaint(snapshot,quest,layoutPair,holdOnly)
         and (not joining or layoutPair==AT.routeInkPair and not layoutPair.revoked and not layoutPair.published)
 end
 
+function stockChartInk.advanceLeading(path,used)
+    if lines.leading and used>0 and lines[1]==lines.leading then
+        local pool,r=lines,lines.leading
+        local glow,x,y=r.autoTrackGlow,lines.leadX,lines.leadY
+        local function current()
+            return lines==pool and not pool.revoked and pool.leading==r and pool[1]==r
+                and pool.canvasHost==canvas and (pool.walkPath==path or pool.continues==path)
+        end
+        if current() and stockChartInk.movable(r,overlay) and stockChartInk.movable(glow,overlay) then
+            pool.sliding=true
+            local ok=pcall(stockChartInk.write,glow,glow.SetStartPoint,"TOPLEFT",canvas,x,y)
+            if ok and current() then ok=pcall(stockChartInk.write,r,r.SetStartPoint,"TOPLEFT",canvas,x,y) end
+            if ok and current() then ok=pcall(stockChartInk.endpoint,r,"GetStartPoint","TOPLEFT",canvas,x,y) end
+            if ok and current() and stockChartInk.movable(r,overlay) and stockChartInk.movable(glow,overlay) then
+                r.nqtX,r.nqtY=x,y
+            elseif current() then
+                if stockChartInk.movable(glow,overlay) then pcall(stockChartInk.write,glow,glow.SetStartPoint,"TOPLEFT",canvas,r.nqtX,r.nqtY) end
+                if current() and stockChartInk.movable(r,overlay) then pcall(stockChartInk.write,r,r.SetStartPoint,"TOPLEFT",canvas,r.nqtX,r.nqtY) end
+            end
+            pool.sliding=nil
+            if not current() then return false end
+        end
+        pool.leading=nil
+    end
+    return true
+end
+
 function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     do
     local pendingPair=AT.routeInkPair
@@ -6355,29 +6389,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         stockChartInk.returnOrder(transaction,lines)
         if transaction.publish then transaction.publish() end
     end
-    if lines.leading and used>0 and lines[1]==lines.leading then
-        local pool,r=lines,lines.leading
-        local glow,x,y=r.autoTrackGlow,lines.leadX,lines.leadY
-        local function current()
-            return lines==pool and not pool.revoked and pool.leading==r and pool[1]==r
-                and pool.canvasHost==canvas and (pool.walkPath==snapshot.path or pool.continues==snapshot.path)
-        end
-        if current() and stockChartInk.movable(r,overlay) and stockChartInk.movable(glow,overlay) then
-            pool.sliding=true
-            local ok=pcall(stockChartInk.write,glow,glow.SetStartPoint,"TOPLEFT",canvas,x,y)
-            if ok and current() then ok=pcall(stockChartInk.write,r,r.SetStartPoint,"TOPLEFT",canvas,x,y) end
-            if ok and current() then ok=pcall(stockChartInk.endpoint,r,"GetStartPoint","TOPLEFT",canvas,x,y) end
-            if ok and current() and stockChartInk.movable(r,overlay) and stockChartInk.movable(glow,overlay) then
-                r.nqtX,r.nqtY=x,y
-            elseif current() then
-                if stockChartInk.movable(glow,overlay) then pcall(stockChartInk.write,glow,glow.SetStartPoint,"TOPLEFT",canvas,r.nqtX,r.nqtY) end
-                if current() and stockChartInk.movable(r,overlay) then pcall(stockChartInk.write,r,r.SetStartPoint,"TOPLEFT",canvas,r.nqtX,r.nqtY) end
-            end
-            pool.sliding=nil
-            if not current() then return end
-        end
-        pool.leading=nil
-    end
+    if not stockChartInk.advanceLeading(snapshot and snapshot.path,used) then return end
     if lines.zoomPending and not stockChartInk.zoom(lines,used,artScale) then return end
     lines.parentPin=nil
     lines.childPin=walk and child and directStockPin and not layered and used>0 and snapshot.path or nil

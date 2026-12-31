@@ -1,405 +1,290 @@
-diff --git a/NQT/FlightCountdown.lua b/NQT/FlightCountdown.lua
-index e6de27e..98ae6b3 100644
---- a/NQT/FlightCountdown.lua
-+++ b/NQT/FlightCountdown.lua
-@@ -58,6 +58,7 @@ local status
- local widgets = {}
- local current, pending, trip, dormant, unidentifiedAt, resumeProbe
- local statusColdBooking,statusBookingRevision=nil,0
-+local nativeSelection={generation=0}
- local unidentifiedReader,unidentifiedTaxi
- local lastHook, earlyHook, hookedMap
- local getEarlyHook, earlyAttemptFn, earlyAttemptAt
-@@ -1108,6 +1109,125 @@ local function classicBoardRows(map)
-     end
-     if master and reachable>0 then return result,reader end
+diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
+index 9b5db82..0e807ba 100644
+--- a/NQT/Gatherer.lua
++++ b/NQT/Gatherer.lua
+@@ -1352,29 +1352,65 @@ local function SoftTargetExists()
+     if isUnit==true or isObject==true then return true end
+     if isUnit==false and isObject==false then return false end
  end
-+-- Destination presentation does not require a complete itinerary. The
-+-- stock TaxiButtonTemplate calls TakeTaxiNode(self:GetID()) and native
-+-- flight pins pass their slotIndex. Independently remember the ordinary
-+-- CURRENT and REACHABLE slot labels of that actual displayed taxi board.
-+-- A route-map failure must not erase an otherwise exact selected label.
-+-- No guessed world positions, secret values, clicks or booking calls.
-+function nativeSelection.capture(opening)
-+    if not (currentBuild and build=="71619" and boardOpen==true and enabled() and onTaxi()~=true) then return end
-+    local t,source=clock()
-+    local side,guid=faction(),safe(UnitGUID,"player")
-+    if not (t and side and type(guid)=="string" and guid~="" and type(NQT.char)=="table") then return end
-+    local chart,chartSource,mapReader=boardChart(opening)
-+    mapReader=FlightMapFrame and FlightMapFrame.GetMapID or mapReader
-+    local old=nativeSelection.board
-+    if old and id(chart) and id(old.map) and chart~=old.map then nativeSelection.board=nil;old=nil end
-+    local count,readable=ordinaryRead(NumTaxiNodes)
-+    if not readable then nativeSelection.board=nil;return end
-+    -- Empty native list during the actual booking is not a replacement.
-+    if not id(count) or count>512 then return end
-+    local names,master={},nil
-+    for i=1,count do
-+        local typ,ok=ordinaryRead(TaxiNodeGetType,i)
-+        if not ok then nativeSelection.board=nil;return end
-+        if typ=="CURRENT" or typ=="REACHABLE" then
-+            local name,no=ordinaryRead(TaxiNodeName,i)
-+            if not (no and type(name)=="string" and #name>0 and #name<=160 and name~="INVALID") then
-+                nativeSelection.board=nil;return
-+            end
-+            names[i]={name=name,type=typ}
-+            if typ=="CURRENT" then
-+                if master then nativeSelection.board=nil;return end
-+                master=i
-+            end
-+        elseif typ~="DISTANT" and typ~="UNREACHABLE" and typ~="NONE" then
-+            nativeSelection.board=nil;return
-+        end
-+    end
-+    if not master then nativeSelection.board=nil;return end
-+    -- ID is independent optional evidence. Partial map rows can bind an
-+    -- exact ordinary slot without requiring every other node/hop to load.
-+    -- If no ID is proven, the label is still valid, but never learn an ETA.
-+    local proofRows,projection
-+    local api=C_TaxiMap
-+    if id(chart) and type(api)=="table" then
-+        local rows,ok=ordinaryRead(api.GetAllTaxiNodes,chart)
-+        if ok and type(rows)=="table" and #rows<=512 then
-+            if #rows>0 then proofRows=rows
-+            else proofRows,projection=classicBoardRows(chart) end
-+        end
-+    end
-+    if proofRows then
-+        local found,duplicates={},{}
-+        for _,r in ipairs(proofRows) do
-+            if not (type(issecretvalue)=="function" and issecretvalue(r)) and type(r)=="table" then
-+                local slot,node,name,state,layer=r.slotIndex,r.nodeID,r.name,r.state,r.isMapLayerTransition
-+                if id(slot) and slot<=count and id(node)
-+                    and not (type(issecretvalue)=="function" and (issecretvalue(name) or issecretvalue(state) or issecretvalue(layer)))
-+                    and layer==false and names[slot] and ((state==0 and names[slot].type=="CURRENT") or (state==1 and names[slot].type=="REACHABLE"))
-+                    and type(name)=="string" and (name==names[slot].name or name:match("^[^,]+")==names[slot].name) then
-+                    if found[slot] or duplicates[node] then
-+                        if duplicates[node] then found[duplicates[node]]=false end
-+                        found[slot]=false
-+                    else found[slot]=node;duplicates[node]=slot end
-+                end
++-- Direct-first. An independently exposed ordinary game-object
++-- nameplate is a valid drawing host in its own right, not evidence of
++-- alias identity. The public token comparator is optional and may
++-- legitimately be unavailable in Forever.
++local function sameSoftUnit(unit)
++    return read(skillField(C_Secrets,"CanCompareUnitTokens"),unit,SOFT)==true
++        and SafeCall(UnitIsUnit,unit,SOFT)==true
++end
++function world.seedVisibleObjects()
++    if world.censusDone then return end
++    world.censusDone=true
++    local api=C_NamePlate
++    local getter=skillField(api,"GetNamePlates")
++    local plates=read(getter)
++    if not ordinary(plates) or type(plates)~="table" or not rawequal(api,C_NamePlate)
++        or not rawequal(getter,skillField(api,"GetNamePlates")) then return end
++    for i=1,math.min(#plates,128) do
++        local p=plates[i]
++        if ownedObject(p) and method(p,"IsForbidden")==false and method(p,"IsVisible")==true then
++            local u=method(p,"GetUnit")
++            if type(u)=="string" and u:match("^nameplate%d+$") and SafeCall(UnitIsGameObject,u)==true
++                and GetNamePlate(u)==p and world.validHost(p,u)
++                and not (world.removed and (world.removed.plate==p or world.removed.unit==u))
++                and not world.activeUnits[u] and world.count<128 then
++                world.activeUnits[u]=true;world.count=world.count+1
 +            end
 +        end
-+        for slot,node in pairs(found) do if id(node) then names[slot].id=node end end
 +    end
-+    local b={map=chart,chartSource=chartSource,masterSlot=master,clockReader=source,
-+        character=NQT.char,settings=NQT.db,side=side,guid=guid,taxiFrame=TaxiFrame,flightFrame=FlightMapFrame,
-+        mapReader=mapReader,fallbackReader=GetTaxiMapID,api=api,reader=api and api.GetAllTaxiNodes,classicProjection=projection,
-+        nodeType=TaxiNodeGetType,nodeName=TaxiNodeName,nodeCount=NumTaxiNodes,routeCount=GetNumRoutes,nodeSlot=TaxiGetNodeSlot}
-+    nativeSelection.board={booking=b,slots=names,at=t,generation=nativeSelection.generation}
-+    if nativeSelection.hookLegacyButtons then nativeSelection.hookLegacyButtons(names) end
 +end
-+function nativeSelection.selected(slot,t,source)
-+    local b=nativeSelection.board
-+    if not (currentBuild and build=="71619" and b and b.generation==nativeSelection.generation
-+        and b.at<=t and b.booking.clockReader==source and sameBookingOwner(b.booking)
-+        and (boardOpen==true and not b.closed or boardOpen==false and b.closed and t>=b.closed and t-b.closed<=1.5)) then return end
-+    local map=boardChart(false)
-+    if id(map) and id(b.booking.map) and map~=b.booking.map then return end
-+    local a,d=b.slots[b.booking.masterSlot],b.slots[slot]
-+    if not (a and d and d.type=="REACHABLE" and slot~=b.booking.masterSlot) then return end
-+    -- An ordinary positive contradictory live slot is not the selected
-+    -- board, even if a close is still pending. Cold nil/zero is allowed.
-+    if boardOpen==true then
-+        local name,ok=ordinaryRead(TaxiNodeName,slot)
-+        if not ok or type(name)=="string" and name~="INVALID" and name~="" and name~=d.name then return end
-+    end
-+    return a,d,b.booking,b.slots
-+end
-+-- A classic board can legitimately expose only native names. If there is
-+-- no chart identity at all, compare the two actual ordinary labels to the
-+-- user's explicit directed spreadsheet names. Only a unique match per
-+-- visible board station and faction earns a labelled nominal estimate.
-+-- No lookups from a rejected/ambiguous chart and no learned ID/key.
-+function nativeSelection.nameEstimate(a,d,slots,side)
-+    if safe(GetLocale)~="enUS" or type(NQT.ForeverSuppliedTaxiRows)~="table" then return end
-+    local function short(name) return name:match("^[^,]+") end
-+    local from,to=short(a.name),short(d.name)
-+    if not from or not to or from==to then return end
-+    local countFrom,countTo=0,0
-+    for _,r in pairs(slots) do
-+        if short(r.name)==from then countFrom=countFrom+1 end
-+        if short(r.name)==to then countTo=countTo+1 end
-+    end
-+    if countFrom~=1 or countTo~=1 then return end
-+    local value,priority,matched=nil,0,false
-+    for _,r in ipairs(NQT.ForeverSuppliedTaxiRows) do
-+        if (r[2]==side or r[2]=="Neutral") and (r[3]==a.name or r[3]==from)
-+            and (r[4]==d.name or r[4]==to) and (r[5]==false or minutes(r[5])) then
-+            local p=r[2]==side and 2 or 1
-+            if p>priority then value,priority,matched=r[5],p,true
-+            elseif p==priority and value~=r[5] then matched=false end
-+        end
-+    end
-+    if matched then return value end
-+end
- local recoverSlots
- local function snapshot(opening,expected)
-     local retry=expected and expected.retry
-@@ -1766,6 +1886,33 @@ local function take(slot)
-     if not id(slot) then return end
-     if not t then t,source=clock() end
-     if not t then return end
-+    local fallbackFrom,fallbackTo,fallbackProof,fallbackSlots=nativeSelection.selected(slot,t,source)
-+    local fullBefore=current or status and status.board
-+    local function fallback()
-+        if not (fallbackFrom and fallbackTo and fallbackProof
-+            and sameBookingOwner(fallbackProof)) then return waitForRide(t) end
-+        local from,to=fallbackFrom.id,fallbackTo.id
-+        -- A previously complete itinerary rejected by the existing
-+        -- path may have conflicting hops or a revoked map witness.
-+        -- Keep the ordinary selected label, but not its rejected timing.
-+        local exact=not fullBefore and id(from) and id(to) and from~=to
-+        local lost=onTaxi()==true and t or nil
-+        if lost and unidentifiedAt and unidentifiedReader==source and unidentifiedTaxi==UnitOnTaxi
-+            and t>=unidentifiedAt and t-unidentifiedAt<=.25 then lost=unidentifiedAt end
-+        pending={at=lost or t,from=exact and from or nil,to=exact and to or nil,
-+            fromName=fallbackFrom.name,toName=fallbackTo.name,side=fallbackProof.side,
-+            requestClock=source,requestTaxi=UnitOnTaxi,lostAt=lost,lostClock=lost and source or nil,
-+            booking=fallbackProof,suppliedEndpoints=exact==true}
-+        if not exact and not fullBefore and not id(fallbackProof.map) then
-+            pending.suppliedBase=nativeSelection.nameEstimate(fallbackFrom,fallbackTo,fallbackSlots,fallbackProof.side)
-+        end
-+        current,dormant,resumeProbe=nil,nil,nil
-+        nativeSelection.board=nil
-+        -- Actual boarding still requires native UnitOnTaxi true. The
-+        -- optional ID pair can use the supplied endpoint table; no ID
-+        -- means display the selected destination, not a guessed duration.
-+        armTicks()
-+    end
-     -- Prefer a still-open taxi read. The stock call may have closed the map before
-     -- this secure post-hook; the most recent verified open/close snapshot then wins.
-     local prior,phase,boardMap,boardMaster,boardMasterSlot,boardMasterName
-@@ -1806,7 +1953,7 @@ local function take(slot)
-         map,boardingAt,closing=selectedBoard(status.board,slot,t,source,status)
-         if map then statusUsed=nil end
-     end
--    if not map or not map.at or t < map.at or (map.closed and (t < map.closed or t - map.closed > 1.5)) then return waitForRide(t) end
-+    if not map or not map.at or t < map.at or (map.closed and (t < map.closed or t - map.closed > 1.5)) then return fallback() end
-     if currentBuild and map.booking and not sameBookingOwner(map.booking) then return waitForRide(t) end
-     if map.proof and safe(freshLateFlight,map)~=true then return waitForRide(t) end
-     local dst = map.slots[slot]
-@@ -1840,9 +1987,67 @@ local function take(slot)
-         requestClock=source,requestTaxi=taxiReader,lostAt=lost,lostClock=lost and source or nil,closing=closing,booking=map.booking,
-         suppliedEndpoints=dst.suppliedEndpoints==true }
-     current, dormant, resumeProbe = nil, nil, nil
-+    nativeSelection.board=nil
-     armTicks()
- end
- 
-+-- The normal selected TaxiButton has native PreClick and PostClick
-+-- hooks. Read the exact displayed slot before the stock XML OnClick can
-+-- remove its list, then observe the actual click afterward. This is a
-+-- redundant read-only receipt when an addon replaced TakeTaxiNode's
-+-- posthook; it never calls the booking function itself.
-+nativeSelection.legacyHooks=setmetatable({},{__mode="k"})
-+function nativeSelection.legacySlot(button)
-+    if not (TaxiFrame and TaxiRouteMap and type(button)=="table"
-+        and not (type(issecretvalue)=="function" and issecretvalue(button))
-+        and safe(button.GetParent,button)==TaxiRouteMap and safe(TaxiRouteMap.GetParent,TaxiRouteMap)==TaxiFrame) then return end
-+    local slot=safe(button.GetID,button)
-+    if id(slot) and slot<=512 and rawequal(button,_G["TaxiButton"..slot]) then return slot end
-+end
-+function nativeSelection.hookLegacyButtons(names)
-+    if not (TaxiFrame and TaxiRouteMap and safe(TaxiFrame.IsShown,TaxiFrame)==true) then return end
-+    for slot,r in pairs(names) do
-+        local button=r.type=="REACHABLE" and _G["TaxiButton"..slot]
-+        if button and nativeSelection.legacySlot(button)==slot and type(button.HookScript)=="function" then
-+            local h=nativeSelection.legacyHooks[button]
-+            if not h then h={};nativeSelection.legacyHooks[button]=h end
-+            if not h.pre and h.preAttempt~=nativeSelection.generation then
-+                h.preAttempt=nativeSelection.generation
-+                local ok,result=pcall(button.HookScript,button,"PreClick",function(b,mouse)
-+                    h.receipt=nil
-+                    if not enabled() or boardOpen~=true or (type(issecretvalue)=="function" and issecretvalue(mouse)) or mouse~="LeftButton"
-+                        or nativeSelection.legacySlot(b)~=slot or safe(b.IsVisible,b)~=true
-+                        or safe(TaxiNodeGetType,slot)~="REACHABLE" or onTaxi()~=false then return end
-+                    -- The click has not yet reached the native booking.
-+                    nativeSelection.capture(false)
-+                    local board=nativeSelection.board
-+                    if board and board.generation==nativeSelection.generation and board.slots[slot]
-+                        and board.slots[slot].type=="REACHABLE" then
-+                        local t,reader=clock()
-+                        if t then h.receipt={slot=slot,at=t,reader=reader,gen=board.generation} end
+ local function resolveTarget()
+     local exists=SoftTargetExists()
+     if exists==false then return nil end
+     local plate=GetNamePlate(SOFT)
+-    if plate and SafeCall(UnitIsGameObject,SOFT)==true then
+-        return SOFT,plate
+-    end
+-    if exists==true then
+-        -- Direct lookup may work for one object but not the next. Never
+-        -- permanently disable the ordinary, event-owned alias fallback.
+-        -- Require a unique positive native object and alias comparison.
+-        local unit,chosenPlate
+-        for u in pairs(world.activeUnits) do
+-            if SafeCall(UnitIsGameObject,u)==true and SafeCall(UnitIsUnit,u,SOFT)==true then
+-                local p=GetNamePlate(u)
+-                if p then
+-                    if unit then return nil end
+-                    unit,chosenPlate=u,p
++    if plate and SafeCall(UnitIsGameObject,SOFT)==true then return SOFT,plate end
++    world.seedVisibleObjects()
++    local unit,chosenPlate,count,category,blocked
++    local alias,aliasPlate,aliasCount,aliasCategory,aliasBlocked
++    count,aliasCount=0,0
++    -- Lueur's event-owned fallback accepts an ordinary exposed object
++    -- independently of a successful UnitIsUnit comparison. Narrow to
++    -- positively classified eligible objects and prefer a positive alias.
++    -- No hidden identity is inferred; ambiguity does not select a plate.
++    for u in pairs(world.activeUnits) do
++        if SafeCall(UnitIsGameObject,u)==true then
++            local p=GetNamePlate(u)
++            if p and world.validHost(p,u) and method(p,"IsVisible")==true
++                and not (world.removed and (world.removed.plate==p or world.removed.unit==u)) then
++                local k,b=world.classify(u)
++                if k then
++                    unit,chosenPlate,category,blocked=u,p,k,b;count=count+1
++                    if sameSoftUnit(u) then
++                        alias,aliasPlate,aliasCategory,aliasBlocked=u,p,k,b;aliasCount=aliasCount+1
 +                    end
-+                end)
-+                h.pre=ok and not (type(issecretvalue)=="function" and issecretvalue(result)) and result~=false
-+            end
-+            if not h.post and h.postAttempt~=nativeSelection.generation then
-+                h.postAttempt=nativeSelection.generation
-+                local ok,result=pcall(button.HookScript,button,"PostClick",function(b,mouse)
-+                    local r=h.receipt;h.receipt=nil
-+                    if not r or (type(issecretvalue)=="function" and issecretvalue(mouse)) or mouse~="LeftButton" or not enabled() or r.gen~=nativeSelection.generation
-+                        or nativeSelection.legacySlot(b)~=r.slot then return end
-+                    local t,reader=clock()
-+                    if not (t and reader==r.reader and t>=r.at and t-r.at<=1.5) then return end
-+                    local global=lastGlobalBooking
-+                    if global and global.slot==r.slot and global.reader==reader and global.at>=r.at and t-global.at<=1.5 then return end
-+                    if pending or trip or dormant then return end
-+                    take(r.slot)
-+                end)
-+                h.post=ok and not (type(issecretvalue)=="function" and issecretvalue(result)) and result~=false
-+            end
-+        end
-+    end
-+end
-+
- -- Native hooksecurefunc normally returns no value. A refused or opaque
- -- compatibility wrapper must not promote an uninstalled callback to
- -- the active generation. In particular, losing the early-landing hook
-@@ -1908,7 +2113,11 @@ local function pinBooking(pin,button)
-         and dst.id==node and dst.name==name and type(b.at)=="number" and t>=b.at
-         and ((boardOpen==true and not b.closed)
-             or (boardOpen==false and b.closed and t>=b.closed and t-b.closed<=1.5)
--            or r and b==r.board and statusBookingCurrent(r,t,boardOpen==false))) then return end
-+            or r and b==r.board and statusBookingCurrent(r,t,boardOpen==false))) then
-+        local a,d,proof=nativeSelection.selected(slot,t,reader)
-+        if not (a and d and proof and (d.name==name or name:match("^[^,]+")==d.name)
-+            and (not d.id or d.id==node)) then return end
-+    end
-     take(slot)
- end
- -- MapCanvas 71619 dispatches pin:OnClick on the actual pooled pin, and
-@@ -1979,6 +2188,8 @@ end
- -- can consume this one short-lived, fully repeated itinerary.
- local hoverHook,hoverToken
- local function observeTaxiButton(button)
-+    if enabled() and boardOpen==true and nativeSelection.legacySlot(button)
-+        and safe(button.IsVisible,button)==true and onTaxi()==false then nativeSelection.capture(false) end
-     local c=coldBoard
-     if not (c and c.legacy and boardOpen and not current) then return end
-     c.hover=nil
-@@ -2051,7 +2262,7 @@ local function getHooks(freshBoard)
-             local ok = acceptedHook(host, "SetMapID", function()
-                 if mapHookToken==token and hookedMap==host and FlightMapFrame==host
-                     and host.SetMapID==mapHookMethod and enabled() and boardOpen then
--                    statusBookingRevision=statusBookingRevision+1;snapshot()
-+                    statusBookingRevision=statusBookingRevision+1;nativeSelection.capture(false);snapshot()
                  end
-             end)
-             if ok then hookedMap,mapHookMethod,mapHookToken=host,host.SetMapID,token;hookAttempts.map=nil
-@@ -2192,23 +2403,39 @@ flightEvent=function(_, event, initialLogin, reloading)
-         end
-         if resumeProbe and (resumeProbe.nativeBoard or resumeProbe.boardClose or resumeProbe.dormantRecovery) then endTrip() end
-         current, dormant, boardOpen = nil, nil, true
-+        nativeSelection.generation=nativeSelection.generation+1
-+        nativeSelection.board=nil
-         if pending then
-             pending.cancelled=true
-             pending.from,pending.to,pending.fromName,pending.toName=nil,nil,nil,nil
-         end
-         if enabled() then
-+            nativeSelection.capture(true)
-+            if C_Timer and type(C_Timer.After)=="function" then
-+                local generation=nativeSelection.generation
-+                for _,delay in ipairs({.08,.25}) do
-+                    safe(C_Timer.After,delay,function()
-+                        if generation==nativeSelection.generation and boardOpen==true and not pending and not trip then
-+                            nativeSelection.capture(false)
-+                        end
-+                    end)
-+                end
-+            end
-             snapshot(true)
--            if coldBoard and currentBuild and build=="71619" and id(initialLogin)
-+            if currentBuild and build=="71619" and id(initialLogin)
-                 and Enum and Enum.UIMapSystem and initialLogin==Enum.UIMapSystem.Taxi then
--                local _,reader=clock()
--                coldBoard.legacy=reader
--                coldBoard.taxiFrame,coldBoard.flightFrame=coldBoard.view,coldBoard.flightView
-+                if coldBoard then
-+                    local _,reader=clock()
-+                    coldBoard.legacy=reader
-+                    coldBoard.taxiFrame,coldBoard.flightFrame=coldBoard.view,coldBoard.flightView
-+                end
-                 observeLegacyBoard()
-             end
-             probeColdFlightBoard()
-         end
-     elseif event == "TAXI_NODE_STATUS_CHANGED" then
-         if enabled() and boardOpen then
-+            nativeSelection.capture(false)
-             -- Delayed addon wrappers can replace the booking global after
-             -- TAXIMAP_OPENED. Rebind its secure hook on this native board
-             -- event before reading the fresh exact itinerary.
-@@ -2265,6 +2492,7 @@ flightEvent=function(_, event, initialLogin, reloading)
              end
          end
-         local wasOpen=boardOpen==true
-+        if wasOpen and nativeSelection.board then nativeSelection.board.closed=clock() end
-         local r=statusColdBooking
-         local statusAt=clock()
-         if not (wasOpen and statusBookingCurrent(r,statusAt,false,true)) then r=nil end
-@@ -2432,6 +2660,7 @@ flightEvent=function(_, event, initialLogin, reloading)
-             end
-         end
-     elseif event == "PLAYER_ENTERING_WORLD" then
-+        nativeSelection.board=nil;nativeSelection.generation=nativeSelection.generation+1
-         local riding=loadingRide
-         loadingRide=nil
-         if riding and (type(issecretvalue)=="function" and (issecretvalue(initialLogin) or issecretvalue(reloading))
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
-index e4234e0..91fdfba 100644
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -31479,12 +31479,30 @@ end
- -- guide checks only the player's chart, never the user's world map.
- -- For a few seconds after arrival, compare just local starter witnesses
- -- so a late POI batch can recover even without a second game event.
-+-- Top 10 is an overview, not the location-following Journey. Preserve its
-+-- visible comparison on travel; an explicit drilldown or genuine data change
-+-- still uses the existing exact chart/quest lifecycle.
-+function AT.IsLevelingRankOverview(self)
-+    local view=self and self.batchView
-+    return view and self:IsShown() and view.IsTopZonesShown and view:IsTopZonesShown()
-+        and view.GetLevelingUnlockScope and view:GetLevelingUnlockScope()~=nil
-+        and self.result~=nil
-+end
-+function AT.IsLevelingRankLocationEvent(self,event)
-+    if not AT.IsLevelingRankOverview(self) then return false end
-+    if event=="ZONE_CHANGED" or event=="ZONE_CHANGED_NEW_AREA" or event=="ZONE_CHANGED_INDOORS" then return true end
-+    -- POIs on a newly entered chart are location evidence. The same
-+    -- character's actual accept/turn-in/log/level notifications still
-+    -- refresh the ranking and its relevant quest evidence.
-+    return event=="QUEST_POI_UPDATE" and safe(M and M.GetBestMapForUnit,"player")~=self.result.rawPlayerMap
-+end
- function AT.FollowLevelingLocation(self)
-     local snap=self.result
-     if not snap or self:HasQueuedGuideCensus() or not self:IsShown() then return end
-     if AT.RefreshVisibleLevelingPlayerLevel(self) then return true end
-     if not positive(snap.level) then return end
-     local raw=safe(M and M.GetBestMapForUnit,"player")
-+    if AT.IsLevelingRankOverview(self) and raw~=snap.rawPlayerMap then return end
-     local probe=self.levelingProbe
-     if not probe or probe.map~=snap.currentMap or probe.raw~=snap.rawPlayerMap then
-         probe={map=snap.currentMap,raw=snap.rawPlayerMap,left=5};self.levelingProbe=probe
-@@ -31502,7 +31520,7 @@ function AT.FollowLevelingLocation(self)
-         probe.transient=true;return true -- tolerate one nil frame during a handoff
+-        return unit,chosenPlate
      end
-     probe.transient=nil
--    if not changed and positive(raw) then
-+    if not changed and positive(raw) and not AT.IsLevelingRankOverview(self) then
-         local zone,name=AT.GetLevelGuidePlayerZoneChart(raw)
-         changed=zone and (zone~=snap.currentMap or validName(name) and name~=snap.currentPlaceName)
-             or not zone and field(mapInfo(raw),"mapType")==4 and snap.currentPlaceID
-@@ -34242,6 +34260,7 @@ local function buildWindow()
++    if aliasCount==1 then return alias,aliasPlate,aliasCategory,aliasBlocked end
++    if aliasCount==0 and count==1 then return unit,chosenPlate,category,blocked end
+ end
+ local function optionalFrameFlag(p,key)
+     local ok,f=pcall(member,p,key)
+@@ -1386,7 +1422,7 @@ local function optionalFrameFlag(p,key)
+ end
+ -- The Lueur renderer parents only its own frame to the native exposed
+ -- object plate. Never try a second coordinate path if the client refuses.
+-local function validHost(p,u)
++function world.validHost(p,u)
+     if not ownedObject(p) or method(p,"IsForbidden")~=false then return false end
+     local ok,f=pcall(member,p,"CanBeAccessedInContext")
+     if not ok or not ordinary(f) or f~=nil and read(f,p)~=true then return false end
+@@ -1405,15 +1441,15 @@ local function plateToken(p)
+ end
+ local function current(u,p)
+     if not enabled() or not inWorld then return false end
+-    local accessible=validHost(p,u)
++    local accessible=world.validHost(p,u)
+     if not accessible then return false end
+     if SafeCall(UnitIsGameObject,u)~=true or GetNamePlate(u)~=p then return false end
+-    if u~=SOFT and SafeCall(UnitIsUnit,u,SOFT)~=true then return false end
++    if u~=SOFT and (not world.activeUnits[u] or method(p,"IsVisible")~=true) then return false end
+     local token=plateToken(p)
+     -- Lueur's positive direct lookup does not depend on token GUID-readiness.
+     -- Only a concrete, readable contradiction is a reason to reject it.
+     local a,b=read(UnitGUID,u),token and read(UnitGUID,token)
+-    if type(a)=="string" and type(b)=="string" and read(skillField(C_Secrets,"CanCompareUnitTokens"),u,token)==true
++    if token~=u and type(a)=="string" and type(b)=="string" and read(skillField(C_Secrets,"CanCompareUnitTokens"),u,token)==true
+         and read(UnitIsUnit,u,token)==false then return false end
+     if world.removed and (world.removed.plate==p or token and world.removed.unit==token) then return false end
+     return true
+@@ -1433,7 +1469,7 @@ local hide=Release
+ function world.reset()
+     Release()
+     world.activeUnits,world.count={},0
+-    world.removed,world.retarget=nil,nil
++    world.removed,world.retarget,world.censusDone=nil,nil,nil
+ end
+ function world.change(unit,add)
+     if add then
+@@ -1453,7 +1489,7 @@ function world.change(unit,add)
          end
-         -- A pin or native tracker change affects ownership and route
-         -- controls, not eligibility, objective progress or the catalog.
-+        if AT.IsLevelingRankLocationEvent(w,event) then return end
-         queueRefresh(false,event=="USER_WAYPOINT_UPDATED" or event=="SUPER_TRACKING_CHANGED")
-         -- Progress only on the existing payout refresh, not a second read
-         -- or a receipt that can survive another window, trip or character.
+     end
+ end
+-local function classifyTarget(u)
++function world.classify(u)
+     local has,kind,blocked=ReadCursor(u)
+     if has and (kind=="herb" or kind=="ore") then
+         return eligibleKind(kind) and kind or nil,blocked
+@@ -1621,7 +1657,7 @@ end
+ local function Present(plate,unit,category,state)
+     local style=AT.GetGathererStyle()
+     if not current(unit,plate) then return end
+-    if glow.anchor~=plate or world.retarget or glow.category~=category or glow.style~=style
++    if glow.anchor~=plate or world.retarget and unit==SOFT or glow.category~=category or glow.style~=style
+         or glow.offset~=AT.GetGathererMarkerOffset() or not marker or method(marker,"IsShown")~=true then
+         Release()
+         if not Attach(plate,category,state,style) then return end
+@@ -1632,6 +1668,7 @@ local function Present(plate,unit,category,state)
+         ProposeState(state)
+     end
+     if not current(unit,plate) or method(marker,"IsShown")~=true then return end
++    world.retarget=nil
+     world.receipt={unit=unit,plate=plate,token=plateToken(plate),category=category}
+     world.activeRoot,activePlate,activeUnit,activeStyle=marker,plate,unit,style
+     return true
+@@ -1642,10 +1679,10 @@ local function Decide()
+     world.stage="no-enabled-category"
+     if not hasGatheringInterest() then return end
+     world.stage="native-host-pending"
+-    local u,p=resolveTarget()
++    local u,p,category,blocked=resolveTarget()
+     if not u or not p or not current(u,p) then return end
+     world.stage="not-eligible-category"
+-    local category,blocked=classifyTarget(u)
++    if not category then category,blocked=world.classify(u) end
+     if not category then return end
+     world.stage="owned-art-pending"
+     if Present(p,u,category,ReadState(u,blocked)) then
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index ec273b8..ed97666 100644
+index ed97666..c5cbad2 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2561
-+## Version: 1.5.2562
+-## Version: 1.5.2562
++## Version: 1.5.2563
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+index 60a800b..b767825 100644
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -2583,8 +2583,14 @@ function watchedSwitch.ink.commit(count,valid,repeatDry)
+     if count>ink.peak then ink.peak=count end
+     local pair=plan.routePath and ink.visibleHost and call(AT.HasWorldRouteBank)==true
+     if AT.routeInkPair then return false end
+-    local flexible=not pair and plan.routePath and (ink.livePath==plan.routePath or plan.previous and ink.livePath==plan.previous) and (ink.visibleHost or ink.hiddenParent)
+-        and not ink.sliding and ink.bankCurrent()
++    -- Same-route motion is a projection update, not a new route.
++    -- Keep the actual native bodies on BOTH open surfaces instead of
++    -- swapping an entire minimap pool each movement pulse. The joint
++    -- receipt remains required for new geometry and any removed tail.
++    local samePair=pair and ink.livePath==plan.routePath and call(AT.HasWorldRouteBank,plan.routePath,scopeQuest)==true
++    local flexible=(not pair or samePair) and plan.routePath
++        and (ink.livePath==plan.routePath or not pair and plan.previous and ink.livePath==plan.previous)
++        and (ink.visibleHost or ink.hiddenParent) and not ink.sliding and ink.bankCurrent()
+     local motion=false
+     -- Delay replacement bookkeeping until a slot really differs.
+     -- An exact repeat still requires current source, owner and host.
+diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
+index bbdb4d9..4088bb5 100644
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -941,7 +941,9 @@ local function line(i,w,h,ax,ay,bx,by,turnIn,artScale,waypoint,bounds,path)
+             stockChartInk.guardBody(path)
+             -- The accepted world path is stationary. Defer movement of
+             -- its leading point until all chart and owner checks pass.
+-            if not AT.routeInkPair and (i==1 or region.nqtX==a and region.nqtY==b and region.nqtScale~=artScale)
++            local pair=AT.routeInkPair
++            local samePathPair=pair and not pair.revoked and pair.path==path and lines.walkPath==path
++            if (not pair or samePathPair) and (i==1 or region.nqtX==a and region.nqtY==b and region.nqtScale~=artScale)
+                 and (lines.walkPath==path or lines.continues==path) and lines.canvasHost==canvas and lines.chartW==w and lines.chartH==h
+                 and region.nqtStyle==style and region.nqtEndX==c and region.nqtEndY==d
+                 and (region.nqtScale==artScale or lines.zoomChart)
+@@ -1451,8 +1453,13 @@ function AT.ParkClosedRouteBank(map)
+     return bank.parked==bank.walkPath
+ end
+ 
+-function AT.HasWorldRouteBank()
++function AT.HasWorldRouteBank(path,quest)
+     return lines and lines.walkPath and not lines.revoked and overlay and canvas
++        and (path==nil or path==lines.walkPath and quest==lines.walkQuest and not lines.parked
++            and lines.mapHost==WorldMapFrame and lines.canvasHost==canvas
++            and call(WorldMapFrame.GetMapID,WorldMapFrame)==lines.chart
++            and call(WorldMapFrame.GetCanvas,WorldMapFrame)==canvas
++            and call(canvas.IsVisible,canvas)==true and call(overlay.IsVisible,overlay)==true)
+         and (lines.parked or call(overlay.IsShown,overlay)==true) and call(WorldMapFrame.IsVisible,WorldMapFrame)==true
+ end
+ 
+@@ -4940,6 +4947,33 @@ function AT.HasCommittedWorldPaint(snapshot,quest,layoutPair,holdOnly)
+         and (not joining or layoutPair==AT.routeInkPair and not layoutPair.revoked and not layoutPair.published)
+ end
+ 
++function stockChartInk.advanceLeading(path,used)
++    if lines.leading and used>0 and lines[1]==lines.leading then
++        local pool,r=lines,lines.leading
++        local glow,x,y=r.autoTrackGlow,lines.leadX,lines.leadY
++        local function current()
++            return lines==pool and not pool.revoked and pool.leading==r and pool[1]==r
++                and pool.canvasHost==canvas and (pool.walkPath==path or pool.continues==path)
++        end
++        if current() and stockChartInk.movable(r,overlay) and stockChartInk.movable(glow,overlay) then
++            pool.sliding=true
++            local ok=pcall(stockChartInk.write,glow,glow.SetStartPoint,"TOPLEFT",canvas,x,y)
++            if ok and current() then ok=pcall(stockChartInk.write,r,r.SetStartPoint,"TOPLEFT",canvas,x,y) end
++            if ok and current() then ok=pcall(stockChartInk.endpoint,r,"GetStartPoint","TOPLEFT",canvas,x,y) end
++            if ok and current() and stockChartInk.movable(r,overlay) and stockChartInk.movable(glow,overlay) then
++                r.nqtX,r.nqtY=x,y
++            elseif current() then
++                if stockChartInk.movable(glow,overlay) then pcall(stockChartInk.write,glow,glow.SetStartPoint,"TOPLEFT",canvas,r.nqtX,r.nqtY) end
++                if current() and stockChartInk.movable(r,overlay) then pcall(stockChartInk.write,r,r.SetStartPoint,"TOPLEFT",canvas,r.nqtX,r.nqtY) end
++            end
++            pool.sliding=nil
++            if not current() then return false end
++        end
++        pool.leading=nil
++    end
++    return true
++end
++
+ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
+     do
+     local pendingPair=AT.routeInkPair
+@@ -6355,29 +6389,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
+         stockChartInk.returnOrder(transaction,lines)
+         if transaction.publish then transaction.publish() end
+     end
+-    if lines.leading and used>0 and lines[1]==lines.leading then
+-        local pool,r=lines,lines.leading
+-        local glow,x,y=r.autoTrackGlow,lines.leadX,lines.leadY
+-        local function current()
+-            return lines==pool and not pool.revoked and pool.leading==r and pool[1]==r
+-                and pool.canvasHost==canvas and (pool.walkPath==snapshot.path or pool.continues==snapshot.path)
+-        end
+-        if current() and stockChartInk.movable(r,overlay) and stockChartInk.movable(glow,overlay) then
+-            pool.sliding=true
+-            local ok=pcall(stockChartInk.write,glow,glow.SetStartPoint,"TOPLEFT",canvas,x,y)
+-            if ok and current() then ok=pcall(stockChartInk.write,r,r.SetStartPoint,"TOPLEFT",canvas,x,y) end
+-            if ok and current() then ok=pcall(stockChartInk.endpoint,r,"GetStartPoint","TOPLEFT",canvas,x,y) end
+-            if ok and current() and stockChartInk.movable(r,overlay) and stockChartInk.movable(glow,overlay) then
+-                r.nqtX,r.nqtY=x,y
+-            elseif current() then
+-                if stockChartInk.movable(glow,overlay) then pcall(stockChartInk.write,glow,glow.SetStartPoint,"TOPLEFT",canvas,r.nqtX,r.nqtY) end
+-                if current() and stockChartInk.movable(r,overlay) then pcall(stockChartInk.write,r,r.SetStartPoint,"TOPLEFT",canvas,r.nqtX,r.nqtY) end
+-            end
+-            pool.sliding=nil
+-            if not current() then return end
+-        end
+-        pool.leading=nil
+-    end
++    if not stockChartInk.advanceLeading(snapshot and snapshot.path,used) then return end
+     if lines.zoomPending and not stockChartInk.zoom(lines,used,artScale) then return end
+     lines.parentPin=nil
+     lines.childPin=walk and child and directStockPin and not layered and used>0 and snapshot.path or nil

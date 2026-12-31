@@ -67,24 +67,94 @@ function plate:GetUnit()return "nameplate1" end
 function plate:GetEffectiveAlpha()return 1 end
 function plate:GetFrameLevel()return 5 end
 local objectCurrent=true
-function UnitExists(unit)return false end
-function UnitIsGameObject(u)return objectCurrent and (u=="softinteract" or u=="nameplate1") end
-function UnitIsUnit(a,b)return a==b or a=="nameplate1" and b=="softinteract" or a=="softinteract" and b=="nameplate1" end
+local direct=true
+local compare=true
+local extra,extraKind,extraPlate,noneSoft
+local censusCalls=0
+function UnitExists(unit)if noneSoft and unit=="softinteract" then return nil end;return false end
+function UnitIsGameObject(u)
+ if u=="softinteract" and noneSoft then return nil end
+ if u=="nameplate2" then return extra==true end
+ return objectCurrent and (u=="softinteract" or u=="nameplate1")
+end
+function UnitIsUnit(a,b)
+ if a==b then return true end
+ if not compare then return nil end
+ return a=="nameplate1" and b=="softinteract" or a=="softinteract" and b=="nameplate1"
+end
 function UnitGUID(u)return objectCurrent and "GameObject-0-1-2-3-4-ABC" or nil end
 function UnitIsInInteractRange()return true end
-C_NamePlate={GetNamePlateForUnit=function(u)if objectCurrent and (u=="softinteract" or u=="nameplate1") then return plate end end}
-C_Secrets={CanCompareUnitTokens=function()return true end}
+C_NamePlate={GetNamePlateForUnit=function(u)
+ if u=="nameplate2" and extra then return extraPlate end
+ if objectCurrent and (u=="nameplate1" or u=="softinteract" and direct) then return plate end
+end,
+GetNamePlates=function(...) assert(select("#",...)==0);censusCalls=censusCalls+1;return extra and {plate,extraPlate} or {plate} end}
+
+C_Secrets={CanCompareUnitTokens=function()return compare end}
 C_InputInterfaceStyle={GetCurrentStyle=function()return 0 end}
 Enum={InputDeviceInterfaceType={Mkb=0,Gamepad=1},SpellBookSpellBank={Player=0}}
 C_AddOns={IsAddOnLoaded=function()return false end}
 local vals={SoftTargetInteract="3",SoftTargetIconGameObject="1",SoftTargetInteractRange="15",SoftTargetInteractArc="2",SoftTargetInteractOnlyInRange="0",SoftTargetInteractRangeIsHard="0",nameplateGameObjectMaxDistance="60"}
 C_CVar={GetCVar=function(k)return vals[k] end,SetCVar=function(k,v)nativeWrites=nativeWrites+1;vals[k]=v;return true end,AreCVarsLoaded=function()return true end}
 function IsPlayerSpell(id)return id==2383 end
-function SetUnitCursorTexture(t,u) if not objectCurrent then return false end;t.textureValue="Interface\\Cursor\\GatherHerbs";return true end
+function SetUnitCursorTexture(t,u)
+ if u=="nameplate2" then
+  if not extra then return false end
+  t.textureValue=extraKind=="herb" and "GatherHerbs" or "Interact";return true
+ end
+ if not objectCurrent then return false end;t.textureValue="Interface\\Cursor\\GatherHerbs";return true
+end
 local AT={db={enabled=true,gathererEnabled=true,gathererObjectFeed=true},Say=function()end}
 local x=code("NQT",AT)
 AT.InitGatherer()
 x.evaluate()
+if arg[2]=="exposed" then
+ -- Direct softinteract host is unavailable; UnitIsUnit is not comparable.
+ -- A public event-owned game-object plate is not an inferred alias.
+ direct,compare,noneSoft=false,false,true
+ x.reset()
+ x.world.change("nameplate1",true)
+ x.evaluate()
+ assert(x.world.receipt and x.world.receipt.unit=="nameplate1" and x.world.activeRoot:GetParent()==plate,
+   "unique exposed herb is rejected: "..x.world.stage)
+ -- A second visible ordinary game object with a non-gather cursor must not block a herb.
+ extra,extraKind=true,"other";extraPlate=frame(UIParent);extraPlate.native=true
+ function extraPlate:GetUnit()return "nameplate2" end
+ x.world.change("nameplate2",true)
+ x.evaluate()
+ assert(x.world.receipt and x.world.receipt.unit=="nameplate1","non-herb interfered")
+ -- Two eligible distinct objects with no public alias are ambiguous.
+ extraKind="herb";x.evaluate()
+ assert(not x.world.receipt,"ambiguous objects arbitrarily assigned")
+ -- Native explicit comparable identity restores priority.
+ compare=true;x.evaluate()
+ assert(x.world.receipt and x.world.receipt.unit=="nameplate1","positive alias lost")
+ compare=false;extra=false;x.world.change("nameplate2",false)
+ x.evaluate();assert(x.world.receipt)
+ x.world.change("nameplate1",false)
+ x.evaluate();assert(not x.world.receipt,"removed object was rendered")
+ -- On enable/reload, already-visible exposed native objects need not
+ -- emit another add event. A one-time native census seeds the token.
+ x.reset();x.evaluate();assert(x.world.receipt and x.world.receipt.unit=="nameplate1",
+  "visible native object on reload was not seeded")
+ plate.shown=false;x.evaluate()
+ assert(not x.world.receipt,"hidden nonalias object was rendered")
+ plate.shown=true;x.evaluate()
+ assert(x.world.receipt,"same visible object did not recover")
+ local censusBefore=censusCalls
+ for i=1,300 do tt=tt+.016;x.tick(nil,.016) end
+ assert(censusCalls==censusBefore,"fallback repeated native census")
+ plate.IsForbidden=function()return true end;x.evaluate()
+ assert(not x.world.receipt,"forbidden object was attached")
+ plate.IsForbidden=function()return false end
+ plate.CanBeAccessedInContext=function()return false end;x.evaluate()
+ assert(not x.world.receipt,"inaccessible object was attached")
+ plate.CanBeAccessedInContext=function()return true end
+ x.evaluate();assert(x.world.receipt,"ordinary accessible object did not recover")
+ assert(nativeWrites==0,"native CVar changed in independent object lookup")
+ print("PASS direct gap, noncomparable token, independent visible game-object plate, ambiguity and removal, exact census; no native writes")
+ return
+end
 if arg[2]=="refusal" then
  assert(not x.world.receipt,"refused texture became visible")
  local initial=texCount

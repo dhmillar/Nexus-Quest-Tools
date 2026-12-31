@@ -2583,8 +2583,14 @@ function watchedSwitch.ink.commit(count,valid,repeatDry)
     if count>ink.peak then ink.peak=count end
     local pair=plan.routePath and ink.visibleHost and call(AT.HasWorldRouteBank)==true
     if AT.routeInkPair then return false end
-    local flexible=not pair and plan.routePath and (ink.livePath==plan.routePath or plan.previous and ink.livePath==plan.previous) and (ink.visibleHost or ink.hiddenParent)
-        and not ink.sliding and ink.bankCurrent()
+    -- Same-route motion is a projection update, not a new route.
+    -- Keep the actual native bodies on BOTH open surfaces instead of
+    -- swapping an entire minimap pool each movement pulse. The joint
+    -- receipt remains required for new geometry and any removed tail.
+    local samePair=pair and ink.livePath==plan.routePath and call(AT.HasWorldRouteBank,plan.routePath,scopeQuest)==true
+    local flexible=(not pair or samePair) and plan.routePath
+        and (ink.livePath==plan.routePath or not pair and plan.previous and ink.livePath==plan.previous)
+        and (ink.visibleHost or ink.hiddenParent) and not ink.sliding and ink.bankCurrent()
     local motion=false
     -- Delay replacement bookkeeping until a slot really differs.
     -- An exact repeat still requires current source, owner and host.

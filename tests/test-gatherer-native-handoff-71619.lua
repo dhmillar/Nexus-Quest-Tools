@@ -15,10 +15,14 @@ local native={}
 local writes={}
 local function set(k,v) writes[#writes+1]={k,v}; if refuse then return false end; native[k]=v;return true end
 C_CVar={GetCVar=function(k)return native[k] end, SetCVar=set, AreCVarsLoaded=function()return true end}
-UIParent={CreateTexture=function()return {} end}
+UIParent={CreateTexture=function()return {Hide=function()end,GetTexture=function()return "GatherHerbs" end} end}
 function SetUnitCursorTexture()return true end
 C_Secrets={CanCompareUnitTokens=function()return true end,ShouldUnitComparisonBeSecret=function()return false end}
-local plateA,plateB={},{}
+local function visibleObjectPlate()
+ return {IsForbidden=function()return false end,IsProtected=function()return false end,
+  CanBeAccessedInContext=function()return true end,IsVisible=function()return true end}
+end
+local plateA,plateB=visibleObjectPlate(),visibleObjectPlate()
 local modes,aliases,plates={},{},{}
 function UnitExists(u)return false end
 function UnitIsGameObject(u)return modes[u] end
@@ -29,6 +33,7 @@ local function init(db)
  writes={}; native={SoftTargetInteract="0",SoftTargetIconGameObject="1",SoftTargetInteractRange="15",SoftTargetInteractArc="2",SoftTargetInteractOnlyInRange="0",SoftTargetInteractRangeIsHard="0",SoftTargetNameplateInteract="0",nameplateGameObjectMaxDistance="60"}
  local AT={db=db or {enabled=true,gathererEnabled=true},Say=function()end}
  local x=compiled("NQT",AT)
+ x.hasGatheringInterest()
  return AT,x
 end
 local nfail=0
@@ -49,7 +54,7 @@ test("never choose between two positive aliases",function()
  x.world.activeUnits.nameplate1=true;x.world.activeUnits.nameplate2=true
  assert(x.resolve()==nil)
 end)
-test("do not attach to non-matching or opaque alias",function()
+test("two independent eligible objects with no positive alias remain ambiguous",function()
  local AT,x=init();modes={softinteract=true,nameplate1=true,nameplate2=true};aliases={nameplate1=false};plates={nameplate1=plateA,nameplate2=plateB}
  x.world.activeUnits.nameplate1=true;x.world.activeUnits.nameplate2=true
  assert(x.resolve()==nil)

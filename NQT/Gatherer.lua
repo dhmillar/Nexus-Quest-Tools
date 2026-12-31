@@ -1352,29 +1352,65 @@ local function SoftTargetExists()
     if isUnit==true or isObject==true then return true end
     if isUnit==false and isObject==false then return false end
 end
+-- Direct-first. An independently exposed ordinary game-object
+-- nameplate is a valid drawing host in its own right, not evidence of
+-- alias identity. The public token comparator is optional and may
+-- legitimately be unavailable in Forever.
+local function sameSoftUnit(unit)
+    return read(skillField(C_Secrets,"CanCompareUnitTokens"),unit,SOFT)==true
+        and SafeCall(UnitIsUnit,unit,SOFT)==true
+end
+function world.seedVisibleObjects()
+    if world.censusDone then return end
+    world.censusDone=true
+    local api=C_NamePlate
+    local getter=skillField(api,"GetNamePlates")
+    local plates=read(getter)
+    if not ordinary(plates) or type(plates)~="table" or not rawequal(api,C_NamePlate)
+        or not rawequal(getter,skillField(api,"GetNamePlates")) then return end
+    for i=1,math.min(#plates,128) do
+        local p=plates[i]
+        if ownedObject(p) and method(p,"IsForbidden")==false and method(p,"IsVisible")==true then
+            local u=method(p,"GetUnit")
+            if type(u)=="string" and u:match("^nameplate%d+$") and SafeCall(UnitIsGameObject,u)==true
+                and GetNamePlate(u)==p and world.validHost(p,u)
+                and not (world.removed and (world.removed.plate==p or world.removed.unit==u))
+                and not world.activeUnits[u] and world.count<128 then
+                world.activeUnits[u]=true;world.count=world.count+1
+            end
+        end
+    end
+end
 local function resolveTarget()
     local exists=SoftTargetExists()
     if exists==false then return nil end
     local plate=GetNamePlate(SOFT)
-    if plate and SafeCall(UnitIsGameObject,SOFT)==true then
-        return SOFT,plate
-    end
-    if exists==true then
-        -- Direct lookup may work for one object but not the next. Never
-        -- permanently disable the ordinary, event-owned alias fallback.
-        -- Require a unique positive native object and alias comparison.
-        local unit,chosenPlate
-        for u in pairs(world.activeUnits) do
-            if SafeCall(UnitIsGameObject,u)==true and SafeCall(UnitIsUnit,u,SOFT)==true then
-                local p=GetNamePlate(u)
-                if p then
-                    if unit then return nil end
-                    unit,chosenPlate=u,p
+    if plate and SafeCall(UnitIsGameObject,SOFT)==true then return SOFT,plate end
+    world.seedVisibleObjects()
+    local unit,chosenPlate,count,category,blocked
+    local alias,aliasPlate,aliasCount,aliasCategory,aliasBlocked
+    count,aliasCount=0,0
+    -- Lueur's event-owned fallback accepts an ordinary exposed object
+    -- independently of a successful UnitIsUnit comparison. Narrow to
+    -- positively classified eligible objects and prefer a positive alias.
+    -- No hidden identity is inferred; ambiguity does not select a plate.
+    for u in pairs(world.activeUnits) do
+        if SafeCall(UnitIsGameObject,u)==true then
+            local p=GetNamePlate(u)
+            if p and world.validHost(p,u) and method(p,"IsVisible")==true
+                and not (world.removed and (world.removed.plate==p or world.removed.unit==u)) then
+                local k,b=world.classify(u)
+                if k then
+                    unit,chosenPlate,category,blocked=u,p,k,b;count=count+1
+                    if sameSoftUnit(u) then
+                        alias,aliasPlate,aliasCategory,aliasBlocked=u,p,k,b;aliasCount=aliasCount+1
+                    end
                 end
             end
         end
-        return unit,chosenPlate
     end
+    if aliasCount==1 then return alias,aliasPlate,aliasCategory,aliasBlocked end
+    if aliasCount==0 and count==1 then return unit,chosenPlate,category,blocked end
 end
 local function optionalFrameFlag(p,key)
     local ok,f=pcall(member,p,key)
@@ -1386,7 +1422,7 @@ local function optionalFrameFlag(p,key)
 end
 -- The Lueur renderer parents only its own frame to the native exposed
 -- object plate. Never try a second coordinate path if the client refuses.
-local function validHost(p,u)
+function world.validHost(p,u)
     if not ownedObject(p) or method(p,"IsForbidden")~=false then return false end
     local ok,f=pcall(member,p,"CanBeAccessedInContext")
     if not ok or not ordinary(f) or f~=nil and read(f,p)~=true then return false end
@@ -1405,15 +1441,15 @@ local function plateToken(p)
 end
 local function current(u,p)
     if not enabled() or not inWorld then return false end
-    local accessible=validHost(p,u)
+    local accessible=world.validHost(p,u)
     if not accessible then return false end
     if SafeCall(UnitIsGameObject,u)~=true or GetNamePlate(u)~=p then return false end
-    if u~=SOFT and SafeCall(UnitIsUnit,u,SOFT)~=true then return false end
+    if u~=SOFT and (not world.activeUnits[u] or method(p,"IsVisible")~=true) then return false end
     local token=plateToken(p)
     -- Lueur's positive direct lookup does not depend on token GUID-readiness.
     -- Only a concrete, readable contradiction is a reason to reject it.
     local a,b=read(UnitGUID,u),token and read(UnitGUID,token)
-    if type(a)=="string" and type(b)=="string" and read(skillField(C_Secrets,"CanCompareUnitTokens"),u,token)==true
+    if token~=u and type(a)=="string" and type(b)=="string" and read(skillField(C_Secrets,"CanCompareUnitTokens"),u,token)==true
         and read(UnitIsUnit,u,token)==false then return false end
     if world.removed and (world.removed.plate==p or token and world.removed.unit==token) then return false end
     return true
@@ -1433,7 +1469,7 @@ local hide=Release
 function world.reset()
     Release()
     world.activeUnits,world.count={},0
-    world.removed,world.retarget=nil,nil
+    world.removed,world.retarget,world.censusDone=nil,nil,nil
 end
 function world.change(unit,add)
     if add then
@@ -1453,7 +1489,7 @@ function world.change(unit,add)
         end
     end
 end
-local function classifyTarget(u)
+function world.classify(u)
     local has,kind,blocked=ReadCursor(u)
     if has and (kind=="herb" or kind=="ore") then
         return eligibleKind(kind) and kind or nil,blocked
@@ -1621,7 +1657,7 @@ end
 local function Present(plate,unit,category,state)
     local style=AT.GetGathererStyle()
     if not current(unit,plate) then return end
-    if glow.anchor~=plate or world.retarget or glow.category~=category or glow.style~=style
+    if glow.anchor~=plate or world.retarget and unit==SOFT or glow.category~=category or glow.style~=style
         or glow.offset~=AT.GetGathererMarkerOffset() or not marker or method(marker,"IsShown")~=true then
         Release()
         if not Attach(plate,category,state,style) then return end
@@ -1632,6 +1668,7 @@ local function Present(plate,unit,category,state)
         ProposeState(state)
     end
     if not current(unit,plate) or method(marker,"IsShown")~=true then return end
+    world.retarget=nil
     world.receipt={unit=unit,plate=plate,token=plateToken(plate),category=category}
     world.activeRoot,activePlate,activeUnit,activeStyle=marker,plate,unit,style
     return true
@@ -1642,10 +1679,10 @@ local function Decide()
     world.stage="no-enabled-category"
     if not hasGatheringInterest() then return end
     world.stage="native-host-pending"
-    local u,p=resolveTarget()
+    local u,p,category,blocked=resolveTarget()
     if not u or not p or not current(u,p) then return end
     world.stage="not-eligible-category"
-    local category,blocked=classifyTarget(u)
+    if not category then category,blocked=world.classify(u) end
     if not category then return end
     world.stage="owned-art-pending"
     if Present(p,u,category,ReadState(u,blocked)) then
