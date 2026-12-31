@@ -4,140 +4,190 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2554
-+## Version: 1.5.2555
+-## Version: 1.5.2555
++## Version: 1.5.2556
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Options.lua
-+++ b/NQT/Options.lua
-@@ -1450,31 +1450,40 @@
-     local buttons,observed={},{}
-     local pending
-     local lifecycle=0
--    local groupState,worldSeen,roleDeferred
--    local function cancelReapply() lifecycle=lifecycle+1;roleDeferred=nil end
-+    local groupState,worldSeen,roleDeferred,roleBlockedTicket,roleDBMTime
-+    local function cancelReapply()
-+        lifecycle=lifecycle+1;roleDeferred=nil;roleBlockedTicket=nil;roleDBMTime=nil
-+    end
-+    local function roleDBMAuto()
-+        local dbm=roleRead(_G,"DBM")
-+        return roleRead(roleRead(dbm,"Options"),"AutoSetRole")==true,dbm
-+    end
-+    local function tryRole(ticket,owner,key)
-+        if roleBlockedTicket==ticket or ticket~=lifecycle or not rawequal(owner,AT.char)
-+            or AT.GetPreferredRole()~=key or not AT.db or AT.db.enabled~=true or pending then return end
-+        if miniRead(IsInGroup)~=true then return end
-+        if miniRead(InCombatLockdown)==true then roleDeferred=ticket;return end
-+        roleDeferred=nil
-+        syncFinderChoice(owner,key,false)
-+        local result=requestSelfRole(key)
-+        -- Native refusal is final for the lifecycle ticket, including any
-+        -- addon post-hook. Do not bypass it with a different API or retry.
-+        if result=="refused" then roleBlockedTicket=ticket end
-+        return result
-+    end
-     local function reapplyOnJoin()
-         cancelReapply()
-         local ticket,owner,key=lifecycle,AT.char,AT.GetPreferredRole()
-         if not key or not AT.db or AT.db.enabled~=true or not rawequal(owner,AT.char) then return end
--        local blocked=false
--        local function attempt()
--            if blocked or ticket~=lifecycle or not rawequal(owner,AT.char)
--                or AT.GetPreferredRole()~=key or not AT.db or AT.db.enabled~=true or pending then return end
--            if miniRead(IsInGroup)~=true then return end
--            if miniRead(InCombatLockdown)==true then roleDeferred=ticket;return end
--            roleDeferred=nil
--            syncFinderChoice(owner,key,false)
--            local result=requestSelfRole(key)
--            -- A native refusal is definitive for this group-entry ticket.
--            -- There is no polling or retry storm, and no protected bypass.
--            if result=="refused" then blocked=true end
--        end
--        -- The client can deliver the assigned role after the first roster
--        -- event. Native requests are bounded to two delayed checks.
-+        local function attempt() tryRole(ticket,owner,key) end
-+        -- DBM Forever queues roster rebuilding for 3.5s and schedules
-+        -- RoleCheck another 2s later. An early request and a 2s recheck
-+        -- can both precede that competing assignment. The bounded late
-+        -- check occurs after the observed 5.5s path.
-         local timer=C_Timer and C_Timer.After
-         if type(timer)=="function" then
-             miniRead(timer,.5,attempt)
--            miniRead(timer,2,attempt)
-+            miniRead(timer,6.5,attempt)
-         else attempt() end
-     end
-     local function groupLifecycle(event,initial,reload)
-@@ -1515,7 +1524,11 @@
-         statusLine:SetText(key and ("Preferred: "..roleKeys[key]..finder..suffix)
-             or "Choose your role for this character.")
-         if assigned and assigned~=key and key then
--            help:SetText("Preferred role saved; your current group has a different assignment. Click to reapply.")
-+            if roleDBMAuto() then
-+                help:SetText("DBM auto role is enabled; it may override your saved role. Disable it in DBM General.")
-+            else
-+                help:SetText("Preferred role saved; your current group has a different assignment. Click to reapply.")
-+            end
-         else
-             help:SetText("Automatically requests your saved role on login and group join when the game permits.")
-         end
-@@ -1644,12 +1657,42 @@
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -2498,6 +2498,16 @@
+                 r.nqtShown,glow.nqtShown=false,false
+                 if frame==t.host and ink.spare==t.free then t.free[#t.free+1]=r end
              end
-         end
-     end
-+    local function observeDBM()
-+        if observed.dbm or miniRead(InCombatLockdown)~=false or type(hooksecurefunc)~="function" then return end
-+        local auto,dbm=roleDBMAuto()
-+        if type(dbm)~="table" or type(roleRead(dbm,"RoleCheck"))~="function" then return end
-+        -- Observe the installed DBM public RoleCheck after its own normal
-+        -- function returns; never replace it, write its config or call it.
-+        -- Only an enabled competing writer and an actual mismatch qualify.
-+        local ok=pcall(hooksecurefunc,dbm,"RoleCheck",function(self)
-+            local enabled,live=roleDBMAuto()
-+            if not enabled or not rawequal(live,dbm) or not rawequal(self,dbm)
-+                or not AT.db or AT.db.enabled~=true or pending then return end
-+            local ticket,owner,key=lifecycle,AT.char,AT.GetPreferredRole()
-+            if not key or roleBlockedTicket==ticket or miniRead(IsInGroup)~=true then return end
-+            if miniRead(InCombatLockdown)==true then roleDeferred=ticket;return end
-+            local assigned=roleAssigned()
-+            if not assigned or assigned==key then return end
-+            local now=miniNumber(miniRead(GetTime))
-+            if not now or roleDBMTime and now-roleDBMTime<8 then return end
-+            roleDBMTime=now
-+            local function reconcile()
-+                local still,dbmNow=roleDBMAuto()
-+                if still and rawequal(dbmNow,dbm) then tryRole(ticket,owner,key) end
-+            end
-+            -- The original callback has completed; allow native role
-+            -- readback to settle once before asking for the saved role.
-+            if C_Timer and type(C_Timer.After)=="function" then miniRead(C_Timer.After,.25,reconcile) end
-+        end)
-+        if ok then observed.dbm=dbm end
++        end
 +    end
-     local function connect()
-         observePoll()
-         if miniRead(InCombatLockdown)~=false or type(hooksecurefunc)~="function" then return end
-+        observeDBM()
-         observeGroupMenu()
-         for key in pairs(roleKeys) do install(key) end
--        if observed.TANK and observed.HEALER and observed.DAMAGER and observed.listing then
-+        if observed.TANK and observed.HEALER and observed.DAMAGER and observed.listing and observed.dbm then
-             card:UnregisterEvent("ADDON_LOADED")
++    -- A failed two-surface handoff is not a committed generation.
++    if t.frontNext then
++        if t.published then ink.recordCommitted(t.frontNext)
++        elseif not t.revoked and ink.committed==t.frontPrevious then
++            painted=t.frontPrevious
++            mapRoute,travelDetail,distanceSource=nil,nil,nil
++            watchedSwitch.frozenInk=true
++            routeStatus="loading"
          end
      end
-@@ -1670,11 +1713,11 @@
-         if event~="ADDON_LOADED" and card:IsVisible() and type(IsInGroup)=="function" then draw() end
-         if event=="LFG_LIST_ROLE_UPDATE" or event=="PLAYER_ROLES_ASSIGNED" or event=="PLAYER_REGEN_DISABLED" then return end
-         if event=="ADDON_LOADED" then
--            if type(issecretvalue)=="function" and not issecretvalue(changed) and (changed=="Blizzard_UnitPopupShared" or changed=="Blizzard_Menu" or changed=="Blizzard_GroupFinder_VanillaStyle") then connect() end
-+            if type(issecretvalue)=="function" and not issecretvalue(changed) and (changed=="Blizzard_UnitPopupShared" or changed=="Blizzard_Menu" or changed=="Blizzard_GroupFinder_VanillaStyle" or changed=="DBM-Core") then connect() end
-         elseif event=="PLAYER_REGEN_ENABLED" then
-             if roleDeferred==lifecycle and miniRead(IsInGroup)==true then reapplyOnJoin() end
-             if miniRead(IsInGroup)==false and AT.GetPreferredRole() then syncFinderChoice(AT.char,AT.GetPreferredRole(),false) end
--            if not (observed.TANK and observed.HEALER and observed.DAMAGER and observed.listing) then connect() end
-+            if not (observed.TANK and observed.HEALER and observed.DAMAGER and observed.listing and observed.dbm) then connect() end
-             preferredRole.refreshBadge()
-         elseif event=="ROLE_CHANGED_INFORM" then
-             local receipt=pending
+     -- A staged list belongs exclusively to this ticket until settlement.
+@@ -6302,6 +6312,10 @@
+         if marker=="gap" then return false end
+     end
+     ink.withdrawn=blocked or {path=d.path,quest=quest,goal=p.snapshot.selected}
++    if t and p and ink.holdFront and ink.holdFront(p,d,quest) then
++        currentPath=nil
++        return true
++    end
+     painted,mapRoute,travelDetail,currentPath=nil,nil,nil,nil
+     routeStatus="objective_missing"
+     hide("cached-objective-no-longer-current","native marker or objective changed")
+@@ -7568,6 +7582,78 @@
+     if p~=painted or p~=ink.committed or map~=WorldMapFrame or scopeQuest~=quest then return false end
+     watchedSwitch.frozenInk=true
+     mapRoute,travelDetail,routeStatus=nil,nil,"loading"
++    return true
++end
++
++-- The committed drawing is a front buffer, not the planner's current
++-- result. Ordinary replans may invalidate a path table before a replacement
++-- exists. A front buffer cannot authorize an arrow, ETA, new route or action.
++function watchedSwitch.ink.frontReady(p,d,quest)
++    local ink=watchedSwitch.ink
++    local t=p and p.atomicInk
++    local snap=p and p.snapshot
++    local path=snap and snap.path
++    if not (t and path and path.current71542Graph==true and not path.caveLayered
++        and p==ink.committed and ink.livePath==path and p.status=="routed"
++        and snap.quest==quest and scopeQuest==quest and t.source==selectionSource
++        and d and d.origin and d.origin.map==p.map and d.rawPlayerChart==p.map
++        and not (scopeGuide or scopeTurnIn or exteriorWake or ink.retiring)
++        and AT.char==t.character and AT.db==t.settings and AT.db.enabled~=false and AT.db.showQuestRoute~=false
++        and C_Map==t.maps and C_QuestLog==t.log and Minimap==t.host and frame==t.frame
++        and UnitPosition==t.body and UnitGUID==t.guidRead and call(UnitGUID,"player")==t.guid
++        and routeFaction()==t.side and AT.NQTDB==t.atlas and AT.GetCaveWorldReaders==t.reader
++        and call(t.best,"player")==p.map and call(UnitOnTaxi,"player")==false
++        and call(IsFlying,"player")==false and AT.HasMinimapRouteBank()
++        and ink.pairVisible(frame) and call(frame.IsVisible,frame)==true
++        and call(ink.visibleBodies,lines,lines.used,ink.pairVisible)==true) then return false end
++    local version,build=call(GetBuildInfo)
++    if version~=t.version or build~=t.buildID then return false end
++    local q,source=call(AT.GetWalkingNavigationID)
++    if q~=quest or source~=t.source then return false end
++    if scopeWaypoint then
++        local pin,epoch=call(AT.GetSignedOverviewPinEpoch)
++        if not (quest==-1 and finite(epoch) and epoch==t.epoch and call(t.has)==true
++            and ordinary(pin) and type(pin)=="table" and pin.placement and snap.selected
++            and pin.placement.map==snap.selected.map and pin.placement.x==snap.selected.x
++            and pin.placement.y==snap.selected.y) then return false end
++        if d.path and d.path~=path and not (d.selected and d.selected.map==snap.selected.map
++            and d.selected.x==snap.selected.x and d.selected.y==snap.selected.y) then return false end
++    else
++        if call(t.has)~=false or call(t.held,quest)~=true or call(AT.IsQuestTurnInNavigation,quest)~=false
++            or not t.markerReceipt or call(ink.objectiveRows,t.log,quest,t.markerReceipt.rows)~=t.markerReceipt.rows then return false end
++        local state,m,u,v=ink.markerCurrent(t,snap.selected,false)
++        if state~="current" then
++            -- The quest has positively retargeted to another point on this
++            -- same chart. Keep the former pixels only; the old provider is
++            -- never treated as current. A missing/contradictory marker fails.
++            if not (state=="changed" and m==p.map and frac(u,v)) then return false end
++            if d.path and d.path~=path and not (d.selected and d.selected.map==m and d.selected.x==u and d.selected.y==v) then return false end
++        elseif d.path and d.path~=path and not (d.selected and snap.selected and d.selected.map==snap.selected.map
++            and d.selected.x==snap.selected.x and d.selected.y==snap.selected.y) then return false end
++    end
++    local ok,x,y,z,w=pcall(t.body,"player")
++    if not (ok and finite(x) and finite(y) and finite(z) and z~=0 and w==t.world
++        and finite(t.z) and math.abs(z-t.z)<=8) then return false end
++    local D=t.atlas.Current71542Worlds[w]
++    if not (D and D==t.terrain and D.navigationBuild==71542 and D.cells==67) then return false end
++    local read=call(t.reader,w)
++    if type(read)~="function" then return false end
++    local step=(1600/3)/D.cells
++    local mask,h=call(read,math.floor(x/step-D.tx*D.cells),math.floor(y/step-D.ty*D.cells))
++    if not (finite(mask) and mask>0 and finite(h) and math.abs(z-h)<=4) then return false end
++    local map=WorldMapFrame
++    if not ordinary(map) or not map then return false end
++    if call(map.IsShown,map)~=false and call(AT.HasCommittedWorldPaint,snap,quest,nil,true)~=true then return false end
++    return p==ink.committed and ink.livePath==path and frame==t.frame and scopeQuest==quest
++end
++
++function watchedSwitch.ink.holdFront(p,d,quest)
++    local ink=watchedSwitch.ink
++    if ink.plan or AT.routeInkPair or not ink.frontReady(p,d,quest) then return false end
++    painted=p
++    mapRoute,travelDetail,distanceSource=nil,nil,nil
++    watchedSwitch.frozenInk=true
++    routeStatus="loading"
+     return true
+ end
+ 
+@@ -7929,7 +8015,10 @@
+     local atomic=watchedSwitch.ink
+     -- A provider can repeat the accepted path for several polls after its native
+     -- objective disappears. That is display authority only, never a fresh target.
+-    if d.path and atomic.nativeGap(d,quest) then return end
++    if d.path and atomic.nativeGap(d,quest) then
++        if watchedSwitch.frozenInk and routeStatus=="loading" then return nil,nil,nil,nil,nil,true end
++        return
++    end
+     if scopeWaypoint and d.path and (d.blankChart or d.blankXY) and oldPaint and oldPaint==atomic.committed
+         and d.path==oldPaint.snapshot.path and call(AT.DoesPublishedWaypointMatch,d.path,nil,d.origin.map)==false
+         and atomic.dryCommittedPaint(oldPaint,quest,false,false) then return end
+@@ -7988,6 +8077,8 @@
+         if turnIn and (d.reason=="objective_missing" or not AT.GetFocusedQuestWalkingPath)
+             and not metaFor(quest).map then routeStatus="turnin_missing" end
+         routeStatus=steadyStatus(routeStatus,d.origin.map)
++        if (routeStatus=="planning" or routeStatus=="loading" or routeStatus=="replan")
++            and atomic.holdFront(atomic.committed or oldPaint,d,quest) then return nil,nil,nil,nil,nil,true end
+         painted=nil
+         if (routeStatus=="planning" or routeStatus=="loading" or routeStatus=="objective_missing" or routeStatus=="replan"
+             or routeStatus=="unreachable" or routeStatus=="offmesh" or routeStatus=="budget" or routeStatus=="provider_missing" or d.reason=="forward-gap")
+@@ -8060,6 +8151,7 @@
+         if meter then call(meter.Hide,meter) end
+         minimapScale=nil
+     end
++    if not oldPaint and atomic.frontReady(atomic.committed,d,quest) then oldPaint=atomic.committed end
+     local correction=oldPaint and oldPaint.snapshot and (d.atomicPending or d.path~=oldPaint.snapshot.path
+         or oldPaint.minimapData and oldPaint.minimapData.origin
+             and oldPaint.minimapData.origin.x==d.origin.x and oldPaint.minimapData.origin.y==d.origin.y)
+@@ -8087,6 +8179,11 @@
+         committedReplacement=atomic.committedReplacement(d,minimapScale,xLimit,yLimit,minimapMask,defaultRound)
+         if committedReplacement then retain=true end
+     end
++    local frontReplacement=not retain and minimapScale and correction and oldPaint
++        and oldPaint.snapshot.path~=d.path and d.path.current71542Graph==true and not d.path.caveLayered
++        and d.selected and oldPaint.snapshot.selected and d.selected.map==d.origin.map
++        and atomic.frontReady(oldPaint,d,quest) and call(AT.CheckPublishedDryWalk,d.path,quest,d.origin)==true
++    if frontReplacement then retain=true end
+     if retain then
+         atomic.begin(d.path)
+         if not (fixedLift or detour) and oldPaint and oldPaint.snapshot.path~=d.path then
+@@ -8253,6 +8350,10 @@
+                     and mapRoute and mapRoute.path==d.path and atomic.bankCurrent()
+                     and (not d.blankXY or atomic.current(oldPaint,d,false,true))
+             end
++            if frontReplacement then
++                return currentPath==d.path and atomic.frontReady(oldPaint,d,quest)
++                    and call(AT.CheckPublishedDryWalk,d.path,quest,d.origin)==true
++            end
+             if committedReplacement then return call(committedReplacement)==true end
+             if fixedLift then return call(fixedLift)==true end
+             if detour then
+@@ -8286,6 +8387,7 @@
+                     painted,mapRoute,travelDetail,routeStatus=oldPaint,oldPaint.snapshot,oldPaint.detail,oldPaint.status
+                     return
+                 end
++                if frontReplacement and atomic.holdFront(oldPaint,d,quest) then return nil,nil,nil,nil,nil,true end
+                 if progressBank and not atomic.retiring and oldPaint==atomic.committed
+                     and painted and painted.minimapData==d and painted.snapshot==mapRoute
+                     and currentPath==d.path and routeStatus=="routed" then
+@@ -8309,7 +8411,11 @@
+     end
+     if d.continues and mapRoute and mapRoute.path==d.path then mapRoute.previousInkPath=d.continues end
+     atomic.capture(painted,d)
+-    atomic.recordCommitted(painted)
++    if frontReplacement and AT.routeInkPair then
++        AT.routeInkPair.frontPrevious,AT.routeInkPair.frontNext=oldPaint,painted
++    else
++        atomic.recordCommitted(painted)
++    end
+     watchedSwitch.diag.show(count,d.path,"full",d.origin.map,d.selected,now)
+ end
+ 
