@@ -324,7 +324,8 @@ local function refreshAfterMessage(quests,delay)
         -- A HUD read between the synchronous native event and the
         -- deferred publication must not keep the previous native row.
         for qid in pairs(involved) do cache[qid]=nil end
-        if AT.IsQuestPartyProgressActive() and AT.RefreshQuestHUD then AT.RefreshQuestHUD() end
+        if AT.IsQuestPartyProgressActive() and AT.RefreshQuestHUD
+            and call(AT.QueueQuestHUDPartyRefresh)~=true then AT.RefreshQuestHUD() end
     end
     if C_Timer and type(C_Timer.After)=="function" then
         if not armAfter(ticket.delay,refresh) and queuedRefresh==ticket then queuedRefresh=nil end
@@ -941,6 +942,13 @@ syncSubscriptions=function(force)
     syncEvents(syncControlEvents,syncControls==true)
     syncEvents(syncNativeEvents,syncRunning==true)
     syncEvents(syncWorkEvents,syncRunning==true and syncCanChat==true)
+end
+
+-- Only the active native subscription can own the deferred peer paint.
+-- Never suppress the HUD fallback after a failed/retired registration.
+function AT.IsNativeQuestPartyRefreshOwned()
+    return syncRunning==true and syncFrame~=nil and activeSync()
+        and eq(call(syncFrame.IsEventRegistered,syncFrame,"UNIT_QUEST_LOG_CHANGED"),true)
 end
 
 function AT.RefreshQuestPartySync(rosterEvent,entering)

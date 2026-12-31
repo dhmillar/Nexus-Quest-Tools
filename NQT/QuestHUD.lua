@@ -1536,7 +1536,7 @@ local function pushRefresh()
     if refreshPending then
         if not lifecycle.timerExpired(refreshPending) then
             refreshPending.revision=refreshPending.revision+1
-            return
+            return true
         end
         refreshPending=nil
         lifecycle.timerCancel(lifecycle.timer);lifecycle.timer=nil
@@ -1551,11 +1551,19 @@ local function pushRefresh()
         end
     end
     local new,after=C_Timer and C_Timer.NewTimer,C_Timer and C_Timer.After
-    if not is(new,"function") and not is(after,"function") then run();return end
+    if not is(new,"function") and not is(after,"function") then run();return true end
     local accepted,timer=lifecycle.armTimer(new,.12,run,true)
     if not accepted then accepted=lifecycle.armTimer(after,.12,run,false) end
     if accepted then lifecycle.timer=timer
     elseif refreshPending==token then refreshPending=nil end
+    return accepted
+end
+-- Party progress has already invalidated the exact affected snapshots.
+-- Join the existing HUD paint ticket instead of rebuilding the entire
+-- quest model synchronously and again on the pending quest/bag timer.
+function AT.QueueQuestHUDPartyRefresh()
+    if not hud or not lifecycle.wants() then return false end
+    return pushRefresh()==true
 end
 -- Tracking-order edits are user/UI events, not a new poll or watch.
 function AT.RefreshTrackingOrderHUD()
@@ -11583,6 +11591,13 @@ function AT.InitQuestHUD()
             end
         end
         if not AT.char then return end
+        -- PartyProgress owns confirmed peer log changes and has a delayed
+        -- native settlement read. Avoid a premature whole-model paint for
+        -- the same peer event; its owned refresh and the existing party
+        -- poll still reconcile progress. Player events and Share Verify
+        -- above retain their original behavior.
+        if event=="UNIT_QUEST_LOG_CHANGED" and is(first,"string") and first:match("^party[1-4]$")
+            and call(AT.IsNativeQuestPartyRefreshOwned)==true then return end
         if event=="QUEST_TURNED_IN" and id(first) then call(AT.InvalidateZoneQuestProgress,first,true)
         elseif event=="PLAYER_ENTERING_WORLD" then call(AT.InvalidateZoneQuestProgress) end
         if event=="QUEST_ACCEPTED" or event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN" then logDirty=true end
