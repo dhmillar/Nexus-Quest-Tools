@@ -1,258 +1,405 @@
-diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
-index 8872550..9b5db82 100644
---- a/NQT/Gatherer.lua
-+++ b/NQT/Gatherer.lua
-@@ -401,6 +401,8 @@ local function nativeAvailable()
-     return UIParent and type(UIParent.CreateTexture)=="function" and type(SetUnitCursorTexture)=="function"
-         and type(UnitIsGameObject)=="function" and C_NamePlate and type(C_NamePlate.GetNamePlateForUnit)=="function"
- end
-+local startupLeaseAt
-+local startupRestores, startupRetried = {}, {}
- local function apply()
-     if started then return true end
-     if not enabled() or not inWorld or not outOfCombat() or lueurConflict() or hasInputStyle(1) then return false end
-@@ -521,6 +523,7 @@ local function apply()
-         if externalConflict then return false end
+diff --git a/NQT/FlightCountdown.lua b/NQT/FlightCountdown.lua
+index e6de27e..98ae6b3 100644
+--- a/NQT/FlightCountdown.lua
++++ b/NQT/FlightCountdown.lua
+@@ -58,6 +58,7 @@ local status
+ local widgets = {}
+ local current, pending, trip, dormant, unidentifiedAt, resumeProbe
+ local statusColdBooking,statusBookingRevision=nil,0
++local nativeSelection={generation=0}
+ local unidentifiedReader,unidentifiedTaxi
+ local lastHook, earlyHook, hookedMap
+ local getEarlyHook, earlyAttemptFn, earlyAttemptAt
+@@ -1108,6 +1109,125 @@ local function classicBoardRows(map)
      end
-     started=true;observingNative=false;initialRetry=false
-+    if startupLeaseAt==nil then startupLeaseAt=read(GetTime) end
-     for _,spec in ipairs(cvars)do if nativePreference(spec) then observingNative=true;break end end
-     retryDormant,retryHadUnready,retryBaseline=false,false,nil
-     return true
-@@ -528,6 +531,40 @@ end
- -- The user's changed native value can equal our original value.
- -- Detect it both on the ordinary native event and on the existing
- -- bounded readback, including the observation-only state.
-+-- Lueur CVars.lua documents Plater's startup RestoreProfileCVars write.
-+-- A positively identified startup profile echo is not a player toggle.
-+-- Never retry unknown/manual writes, repeated conflicts or secret values.
-+local function platerStartupEcho()
-+    local t=read(GetTime)
-+    if type(t)~="number" or type(startupLeaseAt)~="number" or t-startupLeaseAt>5 or t<startupLeaseAt then return false end
-+    local stack=read(debugstack,2)
-+    if type(stack)~="string" then return false end
-+    -- Require both the exact addon's path and the documented restore function
-+    -- in the synchronous event stack, not just a general Plater call.
-+    return stack:match("[Aa]dd[Oo]ns[/\\]Plater[/\\]")~=nil and stack:find("RestoreProfileCVars",1,true)~=nil
-+end
-+local function settleStartupRestores()
-+    local todo=startupRestores; startupRestores={}
-+    for k,pending in pairs(todo) do
-+        local spec,row,baseline=pending.spec,pending.row,pending.value
-+        local ledger=AT.db and AT.db.gathererCVarRestore
-+        local current=cget(k)
-+        if type(ledger)=="table" and ledger[k]==row and current==baseline then
-+            if enabled() and inWorld and AT.db.gathererObjectFeed==true and not lueurConflict()
-+                and not nativePreference(spec) and outOfCombat() and hasInputStyle(0) and not startupRetried[k] then
-+                startupRetried[k]=true
-+                local ok=cset(k,row.applied,function()
-+                    return ledger==AT.db.gathererCVarRestore and ledger[k]==row
-+                        and not nativePreference(spec) and cget(k)==baseline
-+                end)
-+                if not ok then
-+                    local v=cget(k)
-+                    if v and not sameValue(v,row.applied) then preservePreference(spec,v) end
+     if master and reachable>0 then return result,reader end
+ end
++-- Destination presentation does not require a complete itinerary. The
++-- stock TaxiButtonTemplate calls TakeTaxiNode(self:GetID()) and native
++-- flight pins pass their slotIndex. Independently remember the ordinary
++-- CURRENT and REACHABLE slot labels of that actual displayed taxi board.
++-- A route-map failure must not erase an otherwise exact selected label.
++-- No guessed world positions, secret values, clicks or booking calls.
++function nativeSelection.capture(opening)
++    if not (currentBuild and build=="71619" and boardOpen==true and enabled() and onTaxi()~=true) then return end
++    local t,source=clock()
++    local side,guid=faction(),safe(UnitGUID,"player")
++    if not (t and side and type(guid)=="string" and guid~="" and type(NQT.char)=="table") then return end
++    local chart,chartSource,mapReader=boardChart(opening)
++    mapReader=FlightMapFrame and FlightMapFrame.GetMapID or mapReader
++    local old=nativeSelection.board
++    if old and id(chart) and id(old.map) and chart~=old.map then nativeSelection.board=nil;old=nil end
++    local count,readable=ordinaryRead(NumTaxiNodes)
++    if not readable then nativeSelection.board=nil;return end
++    -- Empty native list during the actual booking is not a replacement.
++    if not id(count) or count>512 then return end
++    local names,master={},nil
++    for i=1,count do
++        local typ,ok=ordinaryRead(TaxiNodeGetType,i)
++        if not ok then nativeSelection.board=nil;return end
++        if typ=="CURRENT" or typ=="REACHABLE" then
++            local name,no=ordinaryRead(TaxiNodeName,i)
++            if not (no and type(name)=="string" and #name>0 and #name<=160 and name~="INVALID") then
++                nativeSelection.board=nil;return
++            end
++            names[i]={name=name,type=typ}
++            if typ=="CURRENT" then
++                if master then nativeSelection.board=nil;return end
++                master=i
++            end
++        elseif typ~="DISTANT" and typ~="UNREACHABLE" and typ~="NONE" then
++            nativeSelection.board=nil;return
++        end
++    end
++    if not master then nativeSelection.board=nil;return end
++    -- ID is independent optional evidence. Partial map rows can bind an
++    -- exact ordinary slot without requiring every other node/hop to load.
++    -- If no ID is proven, the label is still valid, but never learn an ETA.
++    local proofRows,projection
++    local api=C_TaxiMap
++    if id(chart) and type(api)=="table" then
++        local rows,ok=ordinaryRead(api.GetAllTaxiNodes,chart)
++        if ok and type(rows)=="table" and #rows<=512 then
++            if #rows>0 then proofRows=rows
++            else proofRows,projection=classicBoardRows(chart) end
++        end
++    end
++    if proofRows then
++        local found,duplicates={},{}
++        for _,r in ipairs(proofRows) do
++            if not (type(issecretvalue)=="function" and issecretvalue(r)) and type(r)=="table" then
++                local slot,node,name,state,layer=r.slotIndex,r.nodeID,r.name,r.state,r.isMapLayerTransition
++                if id(slot) and slot<=count and id(node)
++                    and not (type(issecretvalue)=="function" and (issecretvalue(name) or issecretvalue(state) or issecretvalue(layer)))
++                    and layer==false and names[slot] and ((state==0 and names[slot].type=="CURRENT") or (state==1 and names[slot].type=="REACHABLE"))
++                    and type(name)=="string" and (name==names[slot].name or name:match("^[^,]+")==names[slot].name) then
++                    if found[slot] or duplicates[node] then
++                        if duplicates[node] then found[duplicates[node]]=false end
++                        found[slot]=false
++                    else found[slot]=node;duplicates[node]=slot end
 +                end
-+            elseif not sameValue(current,row.applied) then preservePreference(spec,current) end
++            end
++        end
++        for slot,node in pairs(found) do if id(node) then names[slot].id=node end end
++    end
++    local b={map=chart,chartSource=chartSource,masterSlot=master,clockReader=source,
++        character=NQT.char,settings=NQT.db,side=side,guid=guid,taxiFrame=TaxiFrame,flightFrame=FlightMapFrame,
++        mapReader=mapReader,fallbackReader=GetTaxiMapID,api=api,reader=api and api.GetAllTaxiNodes,classicProjection=projection,
++        nodeType=TaxiNodeGetType,nodeName=TaxiNodeName,nodeCount=NumTaxiNodes,routeCount=GetNumRoutes,nodeSlot=TaxiGetNodeSlot}
++    nativeSelection.board={booking=b,slots=names,at=t,generation=nativeSelection.generation}
++    if nativeSelection.hookLegacyButtons then nativeSelection.hookLegacyButtons(names) end
++end
++function nativeSelection.selected(slot,t,source)
++    local b=nativeSelection.board
++    if not (currentBuild and build=="71619" and b and b.generation==nativeSelection.generation
++        and b.at<=t and b.booking.clockReader==source and sameBookingOwner(b.booking)
++        and (boardOpen==true and not b.closed or boardOpen==false and b.closed and t>=b.closed and t-b.closed<=1.5)) then return end
++    local map=boardChart(false)
++    if id(map) and id(b.booking.map) and map~=b.booking.map then return end
++    local a,d=b.slots[b.booking.masterSlot],b.slots[slot]
++    if not (a and d and d.type=="REACHABLE" and slot~=b.booking.masterSlot) then return end
++    -- An ordinary positive contradictory live slot is not the selected
++    -- board, even if a close is still pending. Cold nil/zero is allowed.
++    if boardOpen==true then
++        local name,ok=ordinaryRead(TaxiNodeName,slot)
++        if not ok or type(name)=="string" and name~="INVALID" and name~="" and name~=d.name then return end
++    end
++    return a,d,b.booking,b.slots
++end
++-- A classic board can legitimately expose only native names. If there is
++-- no chart identity at all, compare the two actual ordinary labels to the
++-- user's explicit directed spreadsheet names. Only a unique match per
++-- visible board station and faction earns a labelled nominal estimate.
++-- No lookups from a rejected/ambiguous chart and no learned ID/key.
++function nativeSelection.nameEstimate(a,d,slots,side)
++    if safe(GetLocale)~="enUS" or type(NQT.ForeverSuppliedTaxiRows)~="table" then return end
++    local function short(name) return name:match("^[^,]+") end
++    local from,to=short(a.name),short(d.name)
++    if not from or not to or from==to then return end
++    local countFrom,countTo=0,0
++    for _,r in pairs(slots) do
++        if short(r.name)==from then countFrom=countFrom+1 end
++        if short(r.name)==to then countTo=countTo+1 end
++    end
++    if countFrom~=1 or countTo~=1 then return end
++    local value,priority,matched=nil,0,false
++    for _,r in ipairs(NQT.ForeverSuppliedTaxiRows) do
++        if (r[2]==side or r[2]=="Neutral") and (r[3]==a.name or r[3]==from)
++            and (r[4]==d.name or r[4]==to) and (r[5]==false or minutes(r[5])) then
++            local p=r[2]==side and 2 or 1
++            if p>priority then value,priority,matched=r[5],p,true
++            elseif p==priority and value~=r[5] then matched=false end
++        end
++    end
++    if matched then return value end
++end
+ local recoverSlots
+ local function snapshot(opening,expected)
+     local retry=expected and expected.retry
+@@ -1766,6 +1886,33 @@ local function take(slot)
+     if not id(slot) then return end
+     if not t then t,source=clock() end
+     if not t then return end
++    local fallbackFrom,fallbackTo,fallbackProof,fallbackSlots=nativeSelection.selected(slot,t,source)
++    local fullBefore=current or status and status.board
++    local function fallback()
++        if not (fallbackFrom and fallbackTo and fallbackProof
++            and sameBookingOwner(fallbackProof)) then return waitForRide(t) end
++        local from,to=fallbackFrom.id,fallbackTo.id
++        -- A previously complete itinerary rejected by the existing
++        -- path may have conflicting hops or a revoked map witness.
++        -- Keep the ordinary selected label, but not its rejected timing.
++        local exact=not fullBefore and id(from) and id(to) and from~=to
++        local lost=onTaxi()==true and t or nil
++        if lost and unidentifiedAt and unidentifiedReader==source and unidentifiedTaxi==UnitOnTaxi
++            and t>=unidentifiedAt and t-unidentifiedAt<=.25 then lost=unidentifiedAt end
++        pending={at=lost or t,from=exact and from or nil,to=exact and to or nil,
++            fromName=fallbackFrom.name,toName=fallbackTo.name,side=fallbackProof.side,
++            requestClock=source,requestTaxi=UnitOnTaxi,lostAt=lost,lostClock=lost and source or nil,
++            booking=fallbackProof,suppliedEndpoints=exact==true}
++        if not exact and not fullBefore and not id(fallbackProof.map) then
++            pending.suppliedBase=nativeSelection.nameEstimate(fallbackFrom,fallbackTo,fallbackSlots,fallbackProof.side)
++        end
++        current,dormant,resumeProbe=nil,nil,nil
++        nativeSelection.board=nil
++        -- Actual boarding still requires native UnitOnTaxi true. The
++        -- optional ID pair can use the supplied endpoint table; no ID
++        -- means display the selected destination, not a guessed duration.
++        armTicks()
++    end
+     -- Prefer a still-open taxi read. The stock call may have closed the map before
+     -- this secure post-hook; the most recent verified open/close snapshot then wins.
+     local prior,phase,boardMap,boardMaster,boardMasterSlot,boardMasterName
+@@ -1806,7 +1953,7 @@ local function take(slot)
+         map,boardingAt,closing=selectedBoard(status.board,slot,t,source,status)
+         if map then statusUsed=nil end
+     end
+-    if not map or not map.at or t < map.at or (map.closed and (t < map.closed or t - map.closed > 1.5)) then return waitForRide(t) end
++    if not map or not map.at or t < map.at or (map.closed and (t < map.closed or t - map.closed > 1.5)) then return fallback() end
+     if currentBuild and map.booking and not sameBookingOwner(map.booking) then return waitForRide(t) end
+     if map.proof and safe(freshLateFlight,map)~=true then return waitForRide(t) end
+     local dst = map.slots[slot]
+@@ -1840,9 +1987,67 @@ local function take(slot)
+         requestClock=source,requestTaxi=taxiReader,lostAt=lost,lostClock=lost and source or nil,closing=closing,booking=map.booking,
+         suppliedEndpoints=dst.suppliedEndpoints==true }
+     current, dormant, resumeProbe = nil, nil, nil
++    nativeSelection.board=nil
+     armTicks()
+ end
+ 
++-- The normal selected TaxiButton has native PreClick and PostClick
++-- hooks. Read the exact displayed slot before the stock XML OnClick can
++-- remove its list, then observe the actual click afterward. This is a
++-- redundant read-only receipt when an addon replaced TakeTaxiNode's
++-- posthook; it never calls the booking function itself.
++nativeSelection.legacyHooks=setmetatable({},{__mode="k"})
++function nativeSelection.legacySlot(button)
++    if not (TaxiFrame and TaxiRouteMap and type(button)=="table"
++        and not (type(issecretvalue)=="function" and issecretvalue(button))
++        and safe(button.GetParent,button)==TaxiRouteMap and safe(TaxiRouteMap.GetParent,TaxiRouteMap)==TaxiFrame) then return end
++    local slot=safe(button.GetID,button)
++    if id(slot) and slot<=512 and rawequal(button,_G["TaxiButton"..slot]) then return slot end
++end
++function nativeSelection.hookLegacyButtons(names)
++    if not (TaxiFrame and TaxiRouteMap and safe(TaxiFrame.IsShown,TaxiFrame)==true) then return end
++    for slot,r in pairs(names) do
++        local button=r.type=="REACHABLE" and _G["TaxiButton"..slot]
++        if button and nativeSelection.legacySlot(button)==slot and type(button.HookScript)=="function" then
++            local h=nativeSelection.legacyHooks[button]
++            if not h then h={};nativeSelection.legacyHooks[button]=h end
++            if not h.pre and h.preAttempt~=nativeSelection.generation then
++                h.preAttempt=nativeSelection.generation
++                local ok,result=pcall(button.HookScript,button,"PreClick",function(b,mouse)
++                    h.receipt=nil
++                    if not enabled() or boardOpen~=true or (type(issecretvalue)=="function" and issecretvalue(mouse)) or mouse~="LeftButton"
++                        or nativeSelection.legacySlot(b)~=slot or safe(b.IsVisible,b)~=true
++                        or safe(TaxiNodeGetType,slot)~="REACHABLE" or onTaxi()~=false then return end
++                    -- The click has not yet reached the native booking.
++                    nativeSelection.capture(false)
++                    local board=nativeSelection.board
++                    if board and board.generation==nativeSelection.generation and board.slots[slot]
++                        and board.slots[slot].type=="REACHABLE" then
++                        local t,reader=clock()
++                        if t then h.receipt={slot=slot,at=t,reader=reader,gen=board.generation} end
++                    end
++                end)
++                h.pre=ok and not (type(issecretvalue)=="function" and issecretvalue(result)) and result~=false
++            end
++            if not h.post and h.postAttempt~=nativeSelection.generation then
++                h.postAttempt=nativeSelection.generation
++                local ok,result=pcall(button.HookScript,button,"PostClick",function(b,mouse)
++                    local r=h.receipt;h.receipt=nil
++                    if not r or (type(issecretvalue)=="function" and issecretvalue(mouse)) or mouse~="LeftButton" or not enabled() or r.gen~=nativeSelection.generation
++                        or nativeSelection.legacySlot(b)~=r.slot then return end
++                    local t,reader=clock()
++                    if not (t and reader==r.reader and t>=r.at and t-r.at<=1.5) then return end
++                    local global=lastGlobalBooking
++                    if global and global.slot==r.slot and global.reader==reader and global.at>=r.at and t-global.at<=1.5 then return end
++                    if pending or trip or dormant then return end
++                    take(r.slot)
++                end)
++                h.post=ok and not (type(issecretvalue)=="function" and issecretvalue(result)) and result~=false
++            end
 +        end
 +    end
 +end
- local function observeNativeChoices(eventName)
-     if not AT.db or changing or lueurConflict() then return end
-     if C_CVar and C_CVar.AreCVarsLoaded and read(C_CVar.AreCVarsLoaded)~=true then return end
-@@ -543,6 +580,16 @@ local function observeNativeChoices(eventName)
-         if event or not key and (row or note and not retired and not nativePreference(spec)) then
-             local current=cget(k)
-             if current then
-+                local eligible = AT.db.gathererObjectFeed==true and type(row)=="table"
-+                    and (spec==cvars[1] or spec==cvars.objectFeedSpec)
-+                    and not nativePreference(spec) and not startupRetried[k]
-+                    and not sameValue(current,row.applied)
-+                if event and eligible and not startupRestores[k] and platerStartupEcho() then
-+                    startupRestores[k]={spec=spec,row=row,value=current}
-+                elseif not event and startupRestores[k] and eligible and startupRestores[k].value==current then
-+                    -- Wait for next normal update, outside the setter/event.
-+                else
-+                if event then startupRestores[k]=nil end
-                 -- A native off event during the short preflight gap wins
-                 -- even though we don't yet have an ownership receipt.
-                 if event and spec==cvars.objectFeedSpec and not row and current=="0"
-@@ -557,6 +604,7 @@ local function observeNativeChoices(eventName)
-                 elseif retired then
-                     if not row then cvarNote(spec,"not-managed",current,true) end
-                 elseif nativePreference(spec) then cvarNote(spec,"native-choice",current,true) end
++
+ -- Native hooksecurefunc normally returns no value. A refused or opaque
+ -- compatibility wrapper must not promote an uninstalled callback to
+ -- the active generation. In particular, losing the early-landing hook
+@@ -1908,7 +2113,11 @@ local function pinBooking(pin,button)
+         and dst.id==node and dst.name==name and type(b.at)=="number" and t>=b.at
+         and ((boardOpen==true and not b.closed)
+             or (boardOpen==false and b.closed and t>=b.closed and t-b.closed<=1.5)
+-            or r and b==r.board and statusBookingCurrent(r,t,boardOpen==false))) then return end
++            or r and b==r.board and statusBookingCurrent(r,t,boardOpen==false))) then
++        local a,d,proof=nativeSelection.selected(slot,t,reader)
++        if not (a and d and proof and (d.name==name or name:match("^[^,]+")==d.name)
++            and (not d.id or d.id==node)) then return end
++    end
+     take(slot)
+ end
+ -- MapCanvas 71619 dispatches pin:OnClick on the actual pooled pin, and
+@@ -1979,6 +2188,8 @@ end
+ -- can consume this one short-lived, fully repeated itinerary.
+ local hoverHook,hoverToken
+ local function observeTaxiButton(button)
++    if enabled() and boardOpen==true and nativeSelection.legacySlot(button)
++        and safe(button.IsVisible,button)==true and onTaxi()==false then nativeSelection.capture(false) end
+     local c=coldBoard
+     if not (c and c.legacy and boardOpen and not current) then return end
+     c.hover=nil
+@@ -2051,7 +2262,7 @@ local function getHooks(freshBoard)
+             local ok = acceptedHook(host, "SetMapID", function()
+                 if mapHookToken==token and hookedMap==host and FlightMapFrame==host
+                     and host.SetMapID==mapHookMethod and enabled() and boardOpen then
+-                    statusBookingRevision=statusBookingRevision+1;snapshot()
++                    statusBookingRevision=statusBookingRevision+1;nativeSelection.capture(false);snapshot()
+                 end
+             end)
+             if ok then hookedMap,mapHookMethod,mapHookToken=host,host.SetMapID,token;hookAttempts.map=nil
+@@ -2192,23 +2403,39 @@ flightEvent=function(_, event, initialLogin, reloading)
+         end
+         if resumeProbe and (resumeProbe.nativeBoard or resumeProbe.boardClose or resumeProbe.dormantRecovery) then endTrip() end
+         current, dormant, boardOpen = nil, nil, true
++        nativeSelection.generation=nativeSelection.generation+1
++        nativeSelection.board=nil
+         if pending then
+             pending.cancelled=true
+             pending.from,pending.to,pending.fromName,pending.toName=nil,nil,nil,nil
+         end
+         if enabled() then
++            nativeSelection.capture(true)
++            if C_Timer and type(C_Timer.After)=="function" then
++                local generation=nativeSelection.generation
++                for _,delay in ipairs({.08,.25}) do
++                    safe(C_Timer.After,delay,function()
++                        if generation==nativeSelection.generation and boardOpen==true and not pending and not trip then
++                            nativeSelection.capture(false)
++                        end
++                    end)
 +                end
++            end
+             snapshot(true)
+-            if coldBoard and currentBuild and build=="71619" and id(initialLogin)
++            if currentBuild and build=="71619" and id(initialLogin)
+                 and Enum and Enum.UIMapSystem and initialLogin==Enum.UIMapSystem.Taxi then
+-                local _,reader=clock()
+-                coldBoard.legacy=reader
+-                coldBoard.taxiFrame,coldBoard.flightFrame=coldBoard.view,coldBoard.flightView
++                if coldBoard then
++                    local _,reader=clock()
++                    coldBoard.legacy=reader
++                    coldBoard.taxiFrame,coldBoard.flightFrame=coldBoard.view,coldBoard.flightView
++                end
+                 observeLegacyBoard()
+             end
+             probeColdFlightBoard()
+         end
+     elseif event == "TAXI_NODE_STATUS_CHANGED" then
+         if enabled() and boardOpen then
++            nativeSelection.capture(false)
+             -- Delayed addon wrappers can replace the booking global after
+             -- TAXIMAP_OPENED. Rebind its secure hook on this native board
+             -- event before reading the fresh exact itinerary.
+@@ -2265,6 +2492,7 @@ flightEvent=function(_, event, initialLogin, reloading)
              end
          end
-     end
-@@ -1623,6 +1671,7 @@ local function tick(_,dt)
-     if cvarElapsed>=.5 then
-         cvarElapsed=0
-         if not lueurConflict() then
-+            settleStartupRestores()
-             retryReadiness()
-             if sessionPaused and nativeAvailable() then sessionPaused=false end
-             if not started then if outOfCombat() then apply() end else recoverNative() end
-@@ -1721,7 +1770,9 @@ end
- function AT.GetGathererFeedChoice()
-     -- A checked box must not prevent an explicit Enable click when a
-     -- known ordinary native mode does not provide the Interact feed.
--    if enabled() and inWorld and not lueurConflict() and interactNotAlways() then return false end
-+    if enabled() and inWorld then
-+        if interactNotAlways() or cget("SoftTargetIconGameObject")=="0" then return false end
-+    end
-     return cvars.objectOpted()==true and not cvars.feedBlocked()
- end
- -- Called only for a new explicit Enable Gatherer checkbox click, not on
-@@ -1729,9 +1780,14 @@ end
- -- ownership. Never reinterpret a previous explicit feed-off choice or
- -- native setting change as fresh permission.
- function AT.PrepareGathererEnable()
--    if not enabled() or not inWorld or lueurConflict() or AT.db.gathererObjectFeed~=nil
--        or nativePreference(cvars[1]) or nativePreference(cvars.objectFeedSpec) then return end
--    AT.db.gathererObjectFeed=true
-+    if not enabled() or not inWorld or lueurConflict() or AT.db.gathererObjectFeed==false then return end
-+    -- A fresh explicit Enable click can rearm an opted-in native feed.
-+    -- A previous explicit feed-off choice still wins, and login never calls this.
-+    if interactNotAlways() or cget(cvars.objectFeedSpec[1])=="0" then
-+        AT.SetGathererObjectFeed(true)
-+    elseif AT.db.gathererObjectFeed==nil and not nativePreference(cvars[1]) and not nativePreference(cvars.objectFeedSpec) then
-+        AT.db.gathererObjectFeed=true
-+    end
- end
- function AT.GetGathererFeedStatus()
-     if not enabled() or not inWorld then return "Gatherer inactive",false end
-@@ -1745,7 +1801,9 @@ function AT.GetGathererFeedStatus()
-     if not ordinary(C_CVar) or provider~=C_CVar or getter~=skillField(provider,"GetCVar") then return "Native feed unverified",false end
-     local external=lueurState()
-     if interact==nil or icon==nil then return "Native feed unverified",false end
--    if interact=="0" or interact==0 then return "Enable Interact in WoW",false end
-+    if interact=="0" or interact==0 then
-+        return external==true and "Interact off - check Lueur" or external==nil and "Interact off - owner unknown" or "Native Interact off",false
-+    end
-     if interact~=3 and interact~="3" then return "Check WoW Interact mode",false end
-     if icon==0 or icon=="0" then
-         if external==nil then return "Feed off - owner unknown",false end
-@@ -1761,7 +1819,7 @@ end
- function AT.SetGathererObjectFeed(value)
-     if not AT.db or type(value)~="boolean" then return end
-     local interactOff=value and interactNotAlways()
--    local rearm=value and (cvars.feedBlocked() or interactOff)
-+    local rearm=value and (cvars.feedBlocked() or interactOff or cget(cvars.objectFeedSpec[1])=="0")
-     if (cvars.objectOpted()==true)==value and not rearm then return end
-     if rearm then
-         -- The native value is already back to zero. A stale lease must not
-@@ -1773,6 +1831,7 @@ function AT.SetGathererObjectFeed(value)
+         local wasOpen=boardOpen==true
++        if wasOpen and nativeSelection.board then nativeSelection.board.closed=clock() end
+         local r=statusColdBooking
+         local statusAt=clock()
+         if not (wasOpen and statusBookingCurrent(r,statusAt,false,true)) then r=nil end
+@@ -2432,6 +2660,7 @@ flightEvent=function(_, event, initialLogin, reloading)
+             end
          end
+     elseif event == "PLAYER_ENTERING_WORLD" then
++        nativeSelection.board=nil;nativeSelection.generation=nativeSelection.generation+1
+         local riding=loadingRide
+         loadingRide=nil
+         if riding and (type(issecretvalue)=="function" and (issecretvalue(initialLogin) or issecretvalue(reloading))
+diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
+index e4234e0..91fdfba 100644
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -31479,12 +31479,30 @@ end
+ -- guide checks only the player's chart, never the user's world map.
+ -- For a few seconds after arrival, compare just local starter witnesses
+ -- so a late POI batch can recover even without a second game event.
++-- Top 10 is an overview, not the location-following Journey. Preserve its
++-- visible comparison on travel; an explicit drilldown or genuine data change
++-- still uses the existing exact chart/quest lifecycle.
++function AT.IsLevelingRankOverview(self)
++    local view=self and self.batchView
++    return view and self:IsShown() and view.IsTopZonesShown and view:IsTopZonesShown()
++        and view.GetLevelingUnlockScope and view:GetLevelingUnlockScope()~=nil
++        and self.result~=nil
++end
++function AT.IsLevelingRankLocationEvent(self,event)
++    if not AT.IsLevelingRankOverview(self) then return false end
++    if event=="ZONE_CHANGED" or event=="ZONE_CHANGED_NEW_AREA" or event=="ZONE_CHANGED_INDOORS" then return true end
++    -- POIs on a newly entered chart are location evidence. The same
++    -- character's actual accept/turn-in/log/level notifications still
++    -- refresh the ranking and its relevant quest evidence.
++    return event=="QUEST_POI_UPDATE" and safe(M and M.GetBestMapForUnit,"player")~=self.result.rawPlayerMap
++end
+ function AT.FollowLevelingLocation(self)
+     local snap=self.result
+     if not snap or self:HasQueuedGuideCensus() or not self:IsShown() then return end
+     if AT.RefreshVisibleLevelingPlayerLevel(self) then return true end
+     if not positive(snap.level) then return end
+     local raw=safe(M and M.GetBestMapForUnit,"player")
++    if AT.IsLevelingRankOverview(self) and raw~=snap.rawPlayerMap then return end
+     local probe=self.levelingProbe
+     if not probe or probe.map~=snap.currentMap or probe.raw~=snap.rawPlayerMap then
+         probe={map=snap.currentMap,raw=snap.rawPlayerMap,left=5};self.levelingProbe=probe
+@@ -31502,7 +31520,7 @@ function AT.FollowLevelingLocation(self)
+         probe.transient=true;return true -- tolerate one nil frame during a handoff
      end
-     cvars.feedDeferrals=0
-+    startupLeaseAt=nil;startupRestores={};startupRetried={}
-     AT.db.gathererObjectFeed=value
-     AT.db.gathererObjectFeedSawNative=nil
-     cvars.objectAttempted=false;cvars.objectRestoreAttempted=false
+     probe.transient=nil
+-    if not changed and positive(raw) then
++    if not changed and positive(raw) and not AT.IsLevelingRankOverview(self) then
+         local zone,name=AT.GetLevelGuidePlayerZoneChart(raw)
+         changed=zone and (zone~=snap.currentMap or validName(name) and name~=snap.currentPlaceName)
+             or not zone and field(mapInfo(raw),"mapType")==4 and snap.currentPlaceID
+@@ -34242,6 +34260,7 @@ local function buildWindow()
+         end
+         -- A pin or native tracker change affects ownership and route
+         -- controls, not eligibility, objective progress or the catalog.
++        if AT.IsLevelingRankLocationEvent(w,event) then return end
+         queueRefresh(false,event=="USER_WAYPOINT_UPDATED" or event=="SUPER_TRACKING_CHANGED")
+         -- Progress only on the existing payout refresh, not a second read
+         -- or a receipt that can survive another window, trip or character.
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index 6fa55cc..ec273b8 100644
+index ec273b8..ed97666 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2560
-+## Version: 1.5.2561
+-## Version: 1.5.2561
++## Version: 1.5.2562
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Options.lua b/NQT/Options.lua
-index 9865259..52b1b26 100644
---- a/NQT/Options.lua
-+++ b/NQT/Options.lua
-@@ -10,6 +10,9 @@ local gatherFeedStatus
- function AT.RefreshGathererFeedStatus()
-     if gatherFeedStatus and gatherFeedStatus:IsVisible() and AT.GetGathererFeedStatus then
-         gatherFeedStatus:SetText((AT.GetGathererFeedStatus()))
-+        if checks and checks.gathererObjectFeed and AT.GetGathererFeedChoice then
-+            checks.gathererObjectFeed:SetChecked(AT.GetGathererFeedChoice())
-+        end
-     end
- end
- local killShapeButtons={}
-@@ -633,13 +636,14 @@ local function buildPanel()
-     settingsCard(finder,"Group Finder Filters",12,-72,550,119)
-     settingsCard(finder,"Browse Results",12,-201,550,98)
-     settingsCard(gather,"Gathering",12,-66,550,66)
--    settingsCard(gather,"Marker Style",12,-142,550,158)
-+    settingsCard(gather,"Marker Style",12,-142,550,162)
-     settingsCard(gather,"Live Preview",12,-310,273,272)
-     settingsCard(gather,"Object Filters",295,-310,267,272)
-     settingsCard(gather,"How It Works",12,-590,550,100)
--    local function option(page, key, label, y, hint, x, width)
--        local check = CreateFrame("CheckButton", nil, page, "UICheckButtonTemplate")
--        check:SetPoint("TOPLEFT", x or 14, controlY(y))
-+    local function option(page, key, label, y, hint, x, width, card)
-+        local check = CreateFrame("CheckButton", nil, card or page, "UICheckButtonTemplate")
-+        if card then check:SetPoint("TOPLEFT",page,"TOPLEFT",x or 14,controlY(y))
-+        else check:SetPoint("TOPLEFT", x or 14, controlY(y)) end
-         check:SetSize(30, 30)
-         local text = check:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-         text:SetPoint("LEFT", check, "RIGHT", 5, 0)
-@@ -770,16 +774,16 @@ local function buildPanel()
-     local gearCard=characterCard(-66,-241,"EQUIPPED GEAR")
-     local statsCard=characterCard(-251,-434,"STATS & LAYOUT")
-     option(character,"characterGearILVL","Enable Ilvl on Gear",-20,
--        "Show each equipped item's effective item level at the bottom center of its icon in your Character window.",26,500)
-+        "Show each equipped item's effective item level at the bottom center of its icon in your Character window.",26,500,gearCard)
-     option(character,"characterShowEnchants","Enable Show Enchants",-55,
--        "Show enchant names beside equipped gear. Red marks a confirmed missing enchant or gem; green marks an applied enchant.",26,500)
--    shellText(character,"Green: applied enchant. Red: missing enchant or gem.",61,-169,13,{.78,.72,.61})
-+        "Show enchant names beside equipped gear. Red marks a confirmed missing enchant or gem; green marks an applied enchant.",26,500,gearCard)
-+    shellText(gearCard,"Green: applied enchant. Red: missing enchant or gem.",47,-103,13,{.78,.72,.61})
-     option(character,"characterStatsEdit","Enable Stats Edit",-176,
--        "Turn on NQT's customizable Character stats pane. Use the gear next to the Pet tab in the Character window to choose what is shown. Turning this off restores the default pane.",26,254)
-+        "Turn on NQT's customizable Character stats pane. Use the gear next to the Pet tab in the Character window to choose what is shown. Turning this off restores the default pane.",26,254,statsCard)
-     option(character,"characterWeaponSkill","Show Weapon Skill",-176,
--        "Show a Weapon Skill section below Weapons in NQT Stats when WoW reports the equipped weapon's current skill. Requires Enable Stats Edit.",305,224)
-+        "Show a Weapon Skill section below Weapons in NQT Stats when WoW reports the equipped weapon's current skill. Requires Enable Stats Edit.",305,224,statsCard)
-     option(character,"characterStatsWide","Enable Drop Down Stats",-207,
--        "Extend the Character window downward for more stats. In Edit, drag section headings to reorder them or move them between the side and lower panels.",26,500)
-+        "Extend the Character window downward for more stats. In Edit, drag section headings to reorder them or move them between the side and lower panels.",26,500,statsCard)
-     shellText(character,"Text size and spacing apply to the NQT stats panel only.",26,-417,13,{.78,.72,.61})
-     shellText(character,"These options affect your Character window, not the group item-level list.",20,-449,13,{.78,.72,.61})
-     option(bags,"bagItemLocks","Enable item locks",-24,"Ctrl-right-click an item in your bags to lock or unlock it.")
-@@ -1209,9 +1213,19 @@ local function buildPanel()
-             refreshPanel()
-         end,false,"Select this marker for detected gathering objects.")
-         gatherStyleButtons[key]=b
-+        b:SetHeight(40)
-         if AT.CreateGathererPreview then
--            local preview=AT.CreateGathererPreview(gather,key)
--            if preview then preview:SetPoint("CENTER",b,"TOP",0,35) end
-+            local preview=AT.CreateGathererPreview(b,key)
-+            if preview then
-+                preview:SetScale(.27)
-+                preview:ClearAllPoints()
-+                preview:SetPoint("CENTER",b,"LEFT",20,0)
-+                local label=b:GetFontString()
-+                if label then
-+                    label:ClearAllPoints();label:SetPoint("LEFT",b,"LEFT",38,0)
-+                    label:SetWidth(109);label:SetJustifyH("LEFT")
-+                end
-+            end
-         end
-     end
-     local function chooseGathererColor(key)
-@@ -1231,8 +1245,13 @@ local function buildPanel()
-     end
-     for i,spec in ipairs({{"arrow","Arrow color"},{"circle","Circle color"},{"triangle","Triangle color"}}) do
-         local key=spec[1]
--        local b=setupButton(gather,spec[2],151,19+(i-1)*165,-120,function() chooseGathererColor(key) end,false,"Set an independent marker color.")
-+        local b=setupButton(gather,spec[2],151,19+(i-1)*165,-125,function() chooseGathererColor(key) end,false,"Set an independent marker color.")
-         local swatch=b:CreateTexture(nil,"OVERLAY");swatch:SetSize(15,15);swatch:SetPoint("LEFT",b,"LEFT",9,0)
-+        local label=b:GetFontString()
-+        if label then
-+            label:ClearAllPoints();label:SetPoint("LEFT",b,"LEFT",30,0)
-+            label:SetWidth(116);label:SetJustifyH("LEFT")
-+        end
-         gatherColorSwatches[key]=swatch
-     end
-     sizeSlider("gathererMarkerSize","Marker size",-160,64,160,1,112," px",

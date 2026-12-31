@@ -31479,12 +31479,30 @@ end
 -- guide checks only the player's chart, never the user's world map.
 -- For a few seconds after arrival, compare just local starter witnesses
 -- so a late POI batch can recover even without a second game event.
+-- Top 10 is an overview, not the location-following Journey. Preserve its
+-- visible comparison on travel; an explicit drilldown or genuine data change
+-- still uses the existing exact chart/quest lifecycle.
+function AT.IsLevelingRankOverview(self)
+    local view=self and self.batchView
+    return view and self:IsShown() and view.IsTopZonesShown and view:IsTopZonesShown()
+        and view.GetLevelingUnlockScope and view:GetLevelingUnlockScope()~=nil
+        and self.result~=nil
+end
+function AT.IsLevelingRankLocationEvent(self,event)
+    if not AT.IsLevelingRankOverview(self) then return false end
+    if event=="ZONE_CHANGED" or event=="ZONE_CHANGED_NEW_AREA" or event=="ZONE_CHANGED_INDOORS" then return true end
+    -- POIs on a newly entered chart are location evidence. The same
+    -- character's actual accept/turn-in/log/level notifications still
+    -- refresh the ranking and its relevant quest evidence.
+    return event=="QUEST_POI_UPDATE" and safe(M and M.GetBestMapForUnit,"player")~=self.result.rawPlayerMap
+end
 function AT.FollowLevelingLocation(self)
     local snap=self.result
     if not snap or self:HasQueuedGuideCensus() or not self:IsShown() then return end
     if AT.RefreshVisibleLevelingPlayerLevel(self) then return true end
     if not positive(snap.level) then return end
     local raw=safe(M and M.GetBestMapForUnit,"player")
+    if AT.IsLevelingRankOverview(self) and raw~=snap.rawPlayerMap then return end
     local probe=self.levelingProbe
     if not probe or probe.map~=snap.currentMap or probe.raw~=snap.rawPlayerMap then
         probe={map=snap.currentMap,raw=snap.rawPlayerMap,left=5};self.levelingProbe=probe
@@ -31502,7 +31520,7 @@ function AT.FollowLevelingLocation(self)
         probe.transient=true;return true -- tolerate one nil frame during a handoff
     end
     probe.transient=nil
-    if not changed and positive(raw) then
+    if not changed and positive(raw) and not AT.IsLevelingRankOverview(self) then
         local zone,name=AT.GetLevelGuidePlayerZoneChart(raw)
         changed=zone and (zone~=snap.currentMap or validName(name) and name~=snap.currentPlaceName)
             or not zone and field(mapInfo(raw),"mapType")==4 and snap.currentPlaceID
@@ -34242,6 +34260,7 @@ local function buildWindow()
         end
         -- A pin or native tracker change affects ownership and route
         -- controls, not eligibility, objective progress or the catalog.
+        if AT.IsLevelingRankLocationEvent(w,event) then return end
         queueRefresh(false,event=="USER_WAYPOINT_UPDATED" or event=="SUPER_TRACKING_CHANGED")
         -- Progress only on the existing payout refresh, not a second read
         -- or a receipt that can survive another window, trip or character.

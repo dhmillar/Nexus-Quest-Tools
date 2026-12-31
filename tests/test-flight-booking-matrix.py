@@ -9,9 +9,9 @@ for side,part in [('Alliance',bank.split('Alliance={',1)[1].split('Horde={',1)[0
   a,b,c,d=rows[int(i)]; assert seconds==d,(i,seconds,d); items.append(dict(side=side,from_=int(fr),to=int(to),fromName=b,toName=c,seconds=seconds))
 print('directional entries',len(items),collections.Counter(x['side'] for x in items))
 errors=[];counts=collections.Counter()
-for mode in ['normal','long','nochart','status','statusnochart','partial','classic','classicalias']:
+for mode in ['normal','long','nochart','status','statusnochart','partial','classic','classicalias','nativeLabelsOnly','nativePartial','nativeLegacyNoGlobal']:
  for r in items:
-  p={**r,'from':r['from_']};lua=LuaRuntime(unpack_returned_tuples=True); fn=lua.eval('assert(loadfile(...))',fixture); actual=fn(str(root),mode,lua.table_from(p)); seconds=r['seconds']; target=r['toName']; expected=(f'~{int(seconds)//60}:{int(seconds)%60:02}' if seconds!='false' else 'TBD · recording flight')
+  p={**r,'from':r['from_']};lua=LuaRuntime(unpack_returned_tuples=True); fn=lua.eval('assert(loadfile(...))',fixture); actual=fn(str(root),mode,lua.table_from(p)); seconds=r['seconds']; target=r['toName']; expected=(f'~{int(seconds)//60}:{int(seconds)%60:02}' if seconds!='false' else ('TBD · duration unknown' if mode in ('nativeLabelsOnly','nativeLegacyNoGlobal') else 'TBD · recording flight'))
   heading='Flying to '+target
   if heading not in actual or expected not in actual: errors.append((mode,r,expected,actual))
   else: counts[mode]+=1
@@ -21,8 +21,15 @@ def scenario(mode):
     return lua.eval('assert(loadfile(...))',fixture)(str(root),mode)
 for mode in ('normal','long','nochart','status','statusnochart','partial','alias','classic','classicalias'):
     a=scenario(mode); assert 'Flying to Thunder Bluff' in a and '~3:44' in a,(mode,a)
-for mode in ('wrongscope','opaque','duplicate','classicambiguous','hopconflict'):
+for mode in ('wrongscope','duplicate'):
     a=scenario(mode);assert 'Destination unavailable' in a and 'Flying to' not in a,(mode,a)
+# The old full itinerary gate still rejects these. The exact ordinary
+# selected native slot label is now independently valid; no estimate,
+# route identity, or learned sample is attached to rejected evidence.
+for mode in ('opaque','classicambiguous','hopconflict'):
+    a=scenario(mode);assert 'Flying to Thunder Bluff' in a and 'Duration unavailable' in a and '~3:44' not in a,(mode,a)
+for mode in ('nativeLabelsOnly','nativePartial','nativeLegacyNoGlobal'):
+    a=scenario(mode);assert 'Flying to Thunder Bluff' in a and '~3:44' in a,(mode,a)
 assert '~4:29' in scenario('multihop')
 a=scenario('tbd');assert 'TBD · recording flight' in a and '71619:Horde:0:endpoint:13>3203=80.2' in a and '~1:20' in a,a
 assert scenario('tbdEarly').endswith('/ saved ')
