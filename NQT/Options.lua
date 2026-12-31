@@ -1420,13 +1420,15 @@ local function syncFinderChoice(owner,key,startup)
     local current,stored=finderChoices()
     return current==key and stored==key
 end
--- Only the player's settings click can request an assignment. Mirror the
--- stock self-menu eligibility and let the restricted API decide permission.
+-- The user explicitly selected a persistent preferred role. A bounded
+-- lifecycle reapply uses the same native self-menu eligibility and never
+-- attempts to bypass a restriction or overwrite the saved preference.
 local function requestSelfRole(key)
     if AT.GetPreferredRole()~=key or miniRead(InCombatLockdown)~=false
         or miniRead(IsInGroup)~=true or not roleIdentityOpen() then return end
     local old=roleAssigned()
-    if not old or old==key or miniRead(CanShowSetRoleButton)~=true
+    if old==key then return "matched" end
+    if not old or miniRead(CanShowSetRoleButton)~=true
         or miniRead(roleRead(C_Scenario,"IsInScenario"))~=false
         or miniRead(roleRead(_G,"HasLFGRestrictions"))~=false
         or miniRead(UnitInPartyIsAI,"player")~=false then return end
@@ -1440,11 +1442,56 @@ local function requestSelfRole(key)
     local enum=roleRead(roleRead(Enum,"LFGRole"),key=="DAMAGER" and "Damage" or roleKeys[key])
     if type(enum)~="number" or miniRead(issecurevariable,_G,"UnitSetRoleEnum")~=true
         or miniRead(InCombatLockdown)~=false or AT.GetPreferredRole()~=key then return end
-    miniRead(UnitSetRoleEnum,"player",enum)
+    local result=miniRead(UnitSetRoleEnum,"player",enum)
+    if result==true then return "requested" end
+    if result==false then return "refused" end
 end
 function preferredRole.build(card)
     local buttons,observed={},{}
     local pending
+    local lifecycle=0
+    local groupState,worldSeen,roleDeferred
+    local function cancelReapply() lifecycle=lifecycle+1;roleDeferred=nil end
+    local function reapplyOnJoin()
+        cancelReapply()
+        local ticket,owner,key=lifecycle,AT.char,AT.GetPreferredRole()
+        if not key or not AT.db or AT.db.enabled~=true or not rawequal(owner,AT.char) then return end
+        local blocked=false
+        local function attempt()
+            if blocked or ticket~=lifecycle or not rawequal(owner,AT.char)
+                or AT.GetPreferredRole()~=key or not AT.db or AT.db.enabled~=true or pending then return end
+            if miniRead(IsInGroup)~=true then return end
+            if miniRead(InCombatLockdown)==true then roleDeferred=ticket;return end
+            roleDeferred=nil
+            syncFinderChoice(owner,key,false)
+            local result=requestSelfRole(key)
+            -- A native refusal is definitive for this group-entry ticket.
+            -- There is no polling or retry storm, and no protected bypass.
+            if result=="refused" then blocked=true end
+        end
+        -- The client can deliver the assigned role after the first roster
+        -- event. Native requests are bounded to two delayed checks.
+        local timer=C_Timer and C_Timer.After
+        if type(timer)=="function" then
+            miniRead(timer,.5,attempt)
+            miniRead(timer,2,attempt)
+        else attempt() end
+    end
+    local function groupLifecycle(event,initial,reload)
+        local grouped=miniRead(IsInGroup)
+        if type(grouped)~="boolean" then return end
+        local first=event=="PLAYER_ENTERING_WORLD" and (not worldSeen or initial==true or reload==true)
+        if event=="PLAYER_ENTERING_WORLD" then worldSeen=true end
+        if first or grouped~=groupState then
+            groupState=grouped
+            if grouped then reapplyOnJoin()
+            else
+                cancelReapply()
+                local key=AT.GetPreferredRole()
+                if key then syncFinderChoice(AT.char,key,false) end
+            end
+        end
+    end
     local statusLine=shellText(card,"",13,-80,13,{.78,.72,.61})
     preferredRole.card=card
     local help=shellText(card,"",13,-103,12,{.78,.72,.61})
@@ -1468,9 +1515,9 @@ function preferredRole.build(card)
         statusLine:SetText(key and ("Preferred: "..roleKeys[key]..finder..suffix)
             or "Choose your role for this character.")
         if assigned and assigned~=key and key then
-            help:SetText("Click "..roleKeys[key].." to request it again, or use Set Role on your portrait.")
+            help:SetText("Preferred role saved; your current group has a different assignment. Click to reapply.")
         else
-            help:SetText("Click to set one Finder role. Your group may assign you a different role.")
+            help:SetText("Automatically requests your saved role on login and group join when the game permits.")
         end
     end
     local function save(owner,key,groupOnly)
@@ -1481,13 +1528,11 @@ function preferredRole.build(card)
             owner.preferredRole=key
             preferredRole.refreshBadge()
         end
-        -- The grouped listing radio assigns the player, not the solo Finder checkboxes.
-        if groupOnly then
-            if rolePublic(owner.groupRolePreference) and owner.groupRolePreference~=key then owner.groupRolePreference=key end
-        else
-            if rolePublic(owner.groupRolePreference) and owner.groupRolePreference~=nil then owner.groupRolePreference=nil end
-            syncFinderChoice(owner,key,false)
-        end
+        cancelReapply()
+        -- Every explicit self choice is the durable preference, whether
+        -- it came from Character settings, the portrait, list or role poll.
+        if rolePublic(owner.groupRolePreference) and owner.groupRolePreference~=nil then owner.groupRolePreference=nil end
+        syncFinderChoice(owner,key,false)
         if card:IsVisible() then draw() end
     end
     local function selected(context,key,groupOnly)
@@ -1619,11 +1664,16 @@ function preferredRole.build(card)
     card:HookScript("OnShow",draw)
     card:SetScript("OnEvent",function(_,event,changed,source,old,new)
         if event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_REGEN_DISABLED" then observed.pick=nil end
+        if event=="PLAYER_ENTERING_WORLD" or event=="GROUP_ROSTER_UPDATE" or event=="PLAYER_ROLES_ASSIGNED" then
+            groupLifecycle(event,changed,source)
+        end
         if event~="ADDON_LOADED" and card:IsVisible() and type(IsInGroup)=="function" then draw() end
         if event=="LFG_LIST_ROLE_UPDATE" or event=="PLAYER_ROLES_ASSIGNED" or event=="PLAYER_REGEN_DISABLED" then return end
         if event=="ADDON_LOADED" then
             if type(issecretvalue)=="function" and not issecretvalue(changed) and (changed=="Blizzard_UnitPopupShared" or changed=="Blizzard_Menu" or changed=="Blizzard_GroupFinder_VanillaStyle") then connect() end
         elseif event=="PLAYER_REGEN_ENABLED" then
+            if roleDeferred==lifecycle and miniRead(IsInGroup)==true then reapplyOnJoin() end
+            if miniRead(IsInGroup)==false and AT.GetPreferredRole() then syncFinderChoice(AT.char,AT.GetPreferredRole(),false) end
             if not (observed.TANK and observed.HEALER and observed.DAMAGER and observed.listing) then connect() end
             preferredRole.refreshBadge()
         elseif event=="ROLE_CHANGED_INFORM" then
@@ -1663,9 +1713,10 @@ function preferredRole.build(card)
     end
     connect()
     local preferred=AT.GetPreferredRole()
-    if preferred and rolePublic(AT.char.groupRolePreference) and AT.char.groupRolePreference~=preferred then
-        syncFinderChoice(AT.char,preferred,true)
-    end
+    if preferred then syncFinderChoice(AT.char,preferred,false) end
+    -- Options is built at login; if the group already exists, request
+    -- once the native roster/role state is available.
+    groupLifecycle("INIT")
     draw()
 end
 

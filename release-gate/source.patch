@@ -1,1129 +1,1477 @@
---- a/NQT/CharacterGear.lua
-+++ b/NQT/CharacterGear.lua
-@@ -1459,7 +1459,8 @@
-     local old=receipt[id]
-     if available and observed==wanted and (kind=="event" or wanted~=nil or observed==nil)
-         or not available and old and old.confirmed and old.wanted==wanted then
--        receipt[id]={confirmed=true,wanted=wanted};return true
-+        if not (old and old.confirmed and old.wanted==wanted) then receipt[id]={confirmed=true,wanted=wanted} end
-+        return true
-     end
-     -- Missing native script readback is distinguishable from nil. A
-     -- present script reader that throws/returns opaque is not evidence
-@@ -1479,10 +1480,28 @@
- local gearEvents={"ADDON_LOADED","PLAYER_EQUIPMENT_CHANGED","UNIT_INVENTORY_CHANGED","ITEM_DATA_LOAD_RESULT","GET_ITEM_INFO_RECEIVED",
-     "PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","UI_SCALE_CHANGED","DISPLAY_SIZE_CHANGED"}
- local gearReceipt,gearCallback={},nil
--local function syncGearObserver(wanted)
-+local gearAuditAt,gearAuditClock,gearAuditGetter,gearAuditScript
-+local function syncGearObserver(wanted,irrelevantMetadata)
-     if not driver then return end
-+    -- The global item-cache broadcast also fires for auction scans.
-+    -- No unrelated item can affect an equipped badge. Match the bag
-+    -- observer's bounded drift audit, but keep relevant/native lifecycle
-+    -- events immediate. These are our own observer's readbacks only.
-+    local clock,now=GetTime,nativeTime()
-+    local readersOK,getter,script=pcall(function()return driver.IsEventRegistered,driver.GetScript end)
-+    if irrelevantMetadata and wanted and now and gearAuditAt and plain(clock) and readersOK
-+        and plain(getter) and type(getter)=="function" and plain(script) and type(script)=="function" and rawequal(clock,gearAuditClock)
-+        and rawequal(getter,gearAuditGetter) and rawequal(script,gearAuditScript)
-+        and now>=gearAuditAt and now-gearAuditAt<.5 then return end
-     observerWrite(driver,gearReceipt,"script","OnEvent",wanted and gearCallback or nil)
-     for _,event in ipairs(gearEvents)do observerWrite(driver,gearReceipt,"event",event,wanted) end
-+    local currentOK,currentGetter,currentScript=pcall(function()return driver.IsEventRegistered,driver.GetScript end)
-+    if wanted and now and readersOK and currentOK and plain(clock) and plain(GetTime) and rawequal(clock,GetTime)
-+        and plain(getter) and type(getter)=="function" and plain(script) and type(script)=="function"
-+        and plain(currentGetter) and plain(currentScript) and rawequal(getter,currentGetter)
-+        and rawequal(script,currentScript) then
-+        gearAuditAt,gearAuditClock,gearAuditGetter,gearAuditScript=now,clock,getter,script
-+    else gearAuditAt,gearAuditClock,gearAuditGetter,gearAuditScript=nil,nil,nil,nil end
- end
- function AT.RefreshCharacterGear()
-     local checkLevel,checkDetail=toggles()
-@@ -1501,6 +1520,11 @@
-         gearCallback=function(_,event,itemID,ok)
-             local level,detail=toggles()
-             if not watching or not (level or detail) then return end
-+            local metadata=event=="ITEM_DATA_LOAD_RESULT" or event=="GET_ITEM_INFO_RECEIVED"
-+            if metadata and not (plain(itemID) and plain(ok) and items[itemID]) then
-+                syncGearObserver(true,true)
-+                return
-+            end
-             syncGearObserver(true)
-             if event=="PLAYER_REGEN_DISABLED" then
-                 combatEvent=true;revision=revision+1;queued=false;queueFallbackAt=nil;gearSettlement=nil
---- a/NQT/FlightCountdown.lua
-+++ b/NQT/FlightCountdown.lua
-@@ -352,6 +352,16 @@
-             if sample.pooled then
-                 GameTooltip:AddLine("Rider speed perks were not reported.",.82,.76,.68,true)
-             end
-+        elseif trip and not trip.early and trip.timingKind=="supplied" then
-+            GameTooltip:AddLine("Base flight time from your supplied route table.",.82,.76,.68,true)
-+            if trip.suppliedKind=="legs" then
-+                GameTooltip:AddLine("Sum of the selected native legs.",.82,.76,.68,true)
-+            elseif not trip.direct then
-+                GameTooltip:AddLine("Endpoint estimate; intermediate stops may vary.",.82,.76,.68,true)
-+            end
-+            if not trip.factor then
-+                GameTooltip:AddLine("Normal speed shown; your speed perk could not be read.",.82,.76,.68,true)
-+            end
-         elseif trip and trip.legEstimate and not trip.early and trip.timingKind=="legs" then
-             GameTooltip:AddLine("Estimate from the flight master's selected legs.",.82,.76,.68,true)
-             if not trip.factor then
-@@ -414,7 +424,8 @@
-     if early then caption="Landing early"
-     elseif not rawTo then
-         caption=countdown and "Destination unavailable" or "Destination unavailable · Duration unavailable"
--    elseif not countdown then caption="Duration unavailable"
-+    elseif not countdown then
-+        caption=trip.suppliedBase==false and (trip.key and trip.departureObserved==true and not trip.earlyHookChanged and landingHookToken and TaxiRequestEarlyLanding==earlyHook and "TBD · recording flight" or "TBD · duration unknown") or "Duration unavailable"
-     else caption=unit=="EST. TIME LEFT" and "Estimated time remaining" or "Time remaining" end
-     local inner=width-20
-     local th=fitRoute(widgets.header,heading,inner)
-@@ -476,6 +487,8 @@
-             note="Departure timing uncertain"
-         elseif trip.speedVerifiedLate then
-             note="Speed verified after boarding"
-+        elseif trip.timingKind=="supplied" then
-+            note=trip.factor and "Supplied route estimate" or "Supplied base time"
-         elseif trip.timingKind=="speed-normalized" then
-             note="Previous ride, speed adjusted"
-         elseif trip.timingKind=="measured" then
-@@ -497,6 +510,9 @@
-         note="Flight route not identified"
-     elseif trip.partial then
-         note="Departure not observed"
-+    elseif trip.suppliedBase==false and trip.confirmed and trip.departureObserved==true and trip.key
-+        and not trip.earlyHookChanged and landingHookToken and TaxiRequestEarlyLanding==earlyHook then
-+        note="TBD · recording this flight"
-     elseif trip.confirmed and trip.departureObserved==false then
-         note="Departure time not observed"
-     elseif trip.confirmed and trip.key and not trip.cancelled then
-@@ -561,9 +577,17 @@
- end
- local function lookup(tr)
-     local rows = tr.key and db(false)
-+    -- The user's known base times supersede older community/model values.
-+    -- Normalise only with an ordinary known speed factor. An unreadable
-+    -- speed leaves a labelled nominal estimate, never a recording key.
-+    if minutes(tr.suppliedBase) then
-+        return tr.suppliedBase*(tr.factor or 1),true,nil,"supplied"
-+    end
-     local direct = learnedValue(rows and rows.byRoute[tr.key])
-     if direct then return direct end
--    if tr.observed and minutes(tr.observed.seconds) then
-+    -- Explicit TBD is genuinely unmeasured until a complete, exact
-+    -- itinerary has been flown and recorded in the existing database.
-+    if tr.suppliedBase~=false and tr.observed and minutes(tr.observed.seconds) then
-         return tr.observed.seconds, true, tr.observed
-     end
-     -- Learning remains keyed by actual same-build / faction / exact
-@@ -579,6 +603,7 @@
-             if minutes(converted) then return converted,true,nil,"speed-normalized" end
-         end
-     end
-+    if tr.suppliedBase==false then return end
-     if tr.pooled and minutes(tr.pooled.seconds) then
-         -- Current pooled samples do not report rider speed. A player
-         -- with a positively read boosted speed gets the independently
-@@ -764,6 +789,12 @@
-                 trip.factor, trip.boost = factor, boost
-                 local chain = trip.chain
-                 trip.direct = chain and chain == trip.from..">"..trip.to
-+                if build=="71619" and trip.booking and sameBookingOwner(trip.booking)
-+                    and id(trip.from) and id(trip.to) and trip.from~=trip.to
-+                    and type(NQT.GetSuppliedTaxiEstimate)=="function" then
-+                    trip.suppliedBase,trip.suppliedKind,trip.suppliedRow=NQT.GetSuppliedTaxiEstimate(
-+                        trip.side,trip.from,trip.to,chain,trip.suppliedEndpoints==true)
-+                end
-                 trip.key = trip.side and factor and chain and id(tonumber(build))
-                     and table.concat({build, trip.side, boost, chain}, ":") or nil
-                 local profile = trip.key and trip.profiles and trip.profiles[boost]
-@@ -1115,6 +1146,11 @@
-             and (dst.state == 1 or safe(TaxiNodeGetType, slot) == "REACHABLE") then
-             local n,readable=ordinaryRead(GetNumRoutes,slot)
-             local partial
-+            if build=="71619" and currentBuild and not duplicateNode and dst.ordinary and dst.state==1
-+                and slots[originSlot].ordinary and slots[originSlot].state==0
-+                and safe(TaxiNodeGetType,originSlot)=="CURRENT" and safe(TaxiNodeName,originSlot)==originName
-+                and safe(TaxiNodeGetType,slot)=="REACHABLE" and safe(TaxiNodeName,slot)==dst.name
-+                and safe(NumTaxiNodes)==size then dst.suppliedEndpoints=true end
-             if id(n) and n <= 32 then
-                 if currentBuild then
-                     -- A partial slot sequence cannot key a previous ride,
-@@ -1551,6 +1587,7 @@
-         -- may have used a different board, even when its numeric slot matches.
-         receipt.from, receipt.fromName, receipt.to, receipt.toName = nil, nil, nil, nil
-         receipt.key, receipt.observed, receipt.pooled, receipt.compatible, receipt.legEstimate, receipt.cancelled = nil, nil, nil, nil, nil, true
-+        receipt.suppliedEndpoints=nil
-         return
-     end
-     if not id(slot) then return end
-@@ -1619,7 +1656,8 @@
-     end
-     pending = { at=lost or t, from=map.origin, fromName=map.originName, to=dst.id, toName=dst.name,
-         side=side, profiles=profiles, chain=chain, pooled=dst.pooled, compatible=dst.compatible, legEstimate=dst.legEstimate,
--        requestClock=source,requestTaxi=taxiReader,lostAt=lost,lostClock=lost and source or nil,closing=closing,booking=map.booking }
-+        requestClock=source,requestTaxi=taxiReader,lostAt=lost,lostClock=lost and source or nil,closing=closing,booking=map.booking,
-+        suppliedEndpoints=dst.suppliedEndpoints==true }
-     current, dormant, resumeProbe = nil, nil, nil
-     armTicks()
- end
---- a/NQT/ForeverTaxiMeasured.lua
-+++ b/NQT/ForeverTaxiMeasured.lua
-@@ -563,3 +563,605 @@
-     ["80>25>23"] = { chain = "80>25>23", side = "Horde", seconds = 210, rides = 1, low = 210, high = 210, pooled = true, sourceBuild = "71542" },
-     ["80>32>31"] = { chain = "80>32>31", side = "Alliance", seconds = 268, rides = 1, low = 268, high = 268, pooled = true, sourceBuild = "71542" },
- } }
-+
-+-- User-supplied base flight times: wow_forever_flight_paths.xlsx, All Routes worksheet.
-+-- SHA256 f06784f652b84ec1737100b1434f6762151305130fd3fd991987e6f71ddf154f.
-+-- 263 original directed rows (251 durations; 12 TBD). Other sheets duplicate these rows.
-+-- Native IDs and directed-edge identity: exact 71619 TaxiNodes/TaxiPath CSVs above.
-+-- Faction-specific rows supersede neutral rows. TBD aliases never receive a guessed time.
-+-- Spreadsheet names Nordrassil/Riverglades marked unknown; use actual native station IDs.
-+-- Nighthaven and ordinary Moonglade stations remain distinct. No reverse values inferred.
-+local suppliedTaxiRows = {
-+    {2,"Alliance","Rut'theran Village","Auberdine",53},
-+    {3,"Alliance","Auberdine","Rut'theran Village",53},
-+    {4,"Alliance","Auberdine","Astranaar",165},
-+    {5,"Alliance","Astranaar","Auberdine",165},
-+    {6,"Alliance","Auberdine","Lake Elune'ara",151},
-+    {7,"Alliance","Lake Elune'ara","Auberdine",151},
-+    {8,"Alliance","Auberdine","Talonbranch Glade",190},
-+    {9,"Alliance","Talonbranch Glade","Auberdine",190},
-+    {10,"Alliance","Auberdine","Stonetalon Peak",181},
-+    {11,"Alliance","Stonetalon Peak","Auberdine",181},
-+    {12,"Alliance","Auberdine","Nijel's Point",292},
-+    {13,"Alliance","Nijel's Point","Auberdine",292},
-+    {14,"Alliance","Auberdine","Theramore Isle",615},
-+    {15,"Alliance","Theramore Isle","Auberdine",615},
-+    {16,"Alliance","Astranaar","Stonetalon Peak",153},
-+    {17,"Alliance","Stonetalon Peak","Astranaar",153},
-+    {18,"Alliance","Astranaar","Talrendis Point",150},
-+    {19,"Alliance","Talrendis Point","Astranaar",150},
-+    {20,"Alliance","Astranaar","Theramore Isle",381},
-+    {21,"Alliance","Theramore Isle","Astranaar",381},
-+    {22,"Alliance","Astranaar","Nordrassil",false},
-+    {23,"Alliance","Nordrassil","Astranaar",false},
-+    {24,"Alliance","Talonbranch Glade","Lake Elune'ara",77},
-+    {25,"Alliance","Lake Elune'ara","Talonbranch Glade",77},
-+    {26,"Alliance","Talonbranch Glade","Everlook",121},
-+    {27,"Alliance","Everlook","Talonbranch Glade",121},
-+    {28,"Alliance","Lake Elune'ara","Everlook",142},
-+    {29,"Alliance","Everlook","Lake Elune'ara",142},
-+    {30,"Neutral","Lake Elune'ara","Nordrassil",false},
-+    {31,"Neutral","Nordrassil","Lake Elune'ara",false},
-+    {32,"Neutral","Everlook","Nordrassil",false},
-+    {33,"Neutral","Nordrassil","Everlook",false},
-+    {34,"Alliance","Everlook","Talrendis Point",191},
-+    {35,"Alliance","Talrendis Point","Everlook",191},
-+    {36,"Alliance","Nijel's Point","Stonetalon Peak",120},
-+    {37,"Alliance","Stonetalon Peak","Nijel's Point",120},
-+    {38,"Alliance","Nijel's Point","Feathermoon Stronghold",232},
-+    {39,"Alliance","Feathermoon Stronghold","Nijel's Point",232},
-+    {40,"Alliance","Nijel's Point","Theramore Isle",308},
-+    {41,"Alliance","Theramore Isle","Nijel's Point",308},
-+    {42,"Alliance","Feathermoon Stronghold","Thalanaar",179},
-+    {43,"Alliance","Thalanaar","Feathermoon Stronghold",179},
-+    {44,"Alliance","Feathermoon Stronghold","Cenarion Hold",329},
-+    {45,"Alliance","Cenarion Hold","Feathermoon Stronghold",329},
-+    {46,"Alliance","Thalanaar","Theramore Isle",160},
-+    {47,"Alliance","Theramore Isle","Thalanaar",160},
-+    {48,"Alliance","Thalanaar","Gadgetzan",177},
-+    {49,"Alliance","Gadgetzan","Thalanaar",177},
-+    {50,"Alliance","Theramore Isle","Ratchet",115},
-+    {51,"Alliance","Ratchet","Theramore Isle",115},
-+    {52,"Alliance","Theramore Isle","Gadgetzan",228},
-+    {53,"Alliance","Gadgetzan","Theramore Isle",228},
-+    {54,"Neutral","Gadgetzan","Marshal's Refuge",106},
-+    {55,"Neutral","Marshal's Refuge","Gadgetzan",106},
-+    {56,"Neutral","Gadgetzan","Cenarion Hold",192},
-+    {57,"Neutral","Cenarion Hold","Gadgetzan",192},
-+    {58,"Neutral","Marshal's Refuge","Cenarion Hold",92},
-+    {59,"Neutral","Cenarion Hold","Marshal's Refuge",92},
-+    {60,"Alliance","Ratchet","Talrendis Point",135},
-+    {61,"Alliance","Talrendis Point","Ratchet",135},
-+    {62,"Horde","Orgrimmar","The Crossroads",110},
-+    {63,"Horde","The Crossroads","Orgrimmar",110},
-+    {64,"Horde","Orgrimmar","Thunder Bluff",224},
-+    {65,"Horde","Thunder Bluff","Orgrimmar",224},
-+    {66,"Horde","Orgrimmar","Splintertree Post",96},
-+    {67,"Horde","Splintertree Post","Orgrimmar",96},
-+    {68,"Horde","Orgrimmar","Valormok",99},
-+    {69,"Horde","Valormok","Orgrimmar",99},
-+    {70,"Horde","Orgrimmar","Bloodvenom Post",255},
-+    {71,"Horde","Bloodvenom Post","Orgrimmar",255},
-+    {72,"Horde","Orgrimmar","Everlook",314},
-+    {73,"Horde","Everlook","Orgrimmar",314},
-+    {74,"Horde","Orgrimmar","Gadgetzan",417},
-+    {75,"Horde","Gadgetzan","Orgrimmar",417},
-+    {76,"Horde","The Crossroads","Ratchet",52},
-+    {77,"Horde","Ratchet","The Crossroads",52},
-+    {78,"Horde","The Crossroads","Camp Taurajo",90},
-+    {79,"Horde","Camp Taurajo","The Crossroads",90},
-+    {80,"Horde","The Crossroads","Thunder Bluff",159},
-+    {81,"Horde","Thunder Bluff","The Crossroads",159},
-+    {82,"Horde","The Crossroads","Sun Rock Retreat",149},
-+    {83,"Horde","Sun Rock Retreat","The Crossroads",149},
-+    {84,"Horde","The Crossroads","Splintertree Post",162},
-+    {85,"Horde","Splintertree Post","The Crossroads",162},
-+    {86,"Horde","The Crossroads","Zoram'gar Outpost",230},
-+    {87,"Horde","Zoram'gar Outpost","The Crossroads",230},
-+    {88,"Horde","The Crossroads","Valormok",172},
-+    {89,"Horde","Valormok","The Crossroads",172},
-+    {90,"Horde","The Crossroads","Brackenwall Village",162},
-+    {91,"Horde","Brackenwall Village","The Crossroads",162},
-+    {92,"Horde","The Crossroads","Freewind Post",184},
-+    {93,"Horde","Freewind Post","The Crossroads",184},
-+    {94,"Horde","The Crossroads","Gadgetzan",303},
-+    {95,"Horde","Gadgetzan","The Crossroads",303},
-+    {96,"Horde","Camp Taurajo","Thunder Bluff",114},
-+    {97,"Horde","Thunder Bluff","Camp Taurajo",114},
-+    {98,"Horde","Camp Taurajo","Brackenwall Village",97},
-+    {99,"Horde","Brackenwall Village","Camp Taurajo",97},
-+    {100,"Horde","Camp Taurajo","Freewind Post",125},
-+    {101,"Horde","Freewind Post","Camp Taurajo",125},
-+    {102,"Horde","Thunder Bluff","Sun Rock Retreat",182},
-+    {103,"Horde","Sun Rock Retreat","Thunder Bluff",182},
-+    {104,"Horde","Thunder Bluff","Shadowprey Village",159},
-+    {105,"Horde","Shadowprey Village","Thunder Bluff",159},
-+    {106,"Horde","Thunder Bluff","Camp Mojache",252},
-+    {107,"Horde","Camp Mojache","Thunder Bluff",252},
-+    {108,"Horde","Thunder Bluff","Brackenwall Village",238},
-+    {109,"Horde","Brackenwall Village","Thunder Bluff",238},
-+    {110,"Horde","Thunder Bluff","Freewind Post",204},
-+    {111,"Horde","Freewind Post","Thunder Bluff",204},
-+    {112,"Horde","Thunder Bluff","Gadgetzan",304},
-+    {113,"Horde","Gadgetzan","Thunder Bluff",304},
-+    {114,"Horde","Sun Rock Retreat","Zoram'gar Outpost",135},
-+    {115,"Horde","Zoram'gar Outpost","Sun Rock Retreat",135},
-+    {116,"Horde","Sun Rock Retreat","Shadowprey Village",199},
-+    {117,"Horde","Shadowprey Village","Sun Rock Retreat",199},
-+    {118,"Horde","Splintertree Post","Zoram'gar Outpost",166},
-+    {119,"Horde","Zoram'gar Outpost","Splintertree Post",166},
-+    {120,"Horde","Splintertree Post","Valormok",96},
-+    {121,"Horde","Valormok","Splintertree Post",96},
-+    {122,"Horde","Splintertree Post","Nordrassil",false},
-+    {123,"Horde","Nordrassil","Splintertree Post",false},
-+    {124,"Horde","Valormok","Bloodvenom Post",233},
-+    {125,"Horde","Bloodvenom Post","Valormok",233},
-+    {126,"Horde","Valormok","Everlook",131},
-+    {127,"Horde","Everlook","Valormok",131},
-+    {128,"Horde","Bloodvenom Post","Nighthaven",100},
-+    {129,"Horde","Nighthaven","Bloodvenom Post",100},
-+    {130,"Horde","Bloodvenom Post","Everlook",133},
-+    {131,"Horde","Everlook","Bloodvenom Post",133},
-+    {132,"Horde","Nighthaven","Everlook",142},
-+    {133,"Horde","Everlook","Nighthaven",142},
-+    {134,"Horde","Shadowprey Village","Camp Mojache",175},
-+    {135,"Horde","Camp Mojache","Shadowprey Village",175},
-+    {136,"Horde","Camp Mojache","Freewind Post",107},
-+    {137,"Horde","Freewind Post","Camp Mojache",107},
-+    {138,"Horde","Camp Mojache","Cenarion Hold",239},
-+    {139,"Horde","Cenarion Hold","Camp Mojache",239},
-+    {140,"Horde","Brackenwall Village","Gadgetzan",211},
-+    {141,"Horde","Gadgetzan","Brackenwall Village",211},
-+    {142,"Horde","Freewind Post","Gadgetzan",90},
-+    {143,"Horde","Gadgetzan","Freewind Post",90},
-+    {144,"Alliance","Stormwind","Sentinel Hill",78},
-+    {145,"Alliance","Sentinel Hill","Stormwind",78},
-+    {146,"Alliance","Stormwind","Lakeshire",113},
-+    {147,"Alliance","Lakeshire","Stormwind",113},
-+    {148,"Alliance","Stormwind","Darkshire",116},
-+    {149,"Alliance","Darkshire","Stormwind",116},
-+    {150,"Alliance","Stormwind","Booty Bay",245},
-+    {151,"Alliance","Booty Bay","Stormwind",245},
-+    {152,"Alliance","Stormwind","Nethergarde Keep",176},
-+    {153,"Alliance","Nethergarde Keep","Stormwind",176},
-+    {154,"Alliance","Stormwind","Morgan's Vigil",156},
-+    {155,"Alliance","Morgan's Vigil","Stormwind",156},
-+    {156,"Alliance","Stormwind","Thorium Point",255},
-+    {157,"Alliance","Thorium Point","Stormwind",255},
-+    {158,"Alliance","Stormwind","Ironforge",259},
-+    {159,"Alliance","Ironforge","Stormwind",259},
-+    {160,"Alliance","Sentinel Hill","Lakeshire",130},
-+    {161,"Alliance","Lakeshire","Sentinel Hill",130},
-+    {162,"Alliance","Sentinel Hill","Darkshire",97},
-+    {163,"Alliance","Darkshire","Sentinel Hill",97},
-+    {164,"Alliance","Sentinel Hill","Booty Bay",185},
-+    {165,"Alliance","Booty Bay","Sentinel Hill",185},
-+    {166,"Alliance","Lakeshire","Darkshire",60},
-+    {167,"Alliance","Darkshire","Lakeshire",60},
-+    {168,"Alliance","Lakeshire","Morgan's Vigil",62},
-+    {169,"Alliance","Morgan's Vigil","Lakeshire",62},
-+    {170,"Alliance","Darkshire","Booty Bay",171},
-+    {171,"Alliance","Booty Bay","Darkshire",171},
-+    {172,"Alliance","Darkshire","Nethergarde Keep",91},
-+    {173,"Alliance","Nethergarde Keep","Darkshire",91},
-+    {174,"Alliance","Morgan's Vigil","Thorium Point",106},
-+    {175,"Alliance","Thorium Point","Morgan's Vigil",106},
-+    {176,"Alliance","Thorium Point","Ironforge",95},
-+    {177,"Alliance","Ironforge","Thorium Point",95},
-+    {178,"Alliance","Ironforge","Thelsamar",109},
-+    {179,"Alliance","Thelsamar","Ironforge",109},
-+    {180,"Alliance","Ironforge","Menethil Harbor",128},
-+    {181,"Alliance","Menethil Harbor","Ironforge",128},
-+    {182,"Alliance","Ironforge","Refuge Pointe",259},
-+    {183,"Alliance","Refuge Pointe","Ironforge",259},
-+    {184,"Alliance","Ironforge","Southshore",256},
-+    {185,"Alliance","Southshore","Ironforge",256},
-+    {186,"Alliance","Ironforge","Aerie Peak",298},
-+    {187,"Alliance","Aerie Peak","Ironforge",298},
-+    {188,"Alliance","Ironforge","Chillwind Camp",299},
-+    {189,"Alliance","Chillwind Camp","Ironforge",299},
-+    {190,"Alliance","Ironforge","Light's Hope Chapel",384},
-+    {191,"Alliance","Light's Hope Chapel","Ironforge",384},
-+    {192,"Alliance","Thelsamar","Menethil Harbor",152},
-+    {193,"Alliance","Menethil Harbor","Thelsamar",152},
-+    {194,"Alliance","Thelsamar","Refuge Pointe",165},
-+    {195,"Alliance","Refuge Pointe","Thelsamar",165},
-+    {196,"Alliance","Menethil Harbor","Refuge Pointe",113},
-+    {197,"Alliance","Refuge Pointe","Menethil Harbor",113},
-+    {198,"Alliance","Menethil Harbor","Southshore",107},
-+    {199,"Alliance","Southshore","Menethil Harbor",107},
-+    {200,"Alliance","Refuge Pointe","Southshore",86},
-+    {201,"Alliance","Southshore","Refuge Pointe",86},
-+    {202,"Alliance","Refuge Pointe","Aerie Peak",72},
-+    {203,"Alliance","Aerie Peak","Refuge Pointe",72},
-+    {204,"Alliance","Southshore","Aerie Peak",71},
-+    {205,"Alliance","Aerie Peak","Southshore",71},
-+    {206,"Alliance","Southshore","Chillwind Camp",81},
-+    {207,"Alliance","Chillwind Camp","Southshore",81},
-+    {208,"Alliance","Southshore","Riverglades",false},
-+    {209,"Alliance","Riverglades","Southshore",false},
-+    {210,"Alliance","Aerie Peak","Chillwind Camp",84},
-+    {211,"Alliance","Chillwind Camp","Aerie Peak",84},
-+    {212,"Alliance","Aerie Peak","Light's Hope Chapel",163},
-+    {213,"Alliance","Light's Hope Chapel","Aerie Peak",163},
-+    {214,"Alliance","Chillwind Camp","Light's Hope Chapel",147},
-+    {215,"Alliance","Light's Hope Chapel","Chillwind Camp",147},
-+    {216,"Neutral","Thorium Point","Kargath",60},
-+    {217,"Horde","Undercity","The Sepulcher",106},
-+    {218,"Horde","The Sepulcher","Undercity",106},
-+    {219,"Horde","Undercity","Tarren Mill",141},
-+    {220,"Horde","Tarren Mill","Undercity",141},
-+    {221,"Horde","Undercity","Hammerfall",301},
-+    {222,"Horde","Hammerfall","Undercity",301},
-+    {223,"Horde","Undercity","Revantusk Village",284},
-+    {224,"Horde","Revantusk Village","Undercity",284},
-+    {225,"Horde","Undercity","Light's Hope Chapel",261},
-+    {226,"Horde","Light's Hope Chapel","Undercity",261},
-+    {227,"Horde","Undercity","Kargath",488},
-+    {228,"Horde","Kargath","Undercity",488},
-+    {229,"Horde","The Sepulcher","Tarren Mill",95},
-+    {230,"Horde","Tarren Mill","The Sepulcher",95},
-+    {231,"Horde","Tarren Mill","Hammerfall",117},
-+    {232,"Horde","Hammerfall","Tarren Mill",117},
-+    {233,"Horde","Tarren Mill","Revantusk Village",159},
-+    {234,"Horde","Revantusk Village","Tarren Mill",159},
-+    {235,"Horde","Tarren Mill","Light's Hope Chapel",329},
-+    {236,"Horde","Light's Hope Chapel","Tarren Mill",329},
-+    {237,"Horde","Tarren Mill","Riverglades",false},
-+    {238,"Horde","Riverglades","Tarren Mill",false},
-+    {239,"Horde","Hammerfall","Revantusk Village",91},
-+    {240,"Horde","Revantusk Village","Hammerfall",91},
-+    {241,"Horde","Hammerfall","Kargath",259},
-+    {242,"Horde","Kargath","Hammerfall",259},
-+    {243,"Horde","Revantusk Village","Light's Hope Chapel",140},
-+    {244,"Horde","Light's Hope Chapel","Revantusk Village",140},
-+    {245,"Horde","Kargath","Thorium Point",56},
-+    {246,"Horde","Thorium Point","Kargath",56},
-+    {247,"Horde","Kargath","Flame Crest",68},
-+    {248,"Horde","Flame Crest","Kargath",68},
-+    {249,"Horde","Kargath","Stonard",282},
-+    {250,"Horde","Stonard","Kargath",282},
-+    {251,"Horde","Kargath","Booty Bay",406},
-+    {252,"Horde","Booty Bay","Kargath",406},
-+    {253,"Horde","Kargath","Grom'gol Base Camp",312},
-+    {254,"Horde","Grom'gol Base Camp","Kargath",312},
-+    {255,"Horde","Thorium Point","Flame Crest",60},
-+    {256,"Horde","Flame Crest","Thorium Point",60},
-+    {257,"Horde","Flame Crest","Stonard",213},
-+    {258,"Horde","Stonard","Flame Crest",213},
-+    {259,"Horde","Stonard","Booty Bay",230},
-+    {260,"Horde","Booty Bay","Stonard",230},
-+    {261,"Horde","Stonard","Grom'gol Base Camp",179},
-+    {262,"Horde","Grom'gol Base Camp","Stonard",179},
-+    {263,"Horde","Grom'gol Base Camp","Booty Bay",81},
-+    {264,"Horde","Booty Bay","Grom'gol Base Camp",81},
-+}
-+NQT.ForeverSuppliedTaxiRows=suppliedTaxiRows
-+local suppliedTaxiBySide={
-+    Alliance={
-+        ["2>4"]={78,true,144},
-+        ["2>5"]={113,true,146},
-+        ["2>6"]={259,true,158},
-+        ["2>12"]={116,true,148},
-+        ["2>19"]={245,true,150},
-+        ["2>45"]={176,true,152},
-+        ["2>71"]={156,true,154},
-+        ["2>74"]={255,false,156},
-+        ["4>2"]={78,true,145},
-+        ["4>5"]={130,true,160},
-+        ["4>12"]={97,true,162},
-+        ["4>19"]={185,true,164},
-+        ["5>2"]={113,true,147},
-+        ["5>4"]={130,true,161},
-+        ["5>12"]={60,true,166},
-+        ["5>71"]={62,true,168},
-+        ["6>2"]={259,true,159},
-+        ["6>7"]={128,true,180},
-+        ["6>8"]={109,true,178},
-+        ["6>14"]={256,true,184},
-+        ["6>16"]={259,true,182},
-+        ["6>43"]={298,true,186},
-+        ["6>66"]={299,true,188},
-+        ["6>67"]={384,true,190},
-+        ["6>74"]={95,true,177},
-+        ["7>6"]={128,true,181},
-+        ["7>8"]={152,true,193},
-+        ["7>14"]={107,true,198},
-+        ["7>16"]={113,true,196},
-+        ["8>6"]={109,true,179},
-+        ["8>7"]={152,true,192},
-+        ["8>16"]={165,true,194},
-+        ["12>2"]={116,true,149},
-+        ["12>4"]={97,true,163},
-+        ["12>5"]={60,true,167},
-+        ["12>19"]={171,true,170},
-+        ["12>45"]={91,true,172},
-+        ["14>6"]={256,true,185},
-+        ["14>7"]={107,true,199},
-+        ["14>16"]={86,true,201},
-+        ["14>43"]={71,true,204},
-+        ["14>66"]={81,true,206},
-+        ["14>3276"]={false,false,208},
-+        ["16>6"]={259,true,183},
-+        ["16>7"]={113,true,197},
-+        ["16>8"]={165,true,195},
-+        ["16>14"]={86,true,200},
-+        ["16>43"]={72,true,202},
-+        ["19>2"]={245,true,151},
-+        ["19>4"]={185,true,165},
-+        ["19>12"]={171,true,171},
-+        ["26>27"]={53,true,3},
-+        ["26>28"]={165,true,4},
-+        ["26>32"]={615,true,14},
-+        ["26>33"]={181,true,10},
-+        ["26>37"]={292,true,12},
-+        ["26>49"]={151,true,6},
-+        ["26>65"]={190,true,8},
-+        ["27>26"]={53,true,2},
-+        ["28>26"]={165,true,5},
-+        ["28>32"]={381,false,20},
-+        ["28>33"]={153,true,16},
-+        ["28>64"]={150,true,18},
-+        ["28>559"]={false,false,22},
-+        ["28>3242"]={false,false,22},
-+        ["31>32"]={160,true,46},
-+        ["31>39"]={177,true,48},
-+        ["31>41"]={179,true,43},
-+        ["32>26"]={615,true,15},
-+        ["32>28"]={381,false,21},
-+        ["32>31"]={160,true,47},
-+        ["32>37"]={308,true,41},
-+        ["32>39"]={228,true,52},
-+        ["32>80"]={115,true,50},
-+        ["33>26"]={181,true,11},
-+        ["33>28"]={153,true,17},
-+        ["33>37"]={120,true,37},
-+        ["37>26"]={292,true,13},
-+        ["37>32"]={308,true,40},
-+        ["37>33"]={120,true,36},
-+        ["37>41"]={232,true,38},
-+        ["39>31"]={177,true,49},
-+        ["39>32"]={228,true,53},
-+        ["39>73"]={192,true,56},
-+        ["39>79"]={106,true,54},
-+        ["41>31"]={179,true,42},
-+        ["41>37"]={232,true,39},
-+        ["41>73"]={329,true,44},
-+        ["43>6"]={298,true,187},
-+        ["43>14"]={71,true,205},
-+        ["43>16"]={72,true,203},
-+        ["43>66"]={84,true,210},
-+        ["43>67"]={163,true,212},
-+        ["45>2"]={176,true,153},
-+        ["45>12"]={91,true,173},
-+        ["49>26"]={151,true,7},
-+        ["49>52"]={142,true,28},
-+        ["49>65"]={77,true,25},
-+        ["49>559"]={false,false,30},
-+        ["49>3242"]={false,false,30},
-+        ["52>49"]={142,true,29},
-+        ["52>64"]={191,true,34},
-+        ["52>65"]={121,true,27},
-+        ["52>559"]={false,false,32},
-+        ["52>3242"]={false,true,32},
-+        ["64>28"]={150,true,19},
-+        ["64>52"]={191,true,35},
-+        ["64>80"]={135,true,61},
-+        ["65>26"]={190,true,9},
-+        ["65>49"]={77,true,24},
-+        ["65>52"]={121,true,26},
-+        ["66>6"]={299,true,189},
-+        ["66>14"]={81,true,207},
-+        ["66>43"]={84,true,211},
-+        ["66>67"]={147,true,214},
-+        ["67>6"]={384,true,191},
-+        ["67>43"]={163,true,213},
-+        ["67>66"]={147,true,215},
-+        ["71>2"]={156,true,155},
-+        ["71>5"]={62,true,169},
-+        ["71>74"]={106,true,174},
-+        ["73>39"]={192,true,57},
-+        ["73>41"]={329,true,45},
-+        ["73>79"]={92,true,59},
-+        ["74>2"]={255,false,157},
-+        ["74>6"]={95,true,176},
-+        ["74>71"]={106,true,175},
-+        ["79>39"]={106,true,55},
-+        ["79>73"]={92,true,58},
-+        ["80>32"]={115,true,51},
-+        ["80>64"]={135,true,60},
-+        ["559>28"]={false,false,23},
-+        ["559>49"]={false,false,31},
-+        ["559>52"]={false,false,33},
-+        ["3242>28"]={false,false,23},
-+        ["3242>49"]={false,false,31},
-+        ["3242>52"]={false,true,33},
-+        ["3276>14"]={false,false,209},
-+    },
-+    Horde={
-+        ["10>11"]={106,true,218},
-+        ["10>13"]={95,true,229},
-+        ["11>10"]={106,true,217},
-+        ["11>13"]={141,true,219},
-+        ["11>17"]={301,true,221},
-+        ["11>21"]={488,true,227},
-+        ["11>68"]={261,true,225},
-+        ["11>76"]={284,true,223},
-+        ["13>10"]={95,true,230},
-+        ["13>11"]={141,true,220},
-+        ["13>17"]={117,true,231},
-+        ["13>68"]={329,false,235},
-+        ["13>76"]={159,true,233},
-+        ["13>3203"]={false,false,237},
-+        ["17>11"]={301,true,222},
-+        ["17>13"]={117,true,232},
-+        ["17>21"]={259,true,241},
-+        ["17>76"]={91,true,239},
-+        ["18>20"]={81,true,264},
-+        ["18>21"]={406,true,252},
-+        ["18>56"]={230,true,260},
-+        ["20>18"]={81,true,263},
-+        ["20>21"]={312,true,254},
-+        ["20>56"]={179,true,262},
-+        ["21>11"]={488,true,228},
-+        ["21>17"]={259,true,242},
-+        ["21>18"]={406,true,251},
-+        ["21>20"]={312,true,253},
-+        ["21>56"]={282,true,249},
-+        ["21>70"]={68,true,247},
-+        ["21>75"]={56,true,245},
-+        ["22>23"]={224,true,65},
-+        ["22>25"]={159,true,81},
-+        ["22>29"]={182,true,102},
-+        ["22>30"]={204,true,110},
-+        ["22>38"]={159,true,104},
-+        ["22>40"]={304,true,112},
-+        ["22>42"]={252,true,106},
-+        ["22>55"]={238,true,108},
-+        ["22>77"]={114,true,97},
-+        ["23>22"]={224,true,64},
-+        ["23>25"]={110,true,62},
-+        ["23>40"]={417,true,74},
-+        ["23>44"]={99,true,68},
-+        ["23>48"]={255,true,70},
-+        ["23>53"]={314,true,72},
-+        ["23>61"]={96,true,66},
-+        ["25>22"]={159,true,80},
-+        ["25>23"]={110,true,63},
-+        ["25>29"]={149,true,82},
-+        ["25>30"]={184,true,92},
-+        ["25>40"]={303,true,94},
-+        ["25>44"]={172,true,88},
-+        ["25>55"]={162,true,90},
-+        ["25>58"]={230,true,86},
-+        ["25>61"]={162,true,84},
-+        ["25>77"]={90,true,78},
-+        ["25>80"]={52,true,76},
-+        ["29>22"]={182,true,103},
-+        ["29>25"]={149,true,83},
-+        ["29>38"]={199,true,116},
-+        ["29>58"]={135,false,114},
-+        ["30>22"]={204,true,111},
-+        ["30>25"]={184,true,93},
-+        ["30>40"]={90,true,142},
-+        ["30>42"]={107,true,137},
-+        ["30>77"]={125,true,101},
-+        ["38>22"]={159,true,105},
-+        ["38>29"]={199,true,117},
-+        ["38>42"]={175,true,134},
-+        ["40>22"]={304,true,113},
-+        ["40>23"]={417,true,75},
-+        ["40>25"]={303,true,95},
-+        ["40>30"]={90,true,143},
-+        ["40>55"]={211,true,141},
-+        ["40>72"]={192,true,56},
-+        ["40>79"]={106,true,54},
-+        ["42>22"]={252,true,107},
-+        ["42>30"]={107,true,136},
-+        ["42>38"]={175,true,135},
-+        ["42>72"]={239,true,138},
-+        ["44>23"]={99,true,69},
-+        ["44>25"]={172,true,89},
-+        ["44>48"]={233,true,124},
-+        ["44>53"]={131,true,126},
-+        ["44>61"]={96,true,121},
-+        ["48>23"]={255,true,71},
-+        ["48>44"]={233,true,125},
-+        ["48>53"]={133,true,130},
-+        ["48>63"]={100,false,128},
-+        ["53>23"]={314,true,73},
-+        ["53>44"]={131,true,127},
-+        ["53>48"]={133,true,131},
-+        ["53>63"]={142,false,133},
-+        ["53>559"]={false,false,32},
-+        ["53>3242"]={false,true,32},
-+        ["55>22"]={238,true,109},
-+        ["55>25"]={162,true,91},
-+        ["55>40"]={211,true,140},
-+        ["55>77"]={97,false,99},
-+        ["56>18"]={230,true,259},
-+        ["56>20"]={179,true,261},
-+        ["56>21"]={282,true,250},
-+        ["56>70"]={213,true,258},
-+        ["58>25"]={230,true,87},
-+        ["58>29"]={135,false,115},
-+        ["58>61"]={166,true,119},
-+        ["61>23"]={96,true,67},
-+        ["61>25"]={162,true,85},
-+        ["61>44"]={96,true,120},
-+        ["61>58"]={166,true,118},
-+        ["61>559"]={false,false,122},
-+        ["61>3242"]={false,false,122},
-+        ["63>48"]={100,false,129},
-+        ["63>53"]={142,false,132},
-+        ["68>11"]={261,true,226},
-+        ["68>13"]={329,false,236},
-+        ["68>76"]={140,true,244},
-+        ["69>559"]={false,false,30},
-+        ["69>3242"]={false,false,30},
-+        ["70>21"]={68,true,248},
-+        ["70>56"]={213,true,257},
-+        ["70>75"]={60,true,256},
-+        ["72>40"]={192,true,57},
-+        ["72>42"]={239,true,139},
-+        ["72>79"]={92,true,59},
-+        ["75>21"]={56,true,246},
-+        ["75>70"]={60,true,255},
-+        ["76>11"]={284,true,224},
-+        ["76>13"]={159,true,234},
-+        ["76>17"]={91,true,240},
-+        ["76>68"]={140,true,243},
-+        ["77>22"]={114,true,96},
-+        ["77>25"]={90,true,79},
-+        ["77>30"]={125,true,100},
-+        ["77>55"]={97,false,98},
-+        ["79>40"]={106,true,55},
-+        ["79>72"]={92,true,58},
-+        ["80>25"]={52,true,77},
-+        ["559>53"]={false,false,33},
-+        ["559>61"]={false,false,123},
-+        ["559>69"]={false,false,31},
-+        ["3203>13"]={false,false,238},
-+        ["3242>53"]={false,true,33},
-+        ["3242>61"]={false,false,123},
-+        ["3242>69"]={false,false,31},
-+    },
-+}
-+
-+-- The spreadsheet records endpoint travel times, not intermediate waypoints.
-+-- A direct edge time is never used for a different multi-leg route.
-+-- A listed non-direct endpoint time is an estimate for that selected trip.
-+-- Positive native booking endpoints may support a labelled endpoint
-+-- estimate while interior slots settle; never a recording key.
-+-- Any TBD endpoint or leg prevents a speculative countdown until measured.
-+function NQT.GetSuppliedTaxiEstimate(side, from, to, chain, confirmedEndpoints)
-+    local bank=suppliedTaxiBySide[side]
-+    if not bank or type(from)~="number" or type(to)~="number" or from==to then return end
-+    local row=bank[from..">"..to]
-+    local function newStation(n) return n==559 or n==3242 or n==3203 or n==3276 end
-+    if chain==nil and confirmedEndpoints then
-+        if row then return row[1],row[1]==false and "tbd" or "endpoint",row[3] end
-+        if newStation(from) or newStation(to) then return false,"tbd" end
-+        return
-+    end
-+    if type(chain)~="string" then return end
-+    local ids,seen={},{}
-+    for token in chain:gmatch("[^>]+") do
-+        local n=tonumber(token)
-+        if not n or n<=0 or n%1~=0 or token~=tostring(n) or seen[n] or #ids>=33 then return end
-+        ids[#ids+1],seen[n]=n,true
-+    end
-+    if #ids<2 or ids[1]~=from or ids[#ids]~=to or table.concat(ids,">")~=chain then return end
-+    if row and row[1]==false then return false,"tbd",row[3] end
-+    if row and (#ids==2 or row[2]==false) then return row[1],"endpoint",row[3] end
-+    if newStation(from) or newStation(to) then return false,"tbd" end
-+    local total=0
-+    for i=2,#ids do
-+        local leg=bank[ids[i-1]..">"..ids[i]]
-+        if leg and leg[1]==false then return false,"tbd",leg[3] end
-+        if newStation(ids[i-1]) or newStation(ids[i]) then return false,"tbd" end
-+        if not leg or leg[2]~=true then total=nil
-+        elseif total then total=total+leg[1] end
-+    end
-+    if total and total>=5 and total<=5400 then return total,"legs" end
-+end
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2552
-+## Version: 1.5.2553
+-## Version: 1.5.2553
++## Version: 1.5.2554
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/Options.lua
 +++ b/NQT/Options.lua
-@@ -3,7 +3,7 @@
- local panel,minimapButton,checks,status,primaryChoice,targetStatus
- local updateMinimap,minimapHiddenByUs,minimapLayoutDirty
- local deadzonePreviewButton, deadzonePreviewHint, buffPreviewButton, buffScaleText, warlockStoneButton, hunterAspectButton
--local playerILVLOpen
-+local rankUpdateButton
- local ammoPreviewButton
- local gatherStyleButtons={}
- local gatherFeedStatus
-@@ -70,7 +70,10 @@
-     if checks.playerILVLFloating then
-         local active=AT.db.enabled and AT.db.playerILVLEnabled
-         checks.playerILVLFloating:SetEnabled(not not active)
--        playerILVLOpen:SetEnabled(not not active)
-+
-+    end
-+    if rankUpdateButton then
-+        rankUpdateButton:SetEnabled(AT.db.enabled==true and type(AT.UpdateHighestRankSpells)=="function")
-     end
-     if AT.GetKillToLevelShape then
-         local shape=AT.GetKillToLevelShape()
-@@ -557,6 +560,16 @@
-     line:SetHeight(1)
-     line:SetColorTexture(.58,.43,.22,.72)
+@@ -1420,13 +1420,15 @@
+     local current,stored=finderChoices()
+     return current==key and stored==key
  end
-+local function settingsCard(page,label,x,y,width,height)
-+    local border=page:CreateTexture(nil,"BACKGROUND",nil,0)
-+    border:SetPoint("TOPLEFT",page,"TOPLEFT",x,y);border:SetSize(width,height)
-+    border:SetColorTexture(.39,.31,.20,1)
-+    local fill=page:CreateTexture(nil,"BACKGROUND",nil,1)
-+    fill:SetPoint("TOPLEFT",border,"TOPLEFT",1,-1)
-+    fill:SetPoint("BOTTOMRIGHT",border,"BOTTOMRIGHT",-1,1)
-+    fill:SetColorTexture(.10,.084,.061,1)
-+    settingsSection(page,label,x+10,y-9,width-21)
-+end
- local function buildPanel()
-     panel=AT.CreateSettingsShell("AutoTrackOptionsFrame","Nexus Quest Tools","Settings")
-     enableSettingsResize(panel)
-@@ -572,7 +585,7 @@
-         "Quest tracking, drops, and party progress.","Instance maps, the live minimap, and boss markers.",
-         "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor and friendly player nameplates.","Item locks and gear item levels.","Find solo players in WoW Forever\'s Group Finder.","Choose nearby gathering-object markers."}
-     local pages,tabs,containers,pageLayouts,pageHeights={},{},{},{},{}
--    local contentHeights={624,623,355,443,416,515,511,224,308,720}
-+    local contentHeights={850,623,355,443,416,515,511,224,308,706}
-     local function showPage(which)
-         for i,container in ipairs(containers) do
-             container:SetShown(i==which)
-@@ -598,27 +611,32 @@
-         for _,layout in ipairs(pageLayouts) do layout() end
-     end)
-     local general, character, macro, rank, dungeon, classes, nameplates, bags, finder, gather = unpack(pages)
--    settingsSection(general,"Navigation & services",19,-74,271)
--    settingsSection(general,"Group & guide tools",314,-74,239)
--    settingsSection(general,"Leveling counter",19,-323,271)
--    settingsSection(general,"Experience bar",19,-492,270)
--    settingsSection(macro,"Target behavior",19,-76,266)
--    settingsSection(macro,"Raid marking",312,-76,242)
--    settingsSection(macro,"Action bar",19,-235,535)
--    settingsSection(rank,"Tracking & routes",19,-76,266)
--    settingsSection(rank,"Quest information",312,-76,242)
--    settingsSection(rank,"Tracking shortcuts",19,-321,535)
--    settingsSection(dungeon,"Map & party positions",19,-76,535)
--    settingsSection(dungeon,"Boss markers",19,-286,535)
--    settingsSection(nameplates,"Vendors & NPC names",19,-76,535)
--    settingsSection(nameplates,"Friendly names & health",19,-229,535)
--    settingsSection(bags,"Item protection",19,-76,535)
--    settingsSection(bags,"Equipment",19,-143,535)
--    settingsSection(finder,"Group Finder filters",19,-76,535)
--    settingsSection(finder,"Browse results",19,-201,535)
--    settingsSection(gather,"Marker style",19,-117,535)
--    settingsSection(gather,"Live preview",19,-349,253)
--    settingsSection(gather,"Object filters",294,-349,260)
-+    settingsCard(general,"Core & Action Bars",12,-66,550,78)
-+    settingsCard(general,"Nearby Services",12,-153,550,160)
-+    settingsCard(general,"Experience Bar",12,-323,550,166)
-+    settingsCard(general,"Leveling Counter",12,-499,273,120)
-+    settingsCard(general,"Flight Timer",295,-499,267,120)
-+    settingsCard(general,"Group Tools",12,-629,550,116)
-+    settingsCard(general,"Writ Completion",12,-755,550,76)
-+    settingsCard(macro,"Target Behavior",12,-72,273,152)
-+    settingsCard(macro,"Raid Marking",295,-72,267,152)
-+    settingsCard(macro,"Action Bar",12,-235,550,98)
-+    settingsCard(rank,"Tracking & Routes",12,-72,273,239)
-+    settingsCard(rank,"Quest Information",295,-72,267,239)
-+    settingsCard(rank,"Tracking Shortcuts",12,-321,550,110)
-+    settingsCard(dungeon,"Map & Party Positions",12,-72,550,202)
-+    settingsCard(dungeon,"Boss Markers",12,-283,550,124)
-+    settingsCard(nameplates,"Vendors & NPC Names",12,-72,550,175)
-+    settingsCard(nameplates,"Friendly Names & Health",12,-256,550,219)
-+    settingsCard(bags,"Item Protection",12,-72,550,65)
-+    settingsCard(bags,"Equipment",12,-145,550,68)
-+    settingsCard(finder,"Group Finder Filters",12,-72,550,119)
-+    settingsCard(finder,"Browse Results",12,-201,550,98)
-+    settingsCard(gather,"Gathering",12,-66,550,66)
-+    settingsCard(gather,"Marker Style",12,-142,550,158)
-+    settingsCard(gather,"Live Preview",12,-310,273,272)
-+    settingsCard(gather,"Object Filters",295,-310,267,272)
-+    settingsCard(gather,"How It Works",12,-590,550,100)
-     local function option(page, key, label, y, hint, x, width)
-         local check = CreateFrame("CheckButton", nil, page, "UICheckButtonTemplate")
-         check:SetPoint("TOPLEFT", x or 14, controlY(y))
-@@ -763,7 +781,12 @@
-     shellText(character,"These options affect your Character window, not the group item-level list.",20,-449,13,{.78,.72,.61})
-     option(bags,"bagItemLocks","Enable item locks",-24,"Ctrl-right-click an item in your bags to lock or unlock it.")
-     option(bags,"bagItemLevels","Show equipment item levels",-81,"Display item levels on supported equipment in your bags.")
--    option(general, "enabled", "Enable Nexus Quest Tools", -26, "Turn NQT features on or pause them without resetting your settings.")
-+    option(general, "enabled", "Enable Nexus Quest Tools", -20, "Turn NQT features on or pause them without resetting your settings.",23,263)
-+    rankUpdateButton=setupButton(general,"Update to Highest Rank Spells",245,305,-20,function()
-+        if AT.UpdateHighestRankSpells then AT.UpdateHighestRankSpells()
-+        elseif AT.Say then AT.Say("Spell rank updater is unavailable on this client.") end
-+    end,false,"Explicitly replace lower-ranked learned spells on eligible action bars with their highest learned rank. Includes intentional downranks. Leave combat, clear your cursor and leave temporary forms for all ordinary bars; macros, items and unverified slots stay as placed.")
-+
-     local classNames={"Smart Buff","Hunter","Paladin","Warlock","Druid"}
-     local classHelp={
-         "Configure buff reminders, the Smart Buff macro, pet health bars and Smart Debuff.",
-@@ -1013,9 +1036,9 @@
-     makeText(druid,"GameFontHighlightSmall",-386,"Travel Priority: outdoors out of combat. Press again to return.")
- 
-     option(nameplates, "vendorIcons", "Vendor Icons", -36, "Show service icons for vendors and trainers with usable nameplates. Includes fixed-size NPC names and subtitles where WoW provides editable nameplates. The quest marker is untouched.")
--    option(nameplates, "friendlyNames", "Friendly Names", -163,
-+    option(nameplates, "friendlyNames", "Friendly Names", -180,
-         "Use class-colored friendly player names. In dungeons and raids, use WoW’s native options when supported; the custom name size only applies outdoors.")
--    option(nameplates, "friendlyBars", "Friendly Bars", -209,
-+    option(nameplates, "friendlyBars", "Friendly Bars", -226,
-         "Use a slim, class-colored health bar above friendly player characters. Enable Friendly Names as well to show both.")
-     local function sizeSlider(key,caption,y,minimum,maximum,step,fallback,suffix,help,refresh,x,width,page,card,normalize)
-         page=page or nameplates
-@@ -1113,55 +1136,49 @@
-     sizeSlider("friendlyNPCNameHeight","NPC Name Height",-83,-60,60,1,0," px",
-         "Move friendly NPC captions on visible outdoor nameplates with Vendor Icons or Friendly Names. Positive raises, negative lowers, 0 resets. World names without a nameplate cannot move. Quest and service icons stay in place.",
-         AT.RefreshFriendlyNPCNameHeight,19,220,nameplates,nil,AT.NormalizeFriendlyNPCNameHeight)
--    sizeSlider("friendlyNameSize","Name size",-161,0,26,1,16," pt","Set the size of friendly player names. Set it to 0 to hide the names without turning off Friendly Names or Friendly Bars.")
--    sizeSlider("friendlyBarWidth","Bar width",-207,32,160,1,64," px","Change how wide friendly player health bars are.")
--    sizeSlider("friendlyBarHeight","Bar height",-248,4,26,1,9," px","Change the thickness of friendly player health bars.")
--    makeText(nameplates,"GameFontDisableSmall",-288,"Custom friendly styling applies outdoors. Dungeons and raids use native settings when supported.")
--    option(nameplates,"vendorIconsExpandNPCs","Expand vendor icon coverage",-330,
-+    sizeSlider("friendlyNameSize","Name size",-180,0,26,1,16," pt","Set the size of friendly player names. Set it to 0 to hide the names without turning off Friendly Names or Friendly Bars.")
-+    sizeSlider("friendlyBarWidth","Bar width",-226,32,160,1,64," px","Change how wide friendly player health bars are.")
-+    sizeSlider("friendlyBarHeight","Bar height",-265,4,26,1,9," px","Change the thickness of friendly player health bars.")
-+    makeText(nameplates,"GameFontDisableSmall",-307,"Custom friendly styling applies outdoors. Dungeons and raids use native settings when supported.")
-+    option(nameplates,"vendorIconsExpandNPCs","Expand vendor icon coverage",-111,
-         "Let NQT enable WoW's friendly NPC nameplates to show additional vendor icons. NQT replaces the game’s friendly special NPC captions while this is enabled. Leave it off to preserve WoW’s stock caption settings. Friendly nameplates must also be enabled in WoW.")
--    option(general,"playerILVLEnabled","Player ILVL",-27,
--        "Show equipped item levels for your party or raid in a popup and on player character or nameplate tooltips. WoW must allow inspecting the player. Off by default.",310,212)
--    option(general,"playerILVLFloating","Show floating ILVL button",-60,
--        "Add a movable ILVL shortcut. Drag to position it; click to open the group list.",310,220)
--    playerILVLOpen=setupButton(general,"Open Player ILVL",196,314,-97,function()
--        if AT.TogglePlayerILVL then AT.TogglePlayerILVL() end
--    end,false,"View equipped item levels for your party or raid.")
--    option(general,"writCompletion","Enable Writ Completion",-134,
--        "Mark Craftsman's Writs your character already completed in bags and the Auction House, and add Already Completed to their tooltips. Off by default.",310,220)
--    setupButton(general,"Open Level Guide",196,314,-175,openLevelGuide,false,
--        "Open Leveling, Top 10 Zones or Dungeons. Nexus Quest and the Routing Engine can stay off. Shortcut: /nqt guide.")
--    shellText(general,"Shortcut: /nqt guide",318,controlY(-205),13,{.78,.72,.61})
-+    option(general,"playerILVLEnabled","Player ILVL",-494,
-+        "Show equipped item levels for your party or raid in a popup and on player character or nameplate tooltips. WoW must allow inspecting the player. Off by default.",23,250)
-+    option(general,"playerILVLFloating","Show floating ILVL button",-524,
-+        "Add a movable ILVL shortcut. Drag to position it; click to open the group list.",23,250)
-+    option(general,"writCompletion","Enable Writ Completion",-605,
-+        "Mark Craftsman's Writs your character already completed in bags and the Auction House, and add Already Completed to their tooltips. Off by default.",23,507)
-     if AT.RefreshFlightTimer then
--        option(general,"flightTimerEnabled","Enable Flight Timer",-243,
--            "Show the NQT countdown on flight paths. Turn off to stop the timer and let other addons show theirs. On by default.",310,220)
--    end
--
--
--
--
--
--    option(general,"townServicesAlwaysShow","Enable Nearby Services Window",-64,
--        "Show Town Services without a Nexus Quest toolbar button. Use the minus button to minimize it, or turn this off to hide it.")
--    sizeSlider("townServicesScale","Nearby Services scale",-109,60,150,1,100,"%","Resize the Nearby Services window, including its text and buttons.",AT.RefreshTownServicesWindow,19,220,general)
--    sizeSlider("townServicesOpacity","Background opacity",-154,0,100,1,98,"%","Adjust the Nearby Services background from transparent to opaque. Text and buttons remain visible.",AT.RefreshTownServicesWindow,19,220,general)
--    option(general,"townServicesDock","Dock Nearby Services to screen edge",-202,
--        "Snap Nearby Services flush to the nearest edge, or both edges when dragged to a corner. Expanded and minimized positions are saved separately.")
--
--
--    option(general,"killToLevelEnabled","Enable Kill-to-Level Counter",-241,
--        "Show the estimated kills to level and XP per kill using recent matched kill XP. Drag the widget to move it or the lower-right grip to resize. Off by default.",14,278)
--    shellText(general,"Widget shape",19,controlY(-270)-5,13,{.87,.78,.62})
-+        option(general,"flightTimerEnabled","Enable Flight Timer",-384,
-+            "Show the NQT countdown on flight paths. Turn off to stop the timer and let other addons show theirs. On by default.",305,245)
-+    end
-+
-+
-+
-+
-+
-+    option(general,"townServicesAlwaysShow","Enable Nearby Services Window",-88,
-+        "Show Town Services without a Nexus Quest toolbar button. Use the minus button to minimize it, or turn this off to hide it.",23,510)
-+    sizeSlider("townServicesScale","Nearby Services scale",-121,60,150,1,100,"%","Resize the Nearby Services window, including its text and buttons.",AT.RefreshTownServicesWindow,26,220,general)
-+    sizeSlider("townServicesOpacity","Background opacity",-121,0,100,1,98,"%","Adjust the Nearby Services background from transparent to opaque. Text and buttons remain visible.",AT.RefreshTownServicesWindow,305,220,general)
-+    option(general,"townServicesDock","Dock Nearby Services to screen edge",-169,
-+        "Snap Nearby Services flush to the nearest edge, or both edges when dragged to a corner. Expanded and minimized positions are saved separately.",23,510)
-+
-+
-+    option(general,"killToLevelEnabled","Enable Kill-to-Level Counter",-384,
-+        "Show the estimated kills to level and XP per kill using recent matched kill XP. Drag the widget to move it or the lower-right grip to resize. Off by default.",23,259)
-+    shellText(general,"Widget shape",26,controlY(-420)-5,13,{.87,.78,.62})
-     for i,spec in ipairs({{"square","Square"},{"circle","Circle"}}) do
-         local key=spec[1]
--        killShapeButtons[key]=setupButton(general,spec[2],84,125+(i-1)*90,-266,function()
-+        killShapeButtons[key]=setupButton(general,spec[2],73,118+(i-1)*78,-420,function()
-             if AT.SetKillToLevelShape then AT.SetKillToLevelShape(key) end
-             refreshPanel()
-         end,false,"Set the shape of the Kill-to-Level Counter. Position, size and calibrated XP are retained.")
-     end
--    option(general,"xpMeter","Replace XP Bar",-348,
--        "Show a double-size XP bar with ready quest XP, rested XP and session pace. Drag to move or right-click to lock. If Wowdee's XP bar is visible, turn it off first. Off by default.",310,220)
--    option(general,"xpMeterInvert","Invert Text Position",-374,
--        "Put level progress and XP pace directly below the bar so the fill can sit against the top edge.",310,240)
-+    option(general,"xpMeter","Replace XP Bar",-234,
-+        "Show a double-size XP bar with ready quest XP, rested XP and session pace. Drag to move or right-click to lock. If Wowdee's XP bar is visible, turn it off first. Off by default.",23,255)
-+    option(general,"xpMeterInvert","Invert Text Position",-234,
-+        "Put level progress and XP pace directly below the bar so the fill can sit against the top edge.",305,245)
-     local function xpSlider(key,title,y,x,lo,hi,default,suffix,help)
-         local function normalize(v)
-             if issecretvalue and issecretvalue(v) then return default end
-@@ -1171,20 +1188,20 @@
-         local function apply() if AT.RefreshPlayerXPBar then AT.RefreshPlayerXPBar() end end
-         sizeSlider(key,title,y,lo,hi,1,default,suffix,help,apply,x,220,general,nil,normalize)
-     end
--    xpSlider("xpMeterWidth","XP bar width",-374,19,320,1600,840," px","Set the fill width before scaling. The meter fits the screen.")
--    xpSlider("xpMeterHeight","XP bar height",-418,19,12,64,28," px","Set the fill height independently of the text.")
--    xpSlider("xpMeterScale","XP bar scale",-418,314,50,200,100,"%","Scale the entire meter, including both text lines.")
--    option(general,"groupEscortConfirm","Confirm group escort quests",-315,
--        "Ask Yes or No before starting escort or group-event quests from the normal quest Accept button. Uncataloged group offers are also confirmed. On by default.",310,250)
--    option(general,"dungeonFinderTools","Enable LFG Filters",-281,
--        "Show NQT's role, class, search and zone filters beside Group Finder for dungeons and raids. Turn off to use Blizzard's results alone.",310,220)
--    option(gather,"gathererEnabled","Enable Gatherer",-2,
-+    xpSlider("xpMeterWidth","XP bar width",-266,26,320,1600,840," px","Set the fill width before scaling. The meter fits the screen.")
-+    xpSlider("xpMeterHeight","XP bar height",-266,305,12,64,28," px","Set the fill height independently of the text.")
-+    xpSlider("xpMeterScale","XP bar scale",-309,26,50,200,100,"%","Scale the entire meter, including both text lines.")
-+    option(general,"groupEscortConfirm","Confirm group escort quests",-524,
-+        "Ask Yes or No before starting escort or group-event quests from the normal quest Accept button. Uncataloged group offers are also confirmed. On by default.",305,245)
-+    option(general,"dungeonFinderTools","Enable LFG Filters",-494,
-+        "Show NQT's role, class, search and zone filters beside Group Finder for dungeons and raids. Turn off to use Blizzard's results alone.",305,245)
-+    option(gather,"gathererEnabled","Enable Gatherer",-25,
-         "Highlight nearby native gathering objects only for your learned Herbalism and/or Mining professions. Restores owned Interact settings when disabled. Off by default.")
- 
-     for i,spec in ipairs({{"arrow","Bouncing arrow"},{"circle","Red circle"},{"triangle","Green triangle"}}) do
-         local key=spec[1]
-         local x=19+(i-1)*165
--        local b=setupButton(gather,spec[2],151,x,-125,function()
-+        local b=setupButton(gather,spec[2],151,x,-87,function()
-             if AT.SetGathererStyle then AT.SetGathererStyle(key) end
-             refreshPanel()
-         end,false,"Select this marker for detected gathering objects.")
-@@ -1211,36 +1228,36 @@
-     end
-     for i,spec in ipairs({{"arrow","Arrow color"},{"circle","Circle color"},{"triangle","Triangle color"}}) do
-         local key=spec[1]
--        local b=setupButton(gather,spec[2],151,19+(i-1)*165,-157,function() chooseGathererColor(key) end,false,"Set an independent marker color.")
-+        local b=setupButton(gather,spec[2],151,19+(i-1)*165,-120,function() chooseGathererColor(key) end,false,"Set an independent marker color.")
-         local swatch=b:CreateTexture(nil,"OVERLAY");swatch:SetSize(15,15);swatch:SetPoint("LEFT",b,"LEFT",9,0)
-         gatherColorSwatches[key]=swatch
-     end
--    sizeSlider("gathererMarkerSize","Marker size",-196,64,160,1,112," px",
-+    sizeSlider("gathererMarkerSize","Marker size",-160,64,160,1,112," px",
-         "Adjust all three marker styles. The live preview and active marker update instantly.",AT.RefreshGathererAppearance,19,235,gather)
--    sizeSlider("gathererMarkerOffset","Vertical position",-196,-110,40,1,-48," px",
-+    sizeSlider("gathererMarkerOffset","Vertical position",-160,-110,40,1,-48," px",
-         "Negative values move the marker down toward the gatherable object. Camera and model height vary.",AT.RefreshGathererAppearance,304,235,gather)
- 
-     local previewCard=CreateFrame("Frame",nil,gather,"BackdropTemplate")
--    previewCard:SetPoint("TOPLEFT",19,controlY(-255));previewCard:SetSize(253,203)
-+    previewCard:SetPoint("TOPLEFT",19,controlY(-230));previewCard:SetSize(253,203)
-     surface(previewCard,.055,.069,.049)
-     if AT.CreateGathererLivePreview then
-         local visual=AT.CreateGathererLivePreview(previewCard)
-         if visual then visual:SetPoint("CENTER",previewCard,"CENTER",0,0) end
-     end
--    shellText(gather,"Sample node · scaled preview",25,controlY(-438),12,{.72,.68,.56})
--    option(gather,"gathererQuestObjects","Also highlight active quest objects",-263,
-+    shellText(gather,"Sample node · scaled preview",25,controlY(-409),12,{.72,.68,.56})
-+    option(gather,"gathererQuestObjects","Also highlight active quest objects",-230,
-         "Only game objects confirmed by the native active quest relationship.",291,267)
--    option(gather,"gathererLootables","Also highlight lootable objects",-299,
-+    option(gather,"gathererLootables","Also highlight lootable objects",-266,
-         "Only world objects with an explicit native loot cursor.",291,267)
--    option(gather,"gathererObjectFeed","Request native object feed",-335,
-+    option(gather,"gathererObjectFeed","Request native object feed",-302,
-         "Requests the game-object icon while Gatherer is enabled. The stock icon may remain visible. When Lueur is loaded or its status is unknown, NQT only uses existing native plates. Check Interact in WoW and the feed in Lueur.",291,267)
--    gatherFeedStatus=shellText(gather,"",300,controlY(-375),12,{.89,.78,.56})
-+    gatherFeedStatus=shellText(gather,"",300,controlY(-342),12,{.89,.78,.56})
-     gather:HookScript("OnShow",AT.RefreshGathererFeedStatus)
--    shellText(gather,"Align the marker with the node",300,controlY(-404),13,{.89,.78,.56})
--    shellText(gather,"Adjust vertical position if needed.",300,controlY(-426),12,{.72,.68,.56})
--    makeText(gather,"GameFontHighlightSmall",-466,"One native Interact target at a time, within about 15 yards.")
--    makeText(gather,"GameFontDisableSmall",-487,"Does not gather automatically or draw over NPCs.")
--    makeText(gather,"GameFontDisableSmall",-508,"If Lueur is loaded, Gatherer uses the existing feed; both effects may appear.")
-+    shellText(gather,"Align the marker with the node",300,controlY(-371),13,{.89,.78,.56})
-+    shellText(gather,"Adjust vertical position if needed.",300,controlY(-393),12,{.72,.68,.56})
-+    makeText(gather,"GameFontHighlightSmall",-462,"One native Interact target at a time, within about 15 yards.")
-+    makeText(gather,"GameFontDisableSmall",-483,"Does not gather automatically or draw over NPCs.")
-+    makeText(gather,"GameFontDisableSmall",-504,"If Lueur is loaded, Gatherer uses the existing feed; both effects may appear.")
-     makeText(finder,"GameFontHighlightSmall",-26,"Turn LFG filters on or off in General.")
-     setupButton(finder,"Open Dungeon Finder Filters",226,22,-63,function()
-         if AT.OpenDungeonFinderTools then AT.OpenDungeonFinderTools() end
---- a/NQT/TrainerRankPrompt.lua
-+++ b/NQT/TrainerRankPrompt.lua
-@@ -499,6 +499,27 @@
-     return a
+--- Only the player's settings click can request an assignment. Mirror the
+--- stock self-menu eligibility and let the restricted API decide permission.
++-- The user explicitly selected a persistent preferred role. A bounded
++-- lifecycle reapply uses the same native self-menu eligibility and never
++-- attempts to bypass a restriction or overwrite the saved preference.
+ local function requestSelfRole(key)
+     if AT.GetPreferredRole()~=key or miniRead(InCombatLockdown)~=false
+         or miniRead(IsInGroup)~=true or not roleIdentityOpen() then return end
+     local old=roleAssigned()
+-    if not old or old==key or miniRead(CanShowSetRoleButton)~=true
++    if old==key then return "matched" end
++    if not old or miniRead(CanShowSetRoleButton)~=true
+         or miniRead(roleRead(C_Scenario,"IsInScenario"))~=false
+         or miniRead(roleRead(_G,"HasLFGRestrictions"))~=false
+         or miniRead(UnitInPartyIsAI,"player")~=false then return end
+@@ -1440,11 +1442,56 @@
+     local enum=roleRead(roleRead(Enum,"LFGRole"),key=="DAMAGER" and "Damage" or roleKeys[key])
+     if type(enum)~="number" or miniRead(issecurevariable,_G,"UnitSetRoleEnum")~=true
+         or miniRead(InCombatLockdown)~=false or AT.GetPreferredRole()~=key then return end
+-    miniRead(UnitSetRoleEnum,"player",enum)
++    local result=miniRead(UnitSetRoleEnum,"player",enum)
++    if result==true then return "requested" end
++    if result==false then return "refused" end
  end
- 
-+-- The explicit settings button deliberately upgrades previously placed
-+-- lower ranks, unlike automatic post-training prompts that preserve a
-+-- deliberate downrank. Native skill-line and exact known-ID proof stay.
-+local function readManualDestinations(a)
-+    for line,l in pairs(a.lines) do
-+        l.destinations=nil
-+        local before=l.before
-+        local fresh=before and readLine(line,l.names)
-+        if fresh and fresh.name==before.name and fresh.icon==before.icon then
-+            l.destinations={}
-+            for name,family in pairs(fresh.families) do
-+                local prior=before.families[name]
-+                if prior and not prior.bad and not family.bad and family.top
-+                    and sameRank(prior.top,family.top) then
-+                    l.destinations[name]=family.top
-+                end
+ function preferredRole.build(card)
+     local buttons,observed={},{}
+     local pending
++    local lifecycle=0
++    local groupState,worldSeen,roleDeferred
++    local function cancelReapply() lifecycle=lifecycle+1;roleDeferred=nil end
++    local function reapplyOnJoin()
++        cancelReapply()
++        local ticket,owner,key=lifecycle,AT.char,AT.GetPreferredRole()
++        if not key or not AT.db or AT.db.enabled~=true or not rawequal(owner,AT.char) then return end
++        local blocked=false
++        local function attempt()
++            if blocked or ticket~=lifecycle or not rawequal(owner,AT.char)
++                or AT.GetPreferredRole()~=key or not AT.db or AT.db.enabled~=true or pending then return end
++            if miniRead(IsInGroup)~=true then return end
++            if miniRead(InCombatLockdown)==true then roleDeferred=ticket;return end
++            roleDeferred=nil
++            syncFinderChoice(owner,key,false)
++            local result=requestSelfRole(key)
++            -- A native refusal is definitive for this group-entry ticket.
++            -- There is no polling or retry storm, and no protected bypass.
++            if result=="refused" then blocked=true end
++        end
++        -- The client can deliver the assigned role after the first roster
++        -- event. Native requests are bounded to two delayed checks.
++        local timer=C_Timer and C_Timer.After
++        if type(timer)=="function" then
++            miniRead(timer,.5,attempt)
++            miniRead(timer,2,attempt)
++        else attempt() end
++    end
++    local function groupLifecycle(event,initial,reload)
++        local grouped=miniRead(IsInGroup)
++        if type(grouped)~="boolean" then return end
++        local first=event=="PLAYER_ENTERING_WORLD" and (not worldSeen or initial==true or reload==true)
++        if event=="PLAYER_ENTERING_WORLD" then worldSeen=true end
++        if first or grouped~=groupState then
++            groupState=grouped
++            if grouped then reapplyOnJoin()
++            else
++                cancelReapply()
++                local key=AT.GetPreferredRole()
++                if key then syncFinderChoice(AT.char,key,false) end
 +            end
 +        end
 +    end
-+end
-+
- local function readDestinations(a,settling)
-     local waiting=false
-     for line,l in pairs(a.lines) do
-@@ -636,47 +657,14 @@
-     return false,cursor()~="empty",actual~=from.id,refused and actual==from.id
+     local statusLine=shellText(card,"",13,-80,13,{.78,.72,.61})
+     preferredRole.card=card
+     local help=shellText(card,"",13,-103,12,{.78,.72,.61})
+@@ -1468,9 +1515,9 @@
+         statusLine:SetText(key and ("Preferred: "..roleKeys[key]..finder..suffix)
+             or "Choose your role for this character.")
+         if assigned and assigned~=key and key then
+-            help:SetText("Click "..roleKeys[key].." to request it again, or use Set Role on your portrait.")
++            help:SetText("Preferred role saved; your current group has a different assignment. Click to reapply.")
+         else
+-            help:SetText("Click to set one Finder role. Your group may assign you a different role.")
++            help:SetText("Automatically requests your saved role on login and group join when the game permits.")
+         end
+     end
+     local function save(owner,key,groupOnly)
+@@ -1481,13 +1528,11 @@
+             owner.preferredRole=key
+             preferredRole.refreshBadge()
+         end
+-        -- The grouped listing radio assigns the player, not the solo Finder checkboxes.
+-        if groupOnly then
+-            if rolePublic(owner.groupRolePreference) and owner.groupRolePreference~=key then owner.groupRolePreference=key end
+-        else
+-            if rolePublic(owner.groupRolePreference) and owner.groupRolePreference~=nil then owner.groupRolePreference=nil end
+-            syncFinderChoice(owner,key,false)
+-        end
++        cancelReapply()
++        -- Every explicit self choice is the durable preference, whether
++        -- it came from Character settings, the portrait, list or role poll.
++        if rolePublic(owner.groupRolePreference) and owner.groupRolePreference~=nil then owner.groupRolePreference=nil end
++        syncFinderChoice(owner,key,false)
+         if card:IsVisible() then draw() end
+     end
+     local function selected(context,key,groupOnly)
+@@ -1619,11 +1664,16 @@
+     card:HookScript("OnShow",draw)
+     card:SetScript("OnEvent",function(_,event,changed,source,old,new)
+         if event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_REGEN_DISABLED" then observed.pick=nil end
++        if event=="PLAYER_ENTERING_WORLD" or event=="GROUP_ROSTER_UPDATE" or event=="PLAYER_ROLES_ASSIGNED" then
++            groupLifecycle(event,changed,source)
++        end
+         if event~="ADDON_LOADED" and card:IsVisible() and type(IsInGroup)=="function" then draw() end
+         if event=="LFG_LIST_ROLE_UPDATE" or event=="PLAYER_ROLES_ASSIGNED" or event=="PLAYER_REGEN_DISABLED" then return end
+         if event=="ADDON_LOADED" then
+             if type(issecretvalue)=="function" and not issecretvalue(changed) and (changed=="Blizzard_UnitPopupShared" or changed=="Blizzard_Menu" or changed=="Blizzard_GroupFinder_VanillaStyle") then connect() end
+         elseif event=="PLAYER_REGEN_ENABLED" then
++            if roleDeferred==lifecycle and miniRead(IsInGroup)==true then reapplyOnJoin() end
++            if miniRead(IsInGroup)==false and AT.GetPreferredRole() then syncFinderChoice(AT.char,AT.GetPreferredRole(),false) end
+             if not (observed.TANK and observed.HEALER and observed.DAMAGER and observed.listing) then connect() end
+             preferredRole.refreshBadge()
+         elseif event=="ROLE_CHANGED_INFORM" then
+@@ -1663,9 +1713,10 @@
+     end
+     connect()
+     local preferred=AT.GetPreferredRole()
+-    if preferred and rolePublic(AT.char.groupRolePreference) and AT.char.groupRolePreference~=preferred then
+-        syncFinderChoice(AT.char,preferred,true)
+-    end
++    if preferred then syncFinderChoice(AT.char,preferred,false) end
++    -- Options is built at login; if the group already exists, request
++    -- once the native roster/role state is available.
++    groupLifecycle("INIT")
+     draw()
  end
  
+--- a/NQT/TrainerRankPrompt.lua
++++ b/NQT/TrainerRankPrompt.lua
+@@ -1,27 +1,20 @@
+--- Offer manual replacements for direct lower-rank spell slots after a stock trainer visit.
+--- Visit-boundary comparison inspired by Wowdee 2.1.46 (CurseForge file 10312126); no donor code or data.
++-- Native Forever action-bar spell rank upgrades, explicit user-click writes only.
++-- Independently generated 71619 rank families. The installed Wowdee 2.1.50
++-- was reviewed for API behavior: a direct spell ID, known-rank lookup,
++-- before/after trainer comparison and C_Spell.PickupSpell. No donor code.
+ local _,AT=...
+-local function enabled()
+-    return AT.db and AT.db.enabled==true
+-end
+-local function ordinary(v)
+-    return not issecretvalue or not issecretvalue(v)
+-end
++local function ordinary(v) return not issecretvalue or not issecretvalue(v) end
+ local function call(fn,...)
+     if type(fn)~="function" then return false end
+-    local ok,a,b,c,d,e,f=pcall(fn,...)
+-    if not ok or not (ordinary(a) and ordinary(b) and ordinary(c) and ordinary(d) and ordinary(e) and ordinary(f)) then
+-        return false
+-    end
+-    return true,a,b,c,d,e,f
++    local ok,a,b,c,d,e=pcall(fn,...)
++    if not ok or not (ordinary(a) and ordinary(b) and ordinary(c) and ordinary(d) and ordinary(e)) then return false end
++    return true,a,b,c,d,e
+ end
+ local function value(fn,...)
+-    local ok,v=call(fn,...)
+-    if ok then return v end
++    local ok,a=call(fn,...);if ok then return a end
+ end
+ local function accepted(fn,...)
+-    local ok,result=call(fn,...)
+-    return ok and result~=false
++    local ok,a=call(fn,...);return ok and a~=false
+ end
+ local function field(t,k)
+     if ordinary(t) and type(t)=="table" and ordinary(t[k]) then return t[k] end
+@@ -29,1213 +22,646 @@
+ local function integer(n,lo,hi)
+     return type(n)=="number" and n>=lo and n<=hi and n==math.floor(n)
+ end
+-local function nonempty(s)
+-    return type(s)=="string" and s~=""
++local function id(n) return integer(n,1,2147483647) end
++local function enabled() return AT.db and AT.db.enabled==true end
++local function say(message)
++    local chat=DEFAULT_CHAT_FRAME
++    if chat and type(chat.AddMessage)=="function" then chat:AddMessage("|cffdfbf67NQT:|r "..message) end
+ end
+ local ok,version,build,_,interface=call(GetBuildInfo)
+--- Pinned Forever UI builds 71346 -> 71427 -> 71542 -> 71619.
+--- The last two UI commits change language/network settings only; the
+--- existing native trainer, spellbook and action-bar contracts are unchanged.
+-local supported={ [71346]=true,[71427]=true,[71542]=true,[71619]=true }
+-local nativeBuild=type(build)=="string" and tonumber(build) or build
+-if not ok or version~="1.60.1" or interface~=16001
+-    or (type(build)~="string" and type(build)~="number") or not supported[nativeBuild]
+-    or type(build)=="string" and build~=tostring(nativeBuild) then return end
++local supported={[71346]=true,[71427]=true,[71542]=true,[71619]=true}
++if not ok or version~="1.60.1" or interface~=16001 or not supported[tonumber(build)] then return end
++local book,spell,bar=C_SpellBook,C_Spell,C_ActionBar
++local bank=Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player
++local spellItem=Enum and Enum.SpellBookItemType and Enum.SpellBookItemType.Spell
++if not (book and spell and bar and bank~=nil and spellItem~=nil and C_Timer and StaticPopupDialogs) then return end
+ 
+-local book,spell,bar,spec,trainer=C_SpellBook,C_Spell,C_ActionBar,C_SpecializationInfo,C_Trainer
+-local playerBank=Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player
+-local spellItem=Enum and Enum.SpellBookItemType and Enum.SpellBookItemType.Spell
+-local futureItem=Enum and Enum.SpellBookItemType and Enum.SpellBookItemType.FutureSpell
+-local petTrainer=Enum and Enum.TrainerType and Enum.TrainerType.Pet
+-if not (book and spell and bar and spec and trainer and playerBank and spellItem and futureItem
+-    and petTrainer and StaticPopupDialogs and C_Timer and LE_ACTIONBAR_STATE_MAIN~=nil and VIEWABLE_ACTION_BAR_PAGES
+-    and NUM_ACTIONBAR_PAGES==6 and NUM_ACTIONBAR_BUTTONS==12) then return end
+-local required={
+-    {CreateFrame,hooksecurefunc,StaticPopup_Show,StaticPopup_Hide,BuyTrainerService,IsTradeskillTrainer,
+-     UnitGUID,InCombatLockdown,UnitInVehicle,UnitOnTaxi,UnitIsDeadOrGhost,GetTime,GetActionInfo,
+-     GetCursorInfo,ClearCursor,PlaceAction,ActionBarController_GetCurrentActionBarState,
+-     MultiActionBar_GetBarForPage,CursorHasSpell,C_Timer.After,n=20},
+-    {book.IsSpellKnown,book.FindSpellBookSlotForSpell,book.GetSpellBookItemInfo,
+-     book.GetSpellBookSkillLineInfo,book.PickupSpellBookItem,book.IsSpellBookItemLowRank,n=6},
+-    {spell.GetSpellInfo,spell.GetSpellSubtext,spell.IsSpellPassive,n=3},
+-    {bar.GetActionBarPage,bar.HasBonusActionBar,bar.HasVehicleActionBar,
+-     bar.HasOverrideActionBar,bar.HasTempShapeshiftActionBar,bar.GetBonusBarIndexForSlot,
+-     bar.GetVehicleBarIndex,bar.GetOverrideBarIndex,bar.GetTempShapeshiftBarIndex,n=9},
+-    {spec.GetActiveSpecGroup,spec.GetSpecialization,trainer.GetTrainerType,n=3},
+-}
+-for _,set in ipairs(required) do
+-    for i=1,set.n do if type(set[i])~="function" then return end end
++-- Exact ranked class-spell IDs independently joined from SpellName, Spell,
++-- SpellMisc, SkillLineAbility, SkillLine and SkillRaceClassInfo for 71619.
++-- A reviewed older donor family can disambiguate equal-rank duplicates
++-- only where every ID has current exact rank and class-line membership.
++-- Frost Blast without that membership is not inferred.
++local function catalog(classID)
++    local classBit=2^(classID-1)
++    local out={}
++    for _,ranks in ipairs({
++    { 1, 100, 6178, 11578 }, -- Charge
++    { 1, 12695, 12696 }, -- Charge Rage Bonus Effect
++    { 1, 1715, 7372, 7373 }, -- Hamstring
++    { 1, 78, 284, 285, 1608, 11564, 11565, 11566, 11567, 25286 }, -- Heroic Strike
++    { 1, 12290, 12963 }, -- Improved Overpower
++    { 1, 12288, 12707, 12708 }, -- Improved Pummel
++    { 1, 694, 7400, 7402, 20559, 20560 }, -- Mocking Blow
++    { 1, 12294, 21551, 21552, 21553 }, -- Mortal Strike
++    { 1, 7384, 7887, 11584, 11585 }, -- Overpower
++    { 1, 772, 6546, 6547, 6548, 11572, 11573, 11574 }, -- Rend
++    { 1, 6343, 8198, 8204, 8205, 11580, 11581 }, -- Thunder Clap
++    { 1, 6673, 5242, 6192, 11549, 11550, 11551, 25289 }, -- Battle Shout
++    { 1, 23881, 23892, 23893, 23894 }, -- Bloodthirst
++    { 1, 845, 7369, 11608, 11609, 20569 }, -- Cleave
++    { 1, 1160, 6190, 11554, 11555, 11556 }, -- Demoralizing Shout
++    { 1, 5308, 20658, 20660, 20661, 20662 }, -- Execute
++    { 1, 12318, 12857, 12858, 12860, 12861 }, -- Improved Battle Shout
++    { 1, 12327, 12886 }, -- Improved Challenging Shout
++    { 1, 12324, 12876, 12877, 12878, 12879 }, -- Improved Demoralizing Shout
++    { 1, 19870, 19871 }, -- Improved Intimidating Shout
++    { 1, 20252, 20616, 20617 }, -- Intercept
++    { 1, 6552, 6554 }, -- Pummel
++    { 1, 1240193, 1464, 8820, 11604, 11605 }, -- Slam
++    { 1, 12945, 12307, 12944 }, -- Improved Shield Block
++    { 1, 12302, 12765 }, -- Improved Taunt
++    { 1, 6572, 6574, 7379, 11600, 11601, 25288 }, -- Revenge
++    { 1, 72, 1671, 1672 }, -- Shield Bash
++    { 1, 23922, 23923, 23924, 23925 }, -- Shield Slam
++    { 1, 7386, 7405, 8380, 11596, 11597 }, -- Sunder Armor
++    { 2, 19740, 19834, 19835, 19836, 19837, 19838, 25291 }, -- Blessing of Might
++    { 2, 415068, 415069, 415070, 415071, 415072, 415073 }, -- Exorcism
++    { 2, 25782, 25916 }, -- Greater Blessing of Might
++    { 2, 679, 678, 1866, 680, 2495, 5569, 10332, 10333 }, -- Holy Strike
++    { 2, 20042, 20045, 20046, 20047, 20048 }, -- Improved Blessing of Might
++    { 2, 20091, 20092 }, -- Improved Retribution Aura
++    { 2, 20335, 20336, 20337 }, -- Improved Seal of the Crusader
++    { 2, 7294, 10298, 10299, 10300, 10301 }, -- Retribution Aura
++    { 2, 20375, 20915, 20918, 20919, 20920 }, -- Seal of Command
++    { 2, 21082, 20162, 20305, 20306, 20307, 20308 }, -- Seal of the Crusader
++    { 2, 1022, 5599, 10278 }, -- Blessing of Protection
++    { 2, 6940, 20729 }, -- Blessing of Sacrifice
++    { 2, 465, 10290, 643, 10291, 1032, 10292, 10293 }, -- Devotion Aura
++    { 2, 498, 5573 }, -- Divine Protection
++    { 2, 642, 1020 }, -- Divine Shield
++    { 2, 19891, 19899, 19900 }, -- Fire Resistance Aura
++    { 2, 19888, 19897, 19898 }, -- Frost Resistance Aura
++    { 2, 853, 5588, 5589, 10308 }, -- Hammer of Justice
++    { 2, 20925, 20927, 20928, 1239570 }, -- Holy Shield
++    { 2, 1311649, 1311656, 20163, 20419, 20421, 20422, 20423 }, -- Seal of Fury
++    { 2, 19876, 19895, 19896 }, -- Shadow Resistance Aura
++    { 2, 20148, 20149 }, -- Shield Specialization
++    { 2, 19742, 19850, 19852, 19853, 19854, 25290 }, -- Blessing of Wisdom
++    { 2, 26573, 20116, 20922, 20923, 20924 }, -- Consecration
++    { 2, 879, 5614, 5615, 10312, 10313, 10314 }, -- Exorcism
++    { 2, 19750, 19939, 19940, 19941, 19942, 19943 }, -- Flash of Light
++    { 2, 25894, 25918 }, -- Greater Blessing of Wisdom
++    { 2, 24275, 24274, 24239 }, -- Hammer of Wrath
++    { 2, 635, 639, 647, 1026, 1042, 3472, 10328, 10329, 25292 }, -- Holy Light
++    { 2, 1311606, 20473, 20929, 20930 }, -- Holy Shock
++    { 2, 2812, 10318 }, -- Holy Wrath
++    { 2, 20244, 20245 }, -- Improved Blessing of Wisdom
++    { 2, 20249, 20250, 20251 }, -- Improved Flash of Light
++    { 2, 20185, 20344, 20345, 20346 }, -- Judgement of Light
++    { 2, 20187, 20280, 20281, 20282, 20283, 20284, 20285, 20286 }, -- Judgement of Righteousness
++    { 2, 20186, 20354, 20355 }, -- Judgement of Wisdom
++    { 2, 20359, 20360, 20361 }, -- Lasting Judgement
++    { 2, 633, 2800, 10310 }, -- Lay on Hands
++    { 2, 1310911, 1311590, 1311595 }, -- Light's Vigil
++    { 2, 7328, 10322, 10324, 20772, 20773 }, -- Redemption
++    { 2, 20165, 20347, 20348, 20349 }, -- Seal of Light
++    { 2, 20154, 20287, 20288, 20289, 20290, 20291, 20292, 20293 }, -- Seal of Righteousness
++    { 2, 20166, 20356, 20357 }, -- Seal of Wisdom
++    { 2, 2878, 5627, 10326 }, -- Turn Undead
++    { 4, 13161, 1299445, 1299446, 1299447 }, -- Aspect of the Beast
++    { 4, 13165, 14318, 14319, 14320, 14321, 14322, 25296 }, -- Aspect of the Hawk
++    { 4, 20043, 20190 }, -- Aspect of the Wild
++    { 4, 19557, 19558 }, -- Improved Eyes of the Beast
++    { 4, 136, 3111, 3661, 3662, 13542, 13543, 13544 }, -- Mend Pet
++    { 4, 1513, 14326, 14327 }, -- Scare Beast
++    { 4, 1293241, 1293525, 1293526, 1293527 }, -- Summon Hawk
++    { 4, 19306, 1242634, 20909, 20910 }, -- Counterattack
++    { 4, 781, 14272, 14273 }, -- Disengage
++    { 4, 13813, 14316, 14317 }, -- Explosive Trap
++    { 4, 1499, 14310, 14311 }, -- Freezing Trap
++    { 4, 19151, 19152, 19153 }, -- Humanoid Slaying
++    { 4, 13795, 14302, 14303, 14304, 14305 }, -- Immolation Trap
++    { 4, 19286, 19287 }, -- Improved Feign Death
++    { 4, 24118, 24119, 24120, 1299332 }, -- Lacerate
++    { 4, 19381, 19382, 19383, 19384, 19385 }, -- Melee Specialization
++    { 4, 1495, 14269, 14270, 14271 }, -- Mongoose Bite
++    { 4, 2973, 14260, 14261, 14262, 14263, 14264, 14265, 14266 }, -- Raptor Strike
++    { 4, 2974, 14267, 14268 }, -- Wing Clip
++    { 4, 19434, 20900, 20901, 20902, 20903, 20904 }, -- Aimed Shot
++    { 4, 3044, 14281, 14282, 14283, 14284, 14285, 14286, 14287 }, -- Arcane Shot
++    { 4, 3674, 14296 }, -- Black Arrow
++    { 4, 20736, 14274, 15629, 15630, 15631, 15632 }, -- Distracting Shot
++    { 4, 1130, 14323, 14324, 14325 }, -- Hunter's Mark
++    { 4, 1978, 13549, 13550, 13551, 13552, 13553, 13554, 13555, 25295 }, -- Serpent Sting
++    { 4, 1310687, 1310785, 1310786 }, -- Sniper Shot
++    { 4, 1299346, 1299348, 19506, 20905, 20906 }, -- Trueshot Aura
++    { 4, 3034, 14279, 14280 }, -- Viper Sting
++    { 4, 1510, 14294, 14295 }, -- Volley
++    { 4, 24495, 24508, 24509, 24510 }, -- Arcane Resistance
++    { 4, 17254, 17262, 17263, 17264, 17265, 17266, 17267, 17268 }, -- Bite
++    { 4, 7370, 26184, 26185, 26186, 26202, 28343 }, -- Charge
++    { 4, 2980, 2981, 2982, 3667, 2975, 2976, 2977, 3666 }, -- Claw
++    { 4, 1747, 1748, 1749, 1750, 1751, 16698 }, -- Cower
++    { 4, 23100, 23111, 23112 }, -- Dash
++    { 4, 24424, 24580, 24581, 24582 }, -- Demoralizing Screech
++    { 4, 1264937, 1264939, 1264970, 1264971, 1264972 }, -- Dismember
++    { 4, 23146, 23149, 23150 }, -- Dive
++    { 4, 1265907, 1265908, 1265909, 1265913, 1265911 }, -- Dust Cloud
++    { 4, 24440, 24441, 24463, 24464 }, -- Fire Resistance
++    { 4, 24475, 24476, 24477, 24478 }, -- Frost Resistance
++    { 4, 24609, 24608, 24607, 24599 }, -- Furious Howl
++    { 4, 4195, 4196, 4197, 4198, 4199, 4200, 4201, 4202, 5048, 5049 }, -- Great Stamina
++    { 4, 1853, 14922, 14923, 14924, 14925, 14926, 14927 }, -- Growl
++    { 4, 23163, 23166, 23167 }, -- Harass
++    { 4, 444680, 444682 }, -- Lava Breath
++    { 4, 24845, 25013, 25014, 25015, 25016, 25017 }, -- Lightning Breath
++    { 4, 1265059, 1265060, 1265061, 1265062, 1265064 }, -- Mine!
++    { 4, 24547, 24556, 24557, 24558, 24559, 24560, 24561, 24562, 24631, 24632 }, -- Natural Armor
++    { 4, 24494, 24511, 24512, 24513 }, -- Nature Resistance
++    { 4, 1264745, 1264749, 1264750, 1264751, 1264752 }, -- Pinch
++    { 4, 24451, 24454, 24455 }, -- Prowl
++    { 4, 1265831, 1265833, 1265834, 1265835, 1265836 }, -- Savage Rend
++    { 4, 24641, 24584, 24588, 24589 }, -- Scorpid Poison
++    { 4, 24490, 24514, 24515, 24516 }, -- Shadow Resistance
++    { 4, 1264727, 1264729, 1264730, 1264731, 1264732 }, -- Swipe
++    { 4, 1265043, 1265045, 1265046, 1265047, 1265048 }, -- Tendon Rip
++    { 4, 26094, 26189, 26190, 1264456 }, -- Thunderstomp
++    { 4, 1265887, 1265888, 1265890, 1265891, 1265892 }, -- Web
++    { 8, 53, 2589, 2590, 2591, 8721, 11279, 11280, 11281, 25300 }, -- Backstab
++    { 8, 1966, 6768, 8637, 11303, 25302 }, -- Feint
++    { 8, 13707, 13966, 13967, 13968, 13969 }, -- Fist Weapon Specialization
++    { 8, 1776, 1777, 8629, 11285, 11286 }, -- Gouge
++    { 8, 1766, 1767, 1768, 1769 }, -- Kick
++    { 8, 1329283, 1329549 }, -- Shank
++    { 8, 1752, 1757, 1758, 1759, 1760, 8621, 11293, 11294 }, -- Sinister Strike
++    { 8, 2983, 8696, 11305 }, -- Sprint
++    { 8, 1316709, 1325756, 1325757, 1325758 }, -- Death Mark
++    { 8, 14076, 14094, 14095 }, -- Improved Sap
++    { 8, 6770, 2070, 11297 }, -- Sap
++    { 8, 1784, 1785, 1786, 1787 }, -- Stealth
++    { 8, 1856, 1857 }, -- Vanish
++    { 8, 8676, 8724, 8725, 11267, 11268, 11269 }, -- Ambush
++    { 8, 2098, 6760, 6761, 6762, 8623, 8624, 11299, 11300, 31016 }, -- Eviscerate
++    { 8, 8647, 8649, 8650, 11197, 11198 }, -- Expose Armor
++    { 8, 703, 8631, 8632, 8633, 11289, 11290 }, -- Garrote
++    { 8, 408, 8643 }, -- Kidney Shot
++    { 8, 399956, 1241582, 1241584 }, -- Mutilate
++    { 8, 1943, 8639, 8640, 11273, 11274, 11275 }, -- Rupture
++    { 8, 5171, 6774 }, -- Slice and Dice
++    { 16, 1277331, 1277332, 1277333, 1277334, 1277335 }, -- Chastise
++    { 16, 13908, 19236, 19238, 19240, 19241, 19242, 19243 }, -- Desperate Prayer
++    { 16, 1277370, 1277371, 1277372, 1277374, 1277376, 1277377, 1277378 }, -- Divine Grace
++    { 16, 2061, 9472, 9473, 9474, 10915, 10916, 10917 }, -- Flash Heal
++    { 16, 2060, 10963, 10964, 10965, 25314 }, -- Greater Heal
++    { 16, 2054, 2055, 6063, 6064 }, -- Heal
++    { 16, 14914, 15262, 15263, 15264, 15265, 15266, 15267, 15261 }, -- Holy Fire
++    { 16, 15237, 15430, 15431, 27799, 27800, 27801 }, -- Holy Nova
++    { 16, 2050, 2052, 2053 }, -- Lesser Heal
++    { 16, 724, 27870, 27871 }, -- Lightwell
++    { 16, 7001, 27873, 27874 }, -- Lightwell Renew
++    { 16, 596, 996, 10960, 10961, 25316 }, -- Prayer of Healing
++    { 16, 401859, 1240826, 1240827 }, -- Prayer of Mending
++    { 16, 139, 6074, 6075, 6076, 6077, 6078, 10927, 10928, 10929, 25315 }, -- Renew
++    { 16, 2006, 2010, 10880, 10881, 20770 }, -- Resurrection
++    { 16, 585, 591, 598, 984, 1004, 6060, 10933, 10934 }, -- Smite
++    { 16, 15268, 15323, 15324, 15325, 15326 }, -- Blackout
++    { 16, 1277324, 1277325, 1277326, 1277327, 1277328 }, -- Dark Sacrifice
++    { 16, 2944, 19276, 19277, 19278, 19279, 19280 }, -- Devouring Plague
++    { 16, 586, 9578, 9579, 9592, 10941, 10942 }, -- Fade
++    { 16, 9035, 19281, 19282, 19283, 19284, 19285 }, -- Hex of Weakness
++    { 16, 8092, 8102, 8103, 8104, 8105, 8106, 10945, 10946, 10947 }, -- Mind Blast
++    { 16, 605, 10911, 10912 }, -- Mind Control
++    { 16, 15407, 17311, 17312, 17313, 17314, 18807 }, -- Mind Flay
++    { 16, 453, 8192, 10953 }, -- Mind Soothe
++    { 16, 2096, 10909 }, -- Mind Vision
++    { 16, 8122, 8124, 10888, 10890 }, -- Psychic Scream
++    { 16, 976, 10957, 10958 }, -- Shadow Protection
++    { 16, 1309595, 1309633, 1309635, 1309636 }, -- Shadow Word: Death
++    { 16, 589, 594, 970, 992, 2767, 10892, 10893, 10894 }, -- Shadow Word: Pain
++    { 16, 18137, 19308, 19309, 19310, 19311, 19312 }, -- Shadowguard
++    { 16, 2652, 19261, 19262, 19264, 19265, 19266 }, -- Touch of Weakness
++    { 16, 1277462, 1277634, 1277638, 1277639, 1277640 }, -- Contingency Plan
++    { 16, 527, 988 }, -- Dispel Magic
++    { 16, 14752, 14818, 14819, 27841 }, -- Divine Spirit
++    { 16, 13896, 19271, 19273, 19274, 19275 }, -- Feedback
++    { 16, 18544, 18547, 18548, 18549, 18550 }, -- Force of Will
++    { 16, 14749, 14767 }, -- Improved Power Word: Fortitude
++    { 16, 588, 7128, 602, 1006, 10951, 10952 }, -- Inner Fire
++    { 16, 8129, 8131, 10874, 10875, 10876 }, -- Mana Burn
++    { 16, 402174, 1240720, 1240721, 1316995 }, -- Penance
++    { 16, 1243, 1244, 1245, 2791, 10937, 10938 }, -- Power Word: Fortitude
++    { 16, 17, 592, 600, 3747, 6065, 6066, 10898, 10899, 10900, 10901 }, -- Power Word: Shield
++    { 16, 21562, 21564 }, -- Prayer of Fortitude
++    { 16, 9484, 9485, 10955 }, -- Shackle Undead
++    { 16, 10797, 19296, 19299, 19302, 19303, 19304, 19305 }, -- Starshards
++    { 64, 16259, 16295 }, -- Enhancing Totems
++    { 64, 8184, 10537, 10538 }, -- Fire Resistance Totem
++    { 64, 8227, 8249, 10526, 16387 }, -- Flametongue Totem
++    { 64, 8024, 8027, 8030, 16339, 16341, 16342 }, -- Flametongue Weapon
++    { 64, 8181, 10478, 10479 }, -- Frost Resistance Totem
++    { 64, 8033, 8038, 10456, 16355, 16356 }, -- Frostbrand Weapon
++    { 64, 8835, 10627, 25359 }, -- Grace of Air Totem
++    { 64, 29192, 29193 }, -- Improved Weapon Totems
++    { 64, 324, 325, 905, 945, 8134, 10431, 10432 }, -- Lightning Shield
++    { 64, 10595, 10600, 10601 }, -- Nature Resistance Totem
++    { 64, 8017, 8018, 8019, 10399, 16314, 16315, 16316 }, -- Rockbiter Weapon
++    { 64, 16253, 16298, 16299, 16300, 16301 }, -- Shield Specialization
++    { 64, 8071, 8154, 8155, 10406, 10407, 10408 }, -- Stoneskin Totem
++    { 64, 8075, 8160, 8161, 10442, 25361 }, -- Strength of Earth Totem
++    { 64, 29082, 29084, 29086, 29087, 29088 }, -- Weapon Mastery
++    { 64, 8512, 10613, 10614 }, -- Windfury Totem
++    { 64, 8232, 8235, 10486, 16362 }, -- Windfury Weapon
++    { 64, 15107, 15111, 15112 }, -- Windwall Totem
++    { 64, 2008, 20609, 20610, 20776, 20777 }, -- Ancestral Spirit
++    { 64, 1064, 10622, 10623 }, -- Chain Heal
++    { 64, 5394, 6375, 6377, 10462, 10463 }, -- Healing Stream Totem
++    { 64, 331, 332, 547, 913, 939, 959, 8005, 10395, 10396, 25357 }, -- Healing Wave
++    { 64, 8004, 8008, 8010, 10466, 10467, 10468 }, -- Lesser Healing Wave
++    { 64, 5675, 10495, 10496, 10497 }, -- Mana Spring Totem
++    { 64, 16190, 17354, 17359, 1325256 }, -- Mana Tide Totem
++    { 64, 16180, 16196, 16198 }, -- Nature's Guidance
++    { 64, 408521, 1239242, 1239243 }, -- Riptide
++    { 64, 421, 930, 2860, 10605 }, -- Chain Lightning
++    { 64, 8042, 8044, 8045, 8046, 10412, 10413, 10414 }, -- Earth Shock
++    { 64, 408341, 408342, 408343, 408344, 408345 }, -- Fire Nova
++    { 64, 8050, 8052, 8053, 10447, 10448, 29228 }, -- Flame Shock
++    { 64, 8056, 8058, 10472, 10473 }, -- Frost Shock
++    { 64, 403, 529, 548, 915, 943, 6041, 10391, 10392, 15207, 15208 }, -- Lightning Bolt
++    { 64, 8190, 10585, 10586, 10587 }, -- Magma Totem
++    { 64, 370, 8012 }, -- Purge
++    { 64, 3599, 6363, 6364, 6365, 10437, 10438 }, -- Searing Totem
++    { 64, 5730, 6390, 6391, 6392, 10427, 10428 }, -- Stoneclaw Totem
++    { 128, 10, 6141, 8427, 10185, 10186, 10187 }, -- Blizzard
++    { 128, 120, 8492, 10159, 10160, 10161 }, -- Cone of Cold
++    { 128, 168, 7300, 7301 }, -- Frost Armor
++    { 128, 122, 865, 6131, 10230 }, -- Frost Nova
++    { 128, 6143, 8461, 8462, 10177, 28609 }, -- Frost Ward
++    { 128, 116, 205, 837, 7322, 8406, 8407, 8408, 10179, 10180, 10181, 25304 }, -- Frostbolt
++    { 128, 7302, 7320, 10219, 10220 }, -- Ice Armor
++    { 128, 11426, 13031, 13032, 13033 }, -- Ice Barrier
++    { 128, 1312002, 400640, 1240044, 1240045, 1240046, 1240047 }, -- Ice Lance
++    { 128, 11113, 13018, 13019, 13020, 13021 }, -- Blast Wave
++    { 128, 2136, 2137, 2138, 8412, 8413, 10197, 10199 }, -- Fire Blast
++    { 128, 543, 8457, 8458, 10223, 10225 }, -- Fire Ward
++    { 128, 133, 143, 145, 3140, 8400, 8401, 8402, 10148, 10149, 10150, 10151, 25306 }, -- Fireball
++    { 128, 2120, 2121, 8422, 8423, 10215, 10216 }, -- Flamestrike
++    { 128, 401502, 1237312, 1237313 }, -- Frostfire Bolt
++    { 128, 11366, 12505, 12522, 12523, 12524, 12525, 12526, 18809 }, -- Pyroblast
++    { 128, 2948, 8444, 8445, 8446, 10205, 10206, 10207 }, -- Scorch
++    { 128, 1008, 8455, 10169, 10170 }, -- Amplify Magic
++    { 128, 400574, 1239696, 1239697, 1239699, 1239700 }, -- Arcane Blast
++    { 128, 1449, 8437, 8438, 8439, 10201, 10202 }, -- Arcane Explosion
++    { 128, 1459, 1460, 1461, 10156, 10157 }, -- Arcane Intellect
++    { 128, 5143, 5144, 5145, 8416, 8417, 10211, 10212, 25345 }, -- Arcane Missiles
++    { 128, 1326079, 1326080, 1326081, 1326082 }, -- Arcane Wrath
++    { 128, 587, 597, 990, 6129, 10144, 10145, 28612 }, -- Conjure Food
++    { 128, 5504, 5505, 5506, 6127, 10138, 10139, 10140, 468766 }, -- Conjure Water
++    { 128, 604, 8450, 8451, 10173, 10174 }, -- Dampen Magic
++    { 128, 6117, 22782, 22783 }, -- Mage Armor
++    { 128, 1463, 8494, 8495, 10191, 10192, 10193 }, -- Mana Shield
++    { 128, 118, 12824, 12825, 12826 }, -- Polymorph
++    { 256, 710, 18647 }, -- Banish
++    { 256, 6366, 17951, 17952, 17953 }, -- Create Firestone
++    { 256, 6201, 6202, 5699, 11729, 11730 }, -- Create Healthstone
++    { 256, 693, 20752, 20755, 20756, 20757 }, -- Create Soulstone
++    { 256, 2362, 17727, 17728 }, -- Create Spellstone
++    { 256, 706, 1086, 11733, 11734, 11735 }, -- Demon Armor
++    { 256, 687, 696 }, -- Demon Skin
++    { 256, 132, 2970, 11743 }, -- Detect Invisibility
++    { 256, 403677, 403685, 403686, 403687, 403688, 403689 }, -- Drain Life
++    { 256, 755, 3698, 3699, 3700, 11693, 11694, 11695 }, -- Health Funnel
++    { 256, 18767, 18768 }, -- Improved Firestone
++    { 256, 18692, 18693 }, -- Improved Healthstone
++    { 256, 18774, 18775 }, -- Improved Spellstone
++    { 256, 18821, 18822, 18823, 18824, 18825 }, -- Improved Subjugate Demon
++    { 256, 403835, 403839, 403840, 403841, 403842, 403843, 403844, 403848, 403851, 403852 }, -- Shadow Cleave
++    { 256, 6229, 11739, 11740, 28610 }, -- Shadow Ward
++    { 256, 1098, 11725, 11726 }, -- Subjugate Demon
++    { 256, 980, 1014, 6217, 11711, 11712, 11713 }, -- Bane of Agony
++    { 256, 172, 6222, 6223, 7648, 11671, 11672, 25311 }, -- Corruption
++    { 256, 704, 7658, 7659, 11717 }, -- Curse of Recklessness
++    { 256, 1714, 11719 }, -- Curse of Tongues
++    { 256, 702, 1108, 6205, 7646, 11707, 11708 }, -- Curse of Weakness
++    { 256, 440892, 1311676, 1311677, 1311680 }, -- Curse of the Elements
++    { 256, 6789, 17925, 17926 }, -- Death Coil
++    { 256, 689, 699, 709, 7651, 11699, 11700 }, -- Drain Life
++    { 256, 5138, 6226, 11703, 11704 }, -- Drain Mana
++    { 256, 1120, 8288, 8289, 11675 }, -- Drain Soul
++    { 256, 5782, 6213, 6215 }, -- Fear
++    { 256, 5484, 17928 }, -- Howl of Terror
++    { 256, 18310, 18311, 18312, 18313 }, -- Improved Curse of Exhaustion
++    { 256, 18179, 18180, 18181 }, -- Improved Curse of Weakness
++    { 256, 1454, 1455, 1456, 11687, 11688, 11689 }, -- Life Tap
++    { 256, 18265, 18879, 18880, 18881 }, -- Siphon Life
++    { 256, 1293817, 1293818, 17962, 18930, 18931, 18932 }, -- Conflagrate
++    { 256, 1949, 11683, 11684 }, -- Hellfire
++    { 256, 5857, 11681, 11682 }, -- Hellfire Effect
++    { 256, 348, 707, 1094, 2941, 11665, 11667, 11668, 25309 }, -- Immolate
++    { 256, 18126, 18127 }, -- Improved Firebolt
++    { 256, 17815, 17833, 17834, 17835, 17836 }, -- Improved Immolate
++    { 256, 18128, 18129 }, -- Improved Lash of Pain
++    { 256, 412758, 1293812, 1293813 }, -- Incinerate
++    { 256, 5740, 6219, 11677, 11678 }, -- Rain of Fire
++    { 256, 5676, 17919, 17920, 17921, 17922, 17923 }, -- Searing Pain
++    { 256, 686, 695, 705, 1088, 1106, 7641, 11659, 11660, 11661, 25307 }, -- Shadow Bolt
++    { 256, 17877, 18867, 18868, 18869, 18870, 18871 }, -- Shadowburn
++    { 256, 6353, 17924 }, -- Soul Fire
++    { 1024, 5211, 6798, 8983 }, -- Bash
++    { 1024, 1082, 3029, 5201, 9849, 9850 }, -- Claw
++    { 1024, 8998, 9000, 9892 }, -- Cower
++    { 1024, 1850, 9821 }, -- Dash
++    { 1024, 99, 1735, 9490, 9747, 9898 }, -- Demoralizing Roar
++    { 1024, 16858, 16859, 16860, 16861, 16862 }, -- Feral Aggression
++    { 1024, 1328618, 22568, 22827, 22828, 22829, 31018 }, -- Ferocious Bite
++    { 1024, 1328617, 1328616, 414644, 1235826, 1235827 }, -- Lacerate
++    { 1024, 6807, 6808, 6809, 8972, 9745, 9880, 9881 }, -- Maul
++    { 1024, 9005, 9823, 9827 }, -- Pounce
++    { 1024, 9007, 9824, 9826 }, -- Pounce Bleed
++    { 1024, 407995, 1238069, 1238070 }, -- Primal Bite
++    { 1024, 5215, 6783, 9913 }, -- Prowl
++    { 1024, 1822, 1823, 1824, 9904 }, -- Rake
++    { 1024, 6785, 6787, 9866, 9867 }, -- Ravage
++    { 1024, 1079, 9492, 9493, 9752, 9894, 9896 }, -- Rip
++    { 1024, 5221, 6800, 8992, 9829, 9830 }, -- Shred
++    { 1024, 779, 780, 769, 9754, 9908 }, -- Swipe
++    { 1024, 21849, 21850 }, -- Gift of the Wild
++    { 1024, 5185, 5186, 5187, 5188, 5189, 6778, 8903, 9758, 9888, 9889, 25297 }, -- Healing Touch
++    { 1024, 17079, 17082 }, -- Improved Enrage
++    { 1024, 17050, 17051, 17053, 17054, 17055 }, -- Improved Mark of the Wild
++    { 1024, 1126, 5232, 6756, 5234, 8907, 9884, 9885 }, -- Mark of the Wild
++    { 1024, 20484, 20739, 20742, 20747, 20748 }, -- Rebirth
++    { 1024, 8936, 8938, 8939, 8940, 8941, 9750, 9856, 9857, 9858 }, -- Regrowth
++    { 1024, 774, 1058, 1430, 2090, 2091, 3627, 8910, 9839, 9840, 9841, 25299 }, -- Rejuvenation
++    { 1024, 437138, 1237948, 1237949, 1237950, 1237951 }, -- Revive
++    { 1024, 740, 8918, 9862, 9863 }, -- Tranquility
++    { 1024, 408120, 1238214, 1238215 }, -- Wild Growth
++    { 1024, 339, 1062, 5195, 5196, 9852, 9853 }, -- Entangling Roots
++    { 1024, 770, 778, 9749, 9907 }, -- Faerie Fire
++    { 1024, 2637, 18657, 18658 }, -- Hibernate
++    { 1024, 16914, 17401, 17402 }, -- Hurricane
++    { 1024, 16836, 16839, 16840 }, -- Improved Thorns
++    { 1024, 5570, 24974, 24975, 24976, 24977 }, -- Insect Swarm
++    { 1024, 8921, 8924, 8925, 8926, 8927, 8928, 8929, 9833, 9834, 9835 }, -- Moonfire
++    { 1024, 16902, 16903, 16904, 16905, 16906 }, -- Natural Weapons
++    { 1024, 16689, 16810, 16811, 16812, 16813, 17329 }, -- Nature's Grasp
++    { 1024, 2908, 8955, 9901 }, -- Soothe Animal
++    { 1024, 2912, 8949, 8950, 8951, 9875, 9876, 25298 }, -- Starfire
++    { 1024, 467, 782, 1075, 8914, 9756, 9910 }, -- Thorns
++    { 1024, 5176, 5177, 5178, 5179, 5180, 6780, 8905, 9912 }, -- Wrath
++    }) do
++        if math.floor(ranks[1]/classBit)%2==1 then
++            for i=2,#ranks do out[ranks[i]]={rank=i-1,family=ranks} end
++        end
++    end
++    return out
+ end
+ 
+-local POPUP="NQT_CONFIRM_TRAINED_SPELL_RANK"
+-local SETTLE_SECONDS,MAX_SETTLE_SECONDS,PROMPT_SECONDS=1,3,30
+-local BOOK_SETTLE_SECONDS,COMBAT_DEFER_SECONDS=8,120
+-local generation,cursorSerial=0,0
+-local frame,visit,pending,prompt,promptDialog,applying
+-local watch,offer,scheduleSettle,deferCombat,observerLeaseCurrent,cancel
++local function identity()
++    local ok,_,_,classID=call(UnitClass,"player")
++    local owner=value(UnitGUID,"player")
++    if ok and integer(classID,1,32) and type(owner)=="string" and owner~="" then return owner,classID end
++end
+ local function off(fn,...)
+-    local readable,result=call(fn,...)
+-    return readable and (result==false or result==nil)
+-end
+-local function shown(frame)
+-    return frame and value(frame.IsVisible,frame)==true
+-end
+-local function cooldownClock()
+-    local t=value(GetTime)
+-    if type(t)=="number" and t>=0 and t<math.huge then return t end
+-end
+--- The native timer is preferred. A short, owned frame watchdog is
+--- present only while a post-trainer receipt is settling. A refused,
+--- early or lost timer cannot strand the notification, and neither
+--- mechanism ever applies a spell to an action bar.
+-local settleTimers={}
+-local timerPump
+-local pumpElapsed=0
+-local function retirePump()
+-    if next(settleTimers) or not frame or not timerPump then return end
+-    local ok,current=call(frame.GetScript,frame,"OnUpdate")
+-    if ok and current==timerPump then call(frame.SetScript,frame,"OnUpdate",nil) end
+-    pumpElapsed=0
+-end
+-local function clearSettleTimers(keep)
+-    for r in pairs(settleTimers) do
+-        if r.owner~=keep then settleTimers[r]=nil end
+-    end
+-    retirePump()
+-end
+-local function deliverTimer(r,now)
+-    if not settleTimers[r] then return end
+-    settleTimers[r]=nil
+-    if pending==r.owner and enabled() then
+-        if not now or now<r.started or not observerLeaseCurrent() then
+-            if cancel then cancel() end
+-        else
+-            local ok=pcall(r.callback)
+-            if not ok and cancel then cancel() end
+-        end
+-    end
+-    retirePump()
+-end
+-timerPump=function(_,elapsed)
+-    local ok,current=call(frame.GetScript,frame,"OnUpdate")
+-    if not ok or current~=timerPump then return end
+-    if not enabled() or not pending then clearSettleTimers();return end
+-    if not ordinary(elapsed) or type(elapsed)~="number" or elapsed<0 or elapsed>=math.huge then return end
+-    pumpElapsed=pumpElapsed+elapsed
+-    if pumpElapsed<.1 then return end
+-    pumpElapsed=0
+-    local now=cooldownClock()
+-    -- At most two timers (the original expiry and one settle attempt).
+-    -- Snapshot due work before a callback can schedule a successor.
+-    local due={}
+-    for r in pairs(settleTimers) do
+-        if r.owner~=pending then settleTimers[r]=nil
+-        elseif not now or now<r.started or now>=r.due+(r.native and .25 or 0) then due[#due+1]=r end
+-    end
+-    for _,r in ipairs(due) do deliverTimer(r,now) end
+-    for r in pairs(settleTimers) do
+-        if r.owner~=pending then settleTimers[r]=nil end
+-    end
+-    retirePump()
+-end
+-local function armPump()
+-    local ok,current=call(frame.GetScript,frame,"OnUpdate")
+-    if not ok or current~=nil and current~=timerPump then return false end
+-    if current~=timerPump then
+-        call(frame.SetScript,frame,"OnUpdate",timerPump)
+-        ok,current=call(frame.GetScript,frame,"OnUpdate")
+-    end
+-    return ok and current==timerPump
+-end
+-local function after(a,delay,callback)
+-    local now=cooldownClock()
+-    if pending~=a or not now then return false end
+-    local r={owner=a,started=now,due=now+delay,callback=callback}
+-    settleTimers[r]=true
+-    local ok,result=call(C_Timer and C_Timer.After,delay,function()
+-        if not settleTimers[r] then return end
+-        if r.native==nil then r.premature=true;return end
+-        if r.native~=true then return end
+-        local t=cooldownClock()
+-        if not t or t<r.started or t>=r.due then deliverTimer(r,t) end
+-    end)
+-    r.native=ok and not r.premature and (result==nil or result==true)
+-    local pump=armPump()
+-    if r.native or pump then return true end
+-    settleTimers[r]=nil
+-    retirePump()
+-    return false
+-end
+--- Native 71619 ActionBarMixin constructs MainActionBar.actionButtons
+--- with the exact global ActionButton names, owner and index. The stock
+--- controller maps active bonus index to actionpage only on base page 1.
+--- Verify its accessible current paged IDs; never set protected attributes.
+-local function member(object,key)
+-    if not ordinary(object) or (type(object)~="table" and type(object)~="userdata") then return end
+-    local ok,v=pcall(function()return object[key]end)
+-    if ok and ordinary(v) then return v end
+-end
+-local function readableFrame(f)
+-    return value(member(f,"IsForbidden"),f)==false and value(member(f,"CanBeAccessedInContext"),f)==true
+-end
+-local nativePagedID=member(ActionBarActionButtonMixin,"GetPagedID")
+-local nativeBonusIndex=member(bar,"GetBonusBarIndex")
+-local nativeSlotBonusIndex=member(bar,"GetBonusBarIndexForSlot")
+-local function mainButton(index,page)
+-    if value(InCombatLockdown)~=false then return end
+-    local main=MainActionBar
+-    local name="ActionButton"..index
+-    local btn=_G[name]
+-    if not readableFrame(main) or not readableFrame(btn)
+-        or value(member(main,"GetName"),main)~="MainActionBar" or value(member(btn,"GetName"),btn)~=name
+-        or not rawequal(member(member(main,"actionButtons"),index),btn)
+-        or not rawequal(member(btn,"bar"),main) or member(btn,"index")~=index then return end
+-    local paged=member(btn,"GetPagedID")
+-    if type(paged)~="function" or not rawequal(paged,nativePagedID)
+-        or not rawequal(paged,member(ActionBarActionButtonMixin,"GetPagedID")) then return end
+-    local slot=(page-1)*12+index
+-    if value(paged,btn)==slot and member(btn,"action")==slot and value(InCombatLockdown)==false then return btn end
+-end
+-local function formBonus(page)
+-    local active=value(bar.HasBonusActionBar)
+-    if active==false then return 0 end
+-    if active~=true or page~=1 or not ordinary(C_ActionBar) or not rawequal(C_ActionBar,bar)
+-        or type(nativeBonusIndex)~="function" or not rawequal(member(bar,"GetBonusBarIndex"),nativeBonusIndex)
+-        or not rawequal(member(bar,"GetBonusBarIndexForSlot"),nativeSlotBonusIndex)
+-        or value(member(InputUtil,"IsMKBUIEnabled"))~=true
+-        or value(member(C_PetBattles,"IsInBattle"))~=false then return end
+-    local main=MainActionBar
+-    local index=value(nativeBonusIndex)
+-    local vehicle,override,temp=value(bar.GetVehicleBarIndex),value(bar.GetOverrideBarIndex),value(bar.GetTempShapeshiftBarIndex)
+-    if not integer(index,7,15) or not integer(vehicle,0,30) or not integer(override,0,30) or not integer(temp,0,30)
+-        or index==vehicle or index==override or index==temp
+-        or not mainButton(1,index) or not mainButton(12,index)
+-        or value(nativeSlotBonusIndex,(index-1)*12+1)~=index
+-        or value(nativeSlotBonusIndex,index*12)~=index
+-        or value(bar.HasBonusActionBar)~=true or value(nativeBonusIndex)~=index
+-        or value(bar.GetActionBarPage)~=page or value(bar.HasOverrideActionBar)~=false
+-        or value(bar.HasVehicleActionBar)~=false or value(bar.HasTempShapeshiftActionBar)~=false
+-        or value(member(InputUtil,"IsMKBUIEnabled"))~=true or value(member(C_PetBattles,"IsInBattle"))~=false
+-        or not ordinary(MainActionBar) or not rawequal(MainActionBar,main)
+-        or not rawequal(member(bar,"GetBonusBarIndex"),nativeBonusIndex)
+-        or not rawequal(member(bar,"GetBonusBarIndexForSlot"),nativeSlotBonusIndex) then return end
+-    return index,main
+-end
+-local function pose()
+-    if not enabled() or value(InCombatLockdown)~=false or not off(UnitInVehicle,"player") or not off(UnitOnTaxi,"player")
+-        or not off(UnitIsDeadOrGhost,"player") or value(bar.HasOverrideActionBar)~=false
+-        or value(bar.HasVehicleActionBar)~=false or value(bar.HasTempShapeshiftActionBar)~=false
+-        or shown(PossessActionBar) or value(ActionBarController_GetCurrentActionBarState)~=LE_ACTIONBAR_STATE_MAIN then return end
+-    local owner,group,page=value(UnitGUID,"player"),value(spec.GetActiveSpecGroup),value(bar.GetActionBarPage)
+-    local got,tree=call(spec.GetSpecialization)
+-    if nonempty(owner) and integer(group,1,20) and integer(page,1,6) and got
+-        and (tree==nil or integer(tree,1,100)) then
+-        local bonus,formRoot=formBonus(page)
+-        if bonus~=nil and value(InCombatLockdown)==false then return owner,group,tree or 0,page,bonus,formRoot end
+-    end
+-end
+-local function cursorLeaseCurrent()
+-    local ok,registered=call(frame and frame.IsEventRegistered,frame,"CURSOR_CHANGED")
+-    return ok and registered==true
+-end
+-local function unchanged(a)
+-    if not observerLeaseCurrent or not observerLeaseCurrent() then return false end
+-    if applying and not cursorLeaseCurrent() then return false end
+-    local who,group,tree,page,bonus,formRoot=pose()
+-    return who==a.owner and group==a.group and tree==a.tree and page==a.page and bonus==a.bonus
+-        and rawequal(formRoot,a.formRoot) and a.generation==generation
+-end
+-local function trainerIdentity()
+-    if not off(IsTradeskillTrainer) then return end
+-    local kind=value(trainer.GetTrainerType)
+-    if not integer(kind,0,255) or kind==petTrainer then return end
+-    local npc=value(UnitGUID,"npc")
+-    if nonempty(npc) and npc:match("^Creature%-") then return npc,kind end
+-end
+-
+-local function matchingBookRow(d,id,line)
+-    return field(d,"actionID")==id and field(d,"spellID")==id and field(d,"itemType")==spellItem
+-        and field(d,"isPassive")==false and field(d,"isOffSpec")==false and field(d,"skillLineIndex")==line
+-        and integer(line,1,32)
+-end
+-local function captionMatches(d,caption)
+-    local observed=field(d,"subName")
+-    return type(observed)=="string" and (observed==caption or observed=="")
+-end
+-local function spellDetails(id,d)
+-    if not integer(id,1,2147483647) or not matchingBookRow(d,id,field(d,"skillLineIndex")) then return end
+-    local data=value(spell.GetSpellInfo,id)
+-    local name,icon=field(data,"name"),field(data,"iconID")
+-    local got,caption=call(spell.GetSpellSubtext,id)
+-    local bookCaption=field(d,"subName")
+-    -- In the exact supported native contract an ordinary empty subtext
+-    -- can mean spell text is still loading, in either public accessor.
+-    -- One ordinary nonempty rank caption suffices for the same exact
+-    -- known spell; absent, restricted or conflicting text is not empty.
+-    if not got or type(caption)~="string" or type(bookCaption)~="string" then return end
+-    if caption=="" then caption=bookCaption
+-    elseif bookCaption~="" and bookCaption~=caption then return end
+-    if field(data,"spellID")~=id or not nonempty(name) or not integer(icon,1,2147483647)
+-        or field(d,"name")~=name or field(d,"iconID")~=icon
+-        or not nonempty(caption) or value(spell.IsSpellPassive,id)~=false then return end
+-    -- Rank API is optional for class spells (the native contract also covers recipes).
+-    -- Only an exact native subtext with one ordinal and equal affixes can supply that ordinal.
+-    local prefix,digits,suffix=caption:match("^(%D-)([1-9]%d*)(%D*)$")
+-    if not prefix or (prefix=="" and suffix=="") then return end
+-    local rank=tonumber(digits)
+-    if not integer(rank,1,20) then return end
+-    if type(spell.GetSpellSkillLineAbilityRank)=="function" then
+-        local got,typed=call(spell.GetSpellSkillLineAbilityRank,id)
+-        if not got or (typed~=nil and typed~=rank) then return end
+-    end
+-    return {id=id,name=name,icon=icon,rank=rank,caption=caption,prefix=prefix,suffix=suffix}
+-end
+-local function exactBook(id)
+-    if value(book.IsSpellKnown,id,playerBank)~=true then return end
+-    local got,slot,bank=call(book.FindSpellBookSlotForSpell,id,true,false,false,false)
+-    if not got or bank~=playerBank or not integer(slot,1,4096) then return end
+-    local d=value(book.GetSpellBookItemInfo,slot,playerBank)
+-    local line=field(d,"skillLineIndex")
+-    if matchingBookRow(d,id,line) then
+-        return d,slot,line
+-    end
+-end
+-local function spellAction(slot)
+-    local got,kind,id,sub=call(GetActionInfo,slot)
+-    if got and kind=="spell" and (sub==nil or sub=="spell") and integer(id,1,2147483647) then return id end
+-end
+-local fixedNames={
+-    MultiBarBottomLeft="MultiBarBottomLeftButton", MultiBarBottomRight="MultiBarBottomRightButton",
+-    MultiBarLeft="MultiBarLeftButton", MultiBarRight="MultiBarRightButton",
+-    MultiBar5="MultiBar5Button", MultiBar6="MultiBar6Button", MultiBar7="MultiBar7Button",
+-}
+-local function specialPages()
+-    local vehicle,override,temp=value(bar.GetVehicleBarIndex),value(bar.GetOverrideBarIndex),value(bar.GetTempShapeshiftBarIndex)
+-    if not (integer(vehicle,0,30) and integer(override,0,30) and integer(temp,0,30)) then return end
+-    return {[vehicle]=true,[override]=true,[temp]=true}
+-end
+--- Native 71619 ActionButtonUtil classifies BonusBar pages as
+--- player-owned keyboard/mouse action slots. A typed bonus index alone
+--- is not sufficient: use the exact current direct spell's documented Mkb
+--- slot list as a second receipt. Do not include built-in stance buttons,
+--- pet/possess or temporary/vehicle/override. Active form admission
+--- additionally requires the exact currently mapped native button.
+-local function mkbSlotProof(slot)
+-    local set=Enum and Enum.ActionBarSet and Enum.ActionBarSet.Mkb
+-    local api=bar.FindSpellActionButtons
+-    local id=spellAction(slot)
+-    if not ordinary(set) or set~=1 or type(api)~="function" or not id then return end
+-    local rows=value(api,id,set)
+-    if type(rows)~="table" then return end
+-    local ok,found=pcall(function()
+-        local seen,count={},0
+-        for pos,index in pairs(rows) do
+-            count=count+1
+-            if count>180 or not ordinary(pos) or not ordinary(index)
+-                or not integer(pos,1,180) or not integer(index,1,180) or seen[index] then return false end
+-            seen[index]=true
+-        end
+-        return seen[slot]==true
+-    end)
+-    return ok and found and ordinary(C_ActionBar) and rawequal(C_ActionBar,bar)
+-        and bar.FindSpellActionButtons==api and spellAction(slot)==id
+-end
+-local function bonusSlotProof(slot,bonus,active)
+-    if not integer(bonus,1,30) then return end
+-    if active==0 then
+-        if value(bar.HasBonusActionBar)~=false then return end
+-    elseif bonus~=active or value(bar.HasBonusActionBar)~=true or value(nativeBonusIndex)~=active then return end
+-    if not mkbSlotProof(slot) or value(bar.GetBonusBarIndexForSlot,slot)~=bonus then return end
+-    if active==0 then return value(bar.HasBonusActionBar)==false end
+-    -- When a form is active, admit only its currently mapped native
+-    -- player bar, not a hidden different stance or stale native index.
+-    return bonus==active and value(bar.HasBonusActionBar)==true and value(bar.GetBonusBarIndex)==active
+-end
+-local function nativeSlot(slot,excluded,active)
+-    if active~=0 and (not integer(active,7,15) or value(InCombatLockdown)~=false
+-        or value(bar.HasBonusActionBar)~=true or value(nativeBonusIndex)~=active
+-        or not rawequal(member(bar,"GetBonusBarIndex"),nativeBonusIndex)
+-        or not rawequal(member(bar,"GetBonusBarIndexForSlot"),nativeSlotBonusIndex)) then return end
+-    local page=math.floor((slot-1)/12)+1
+-    if not excluded or excluded[page] then return end
+-    local got,bonus=call(bar.GetBonusBarIndexForSlot,slot)
+-    if not got then return end
+-    local fixed,frame=call(MultiActionBar_GetBarForPage,page)
+-    if not fixed then return end
+-    if bonus~=nil then
+-        if page>6 and frame==nil and bonusSlotProof(slot,bonus,active) then
+-            if active==0 then return ("bonus:%d:%d"):format(page,bonus) end
+-            if page==active then return mainButton((slot-1)%12+1,active) end
+-        end
+-        return
+-    end
+-    -- The existing normal/fixed slot proof remains, with an additional
+-    -- MKB membership receipt while the native form owns main page 1.
+-    if active~=0 and (not mkbSlotProof(slot) or value(bar.HasBonusActionBar)~=true
+-        or value(bar.GetBonusBarIndex)~=active) then return end
+-    if frame~=nil then
+-        local label=value(frame.GetName,frame)
+-        local prefix=fixedNames[label]
+-        if not prefix or _G[label]~=frame then return end
+-        local btn=_G[prefix..((slot-1)%12+1)]
+-        if btn and value(btn.GetPagedID,btn)==slot then return btn end
+-        return
+-    end
+-    if page<=6 and VIEWABLE_ACTION_BAR_PAGES[page]==1 then return true end
+-end
+-
+--- Only read skill lines belonging to direct native action-bar copies at visit start.
+--- A row with the same name but contradictory metadata quarantines just that family.
+-local function readLine(line,names)
+-    local info=value(book.GetSpellBookSkillLineInfo,line)
+-    local offset,count=field(info,"itemIndexOffset"),field(info,"numSpellBookItems")
+-    local name,icon=field(info,"name"),field(info,"iconID")
+-    if not integer(offset,0,3840) or not integer(count,1,256) or not nonempty(name)
+-        or not integer(icon,1,2147483647) or field(info,"isGuild")~=false
+-        or not ordinary(info.offSpecID) or info.offSpecID~=nil then return end
+-    local out={name=name,icon=icon,families={}}
+-    for spellName in pairs(names) do
+-        out.families[spellName]={byID={},ranks={},future={}}
+-    end
+-    for slot=offset+1,offset+count do
+-        local d=value(book.GetSpellBookItemInfo,slot,playerBank)
+-        local kind,rowName=field(d,"itemType"),field(d,"name")
+-        if not integer(kind,0,255) or not nonempty(rowName) then return end
+-        local family=out.families[rowName]
+-        if family and not family.bad then
+-            local id=field(d,"spellID")
+-            local known=integer(id,1,2147483647) and value(book.IsSpellKnown,id,playerBank)
+-            if kind==futureItem and integer(id,1,2147483647) and known==false and not family.future[id] then
+-                family.future[id]=true
+-            else
+-                local verified,proof,which=exactBook(id)
+-                local old=verified and spellDetails(id,verified)
+-                local low=proof and value(book.IsSpellBookItemLowRank,proof,playerBank)
+-                if not old or old.name~=rowName or kind~=spellItem or proof~=slot or which~=line
+-                    or not matchingBookRow(d,id,line) or field(d,"iconID")~=old.icon or not captionMatches(d,old.caption)
+-                    or (low~=true and low~=false) or family.ranks[old.rank] or family.byID[id]
+-                    or (family.native and (family.native.icon~=old.icon or family.native.prefix~=old.prefix
+-                        or family.native.suffix~=old.suffix))
+-                    or (low==false and family.top) then
+-                    family.bad=true
+-                else
+-                    old.low,old.slot=low,slot
+-                    family.native=family.native or old
+-                    family.ranks[old.rank],family.byID[id]=old,old
+-                    if low==false then family.top=old end
++    local ok,v=call(fn,...);return ok and (v==false or v==nil)
++end
++local function unavailable()
++    if not enabled() then return "Enable NQT first." end
++    if value(InCombatLockdown)~=false then return "Leave combat before updating your action bars." end
++    if not off(UnitInVehicle,"player") or not off(UnitOnTaxi,"player")
++        or not off(UnitIsDeadOrGhost,"player")
++        or value(bar.HasVehicleActionBar)~=false or value(bar.HasOverrideActionBar)~=false
++        or value(bar.HasTempShapeshiftActionBar)~=false or value(bar.IsPossessBarVisible)~=false then
++        return "Normal player action bars are not currently available."
++    end
++    if C_PetBattles and value(C_PetBattles.IsInBattle)~=false then return "Leave the pet battle first." end
++end
++local function slotAllowed(n)
++    -- Native Forever keyboard/mouse pages 1–10 and fixed bars 13–15.
++    -- 121–144 are special bars, never edited by this operation.
++    return integer(n,1,120) or integer(n,145,180)
++end
++local function actionID(slot)
++    if not slotAllowed(slot) then return end
++    local ok,kind,number,sub=call(GetActionInfo,slot)
++    if ok and kind=="spell" and sub~="pet" and id(number) then return number end
++end
++local function knows(number)
++    local native=value(book.IsSpellKnown,number,bank)
++    local player=value(IsPlayerSpell,number)
++    if native==true or player==true then return true end
++    -- A readable exact active player entry can corroborate a lower rank
++    -- not marked as known by the direct spell query. Never use an override,
++    -- future, off-spec, name-only or pet identity.
++    local k,slot,source=call(book.FindSpellBookSlotForSpell,number,true,false,false,false)
++    if k and source==bank and integer(slot,1,4096) then
++        local row=value(book.GetSpellBookItemInfo,slot,bank)
++        if field(row,"itemType")==spellItem and field(row,"actionID")==number
++            and field(row,"spellID")==number and field(row,"isPassive")==false and field(row,"isOffSpec")==false
++            and value(book.IsSpellKnownOrInSpellBook,number,bank,false)==true then return true end
++    end
++    if native==false or player==false then return false end
++end
++local function topFor(family,cache)
++    local cached=cache[family]
++    if cached~=nil then return cached~=false and cached or nil end
++    -- Descend by actual rank, never by numeric spell ID or rank captions.
++    for i=#family,2,-1 do
++        local known=knows(family[i])
++        if known==true then cache[family]=family[i];return family[i] end
++        if known==nil then cache[family]=false;return end
++    end
++    cache[family]=false
++end
++local function inventory()
++    if unavailable() then return end
++    local owner,classID=identity()
++    if not owner then return end
++    local families=catalog(classID)
++    local cache,rows={},{}
++    local direct,matched=0,0
++    for slot=1,180 do
++        if slotAllowed(slot) then
++            local old=actionID(slot)
++            if old then
++                direct=direct+1
++                local r=families[old]
++                if r then
++                    matched=matched+1
++                    local top=topFor(r.family,cache)
++                    if top then rows[slot]={slot=slot,from=old,to=top,rank=r.rank,targetRank=families[top].rank} end
+                 end
+             end
+         end
+     end
+-    for spellName in pairs(names) do
+-        local f=out.families[spellName]
+-        if not f.bad and f.top then
+-            for _,r in pairs(f.byID) do
+-                if r.rank>f.top.rank or f.future[r.id] then f.bad=true end
+-            end
++    return {owner=owner,classID=classID,rows=rows,direct=direct,matched=matched}
++end
++local function sameOwner(state)
++    local owner,classID=identity()
++    return not unavailable() and owner==state.owner and classID==state.classID
++end
++local function cursor()
++    local ok,kind,index,source,spellID,base=call(GetCursorInfo)
++    if not ok then return end
++    local known,has=call(CursorHasSpell)
++    if kind==nil and index==nil and source==nil and spellID==nil and base==nil and known and (has==false or has==nil) then return "empty" end
++    if kind=="spell" and has==true and id(spellID)
++        and (source==nil or source==bank or source=="spell") then
++        return "spell",spellID
++    end
++end
++local function held(number)
++    local kind,current=cursor()
++    return kind=="spell" and current==number
++end
++local function dropOwned(number)
++    return held(number) and accepted(ClearCursor) and cursor()=="empty"
++end
++local function transfer(state,row,from,to)
++    -- This function is reachable only from a user click, never a timer.
++    if not sameOwner(state) or cursor()~="empty" or actionID(row.slot)~=from or knows(to)~=true then return false,false end
++    if type(spell.PickupSpell)~="function" or not accepted(spell.PickupSpell,to) or not held(to)
++        or not sameOwner(state) or actionID(row.slot)~=from then
++        if held(to) and sameOwner(state) then dropOwned(to) end
++        return false,cursor()~="empty"
++    end
++    local placed=accepted(PlaceAction,row.slot)
++    local actual=actionID(row.slot)
++    if placed and actual==to then
++        if held(from) and sameOwner(state) then dropOwned(from) end
++        return true,cursor()~="empty"
++    end
++    -- Proven no-op refusal: only clear the spell picked up by this click.
++    if actual==from and held(to) and sameOwner(state) then dropOwned(to) end
++    return false,cursor()~="empty",actual~=from
++end
++local applying,trainerBefore,pending,prompt
++local generation=0
++local POPUP="NQT_CONFIRM_TRAINED_SPELL_RANK"
++local function cancel()
++    generation=generation+1
++    trainerBefore,pending,prompt=nil,nil,nil
++    if type(StaticPopup_Hide)=="function" then call(StaticPopup_Hide,POPUP) end
++end
++local function apply(state,approved)
++    if applying then return end
++    local why=unavailable()
++    if why then say(why);return end
++    if cursor()~="empty" then say("Clear your cursor first. No spells were replaced.");return end
++    if not sameOwner(state) then say("Your action-bar state changed. No spells were replaced.");return end
++    local actual=inventory()
++    if not actual or not sameOwner(state) then say("Player spell state unavailable.");return end
++    local intended={}
++    for slot,row in pairs(approved) do
++        local fresh=actual.rows[slot]
++        if fresh and fresh.from==row.from and fresh.to==row.to and fresh.targetRank>fresh.rank then intended[#intended+1]=fresh end
++    end
++    table.sort(intended,function(a,b)return a.slot<b.slot end)
++    if #intended==0 then say("No approved lower-rank action-bar spells remain.");return end
++    applying=true
++    local committed,done={},0
++    local heldCursor,uncertain,refused
++    for _,row in ipairs(intended) do
++        if not sameOwner(state) or cursor()~="empty" or actionID(row.slot)~=row.from then break end
++        local ok,left,doubt=transfer(state,row,row.from,row.to)
++        heldCursor=left
++        if ok then
++            done=done+1
++            if not left then committed[#committed+1]=row end
++        elseif doubt then uncertain=row.slot
++        else refused=not left end
++        if not ok or left then break end
++    end
++    local restored=0
++    if refused and not uncertain and not heldCursor then
++        for i=#committed,1,-1 do
++            local row=committed[i]
++            if not sameOwner(state) or cursor()~="empty" or actionID(row.slot)~=row.to or knows(row.from)~=true then break end
++            local ok,left,doubt=transfer(state,row,row.to,row.from)
++            heldCursor=left
++            if doubt then uncertain=row.slot end
++            if ok then restored=restored+1 end
++            if not ok or left then break end
+         end
+     end
+-    return out
++    applying=nil
++    local message=("Updated %d of %d verified lower-rank action-bar slots."):format(done-restored,#intended)
++    if restored>0 then message=message..(" Restored %d after another slot refused the change."):format(restored) end
++    if uncertain then message=message..(" Check slot %d; its readback changed unexpectedly."):format(uncertain) end
++    if heldCursor then message=message.." Check your cursor before continuing." end
++    say(message)
+ end
+ 
+-local function sameRank(a,b)
+-    return a and b and a.id==b.id and a.rank==b.rank and a.name==b.name and a.icon==b.icon and a.caption==b.caption
+-end
+-local function nextTop(before,after)
+-    if not before or not after or before.bad or after.bad or not before.top or not after.top then return end
+-    local old,next=before.top,after.top
+-    if next.rank<=old.rank or next.icon~=old.icon or next.prefix~=old.prefix or next.suffix~=old.suffix then return end
+-    -- All observed prior rows must still exist unchanged; the former highest must now be positively lower.
+-    for id,r in pairs(before.byID) do
+-        local fresh=after.byID[id]
+-        if not sameRank(r,fresh) or fresh.low~=true then return end
+-    end
+-    for id,r in pairs(after.byID) do
+-        if not before.byID[id] and r.rank<=old.rank then return end
+-    end
+-    -- One or several actual ranks may be learned during a visit, with no unexplained ordinal gap.
+-    for rank=old.rank+1,next.rank do
+-        if not after.ranks[rank] then return end
+-    end
+-    return next
+-end
+-local function currentSlot(row)
+-    local eligible=nativeSlot(row.slot,specialPages(),row.activeBonus)
+-    return not row.changed and eligible==row.origin and spellAction(row.slot)==row.id
+-end
+-local function bookRank(rank,line,low)
+-    local d,slot,actual=exactBook(rank.id)
+-    if not d or actual~=line or value(book.IsSpellBookItemLowRank,slot,playerBank)~=low then return end
+-    if sameRank(rank,spellDetails(rank.id,d)) then return slot end
+-end
++function AT.UpdateHighestRankSpells()
++    if applying then return end
++    local why=unavailable()
++    if why then say(why);return end
++    if cursor()~="empty" then say("Clear your cursor first. No spells were replaced.");return end
++    if trainerBefore then say("Close the trainer before updating your action bars.");return end
++    cancel()
++    local state=inventory()
++    if not state then say("The game could not read your player action bars.");return end
++    local upgrades={}
++    for slot,row in pairs(state.rows) do
++        if row.targetRank>row.rank then upgrades[slot]=row end
++    end
++    if not next(upgrades) then
++        say(("Checked %d spell slots (%d verified ranked spells). No lower ranks found."):format(state.direct,state.matched));return
++    end
++    apply(state,upgrades)
++end
++function AT.CancelTrainerRankPrompt() cancel() end
+ 
+-local function snapshot(npc,kind)
+-    local owner,group,tree,page,bonus,formRoot=pose()
+-    local excluded=specialPages()
+-    if not (owner and excluded) then return end
+-    local a={owner=owner,group=group,tree=tree,page=page,bonus=bonus,formRoot=formRoot,npc=npc,kind=kind,generation=generation,rows={},lines={}}
+-    local details={}
+-    for slot=1,180 do
+-        local origin=nativeSlot(slot,excluded,bonus)
+-        local id=origin and spellAction(slot)
+-        if id then
+-            local r=details[id]
+-            if r==nil then
+-                local d,_,line=exactBook(id)
+-                r=d and spellDetails(id,d)
+-                if r then r.line=line end
+-                details[id]=r or false
+-            end
+-            if r then
+-                local l=a.lines[r.line]
+-                if not l then l={names={}};a.lines[r.line]=l end
+-                l.names[r.name]=true
+-                a.rows[#a.rows+1]={slot=slot,id=id,origin=origin,old=r,activeBonus=bonus}
+-            end
++-- Observe the actual trainer visit and compare the before/after list.
++-- Learning may arrive a little after the window closes. Only new higher
++-- choices for the same existing slot trigger an offer. Never act on a
++-- spell event or timer, and do not suggest existing downranks merely
++-- because the trainer was opened.
++local function offer(receipt)
++    if pending~=receipt or receipt.token~=generation or not enabled() then return end
++    if value(InCombatLockdown)==true then receipt.combat=true;return end
++    if not sameOwner(receipt.before) then pending=nil;return end
++    local after=inventory()
++    if not after then return end
++    local proposed,count={},0
++    for slot,new in pairs(after.rows) do
++        local old=receipt.before.rows[slot]
++        if old and old.from==new.from and new.targetRank>old.targetRank and new.targetRank>new.rank then
++            proposed[slot]=new;count=count+1
+         end
+     end
+-    if #a.rows==0 then return end
+-    for line,l in pairs(a.lines) do l.before=readLine(line,l.names) end
+-    return a
+-end
+-
+--- The explicit settings button deliberately upgrades previously placed
+--- lower ranks, unlike automatic post-training prompts that preserve a
+--- deliberate downrank. Native skill-line and exact known-ID proof stay.
+-local function readManualDestinations(a)
+-    for line,l in pairs(a.lines) do
+-        l.destinations=nil
+-        local before=l.before
+-        local fresh=before and readLine(line,l.names)
+-        if fresh and fresh.name==before.name and fresh.icon==before.icon then
+-            l.destinations={}
+-            for name,family in pairs(fresh.families) do
+-                local prior=before.families[name]
+-                if prior and not prior.bad and not family.bad and family.top
+-                    and sameRank(prior.top,family.top) then
+-                    l.destinations[name]=family.top
+-                end
+-            end
+-        end
+-    end
+-end
+-
+-local function readDestinations(a,settling)
+-    local waiting=false
+-    for line,l in pairs(a.lines) do
+-        local before=l.before
+-        l.destinations=nil
+-        local after=before and readLine(line,l.names)
+-        -- Learned IDs can precede their spellbook rows, even across skill lines.
+-        -- Only wait for a previously observed future rank of a family on the bar.
+-        local learned=settling and a.observedLearned and a.observedLearned[line]
+-        if learned and before and not waiting then
+-            for name,prior in pairs(before.families) do
+-                local fresh=after and after.families[name]
+-                if prior.top and not prior.bad then
+-                    for id in pairs(prior.future) do
+-                        if learned[id] and not (fresh and fresh.byID[id]) then waiting=true;break end
+-                    end
+-                end
+-                if waiting then break end
+-            end
+-        end
+-        if after and after.name==before.name and after.icon==before.icon then
+-            l.destinations={}
+-            for name in pairs(l.names) do
+-                local prior,fresh=before.families[name],after.families[name]
+-                local target=nextTop(prior,fresh)
+-                if target and not a.hookedAttempt then
+-                    local observed=a.observedLearned and a.observedLearned[line]
+-                    local proof=false
+-                    for id in pairs(observed or {}) do
+-                        if fresh.byID[id] and not prior.byID[id] then proof=true;break end
+-                    end
+-                    if not proof then target=nil end
+-                end
+-                l.destinations[name]=target
+-            end
+-        end
+-    end
+-    return waiting
+-end
+-local function changes(a)
+-    local waiting=readDestinations(a,not a.shown and not a.browseUsed)
+-    local rows,names,count={},{},0
+-    for _,row in ipairs(a.rows) do
+-        local l=a.lines[row.old.line]
+-        local old=l.before and l.before.families[row.old.name]
+-        local next=l.destinations and l.destinations[row.old.name]
+-        -- Only follow the previous highest known rank. A lower rank
+-        -- was already below it before training and may be intentional.
+-        if next and (not row.browseTarget or sameRank(next,row.browseTarget))
+-            and sameRank(row.old,old.top) and sameRank(row.old,old.byID[row.id]) and currentSlot(row) and bookRank(row.old,row.old.line,true) then
+-            row.previous,row.target=old.top,next
+-            rows[#rows+1]=row
+-            if not names[next.id] then names[next.id]=true;count=count+1 end
+-        end
+-    end
+-    return rows,count,waiting
+-end
+-
+-local function cursor()
+-    local got,kind,slot,bank,id,base,other=call(GetCursorInfo)
+-    if not got or other~=nil then return end
+-    local has=value(CursorHasSpell)
+-    if kind==nil and slot==nil and bank==nil and id==nil and base==nil and has==false then return "empty" end
+-    if kind=="spell" and has==true and (slot==nil or integer(slot,1,4096))
+-        and (bank==nil or bank==playerBank or bank=="spell")
+-        and (id==nil or integer(id,1,2147483647)) and (base==nil or integer(base,1,2147483647)) then
+-        return "spell",id,slot,base
+-    end
+-end
+-local function ownsSpell(id,slot,serial,allowSparse)
+-    local kind,dragID,source,base=cursor()
+-    if kind~="spell" or (dragID~=nil and dragID~=id) or (source~=nil and source~=slot)
+-        or (base~=nil and base~=id) or cursorSerial>serial+1 then return false end
+-    -- Opaque cursor form is usable only for our own single synchronous native transition.
+-    return dragID==id or (allowSparse and cursorSerial==serial+1)
+-end
+-local function say(s)
+-    local chat=DEFAULT_CHAT_FRAME
+-    if chat and type(chat.AddMessage)=="function" then chat:AddMessage("|cffdfbf67NQT:|r "..s) end
+-end
+-
+-local function hidePrompt()
+-    local stale=prompt
+-    prompt,promptDialog=nil,nil
+-    if stale then call(StaticPopup_Hide,POPUP,stale) end
+-end
+-cancel=function(keep)
+-    visit,pending=nil,nil
+-    clearSettleTimers(keep)
+-    hidePrompt()
+-    if not applying then watch(false) end
+-end
+-local function currentOffer(a,now)
+-    return now and now>=a.shown and now<=a.shown+PROMPT_SECONDS and unchanged(a)
+-end
+-local function knownSlots(row)
+-    local line=row.old.line
+-    local previous=bookRank(row.previous,line,true)
+-    local old=bookRank(row.old,line,true)
+-    local target=bookRank(row.target,line,false)
+-    if previous and old and target then return target,old end
+-end
+-local function carries(row,id)
+-    return nativeSlot(row.slot,specialPages(),row.activeBonus)==row.origin and spellAction(row.slot)==id
+-end
+-
+--- Called synchronously from the single affirmative click. A failed readback or
+--- foreign cursor never grants permission to try the next slot or undo another action.
+-local function transfer(a,row,from,fromSlot,to,toSlot,permitted)
+-    -- Recheck the same user-approved slot and ordinary combat state after all
+-    -- native inventory reads, not just at the beginning of the dialog click.
+-    if not unchanged(a) or not permitted() or cursor()~="empty" or not unchanged(a) then
+-        return false,cursor()~="empty"
+-    end
+-    local start=cursorSerial
+-    local picked=accepted(book.PickupSpellBookItem,toSlot,playerBank)
+-    if not picked or not unchanged(a) or not permitted()
+-        or not ownsSpell(to.id,toSlot,start,true) or not unchanged(a) then
+-        if unchanged(a) and ownsSpell(to.id,toSlot,start,false) then call(ClearCursor) end
+-        return false,cursor()~="empty"
+-    end
+-    local beforePlace=cursorSerial
+-    local placed=accepted(PlaceAction,row.slot)
+-    local actual=spellAction(row.slot)
+-    local refused=false
+-    if placed and actual==to.id and cursor()=="spell" and unchanged(a) then
+-        if ownsSpell(from.id,fromSlot,beforePlace,true) then call(ClearCursor) end
+-    elseif placed and actual==from.id and cursorSerial==beforePlace and unchanged(a)
+-        and ownsSpell(to.id,toSlot,start,false) then
+-        local cleared=accepted(ClearCursor)
+-        refused=cleared and cursor()=="empty" and unchanged(a) and permitted()
+-    end
+-    actual=spellAction(row.slot)
+-    if placed and actual==to.id then return true,cursor()~="empty" end
+-    return false,cursor()~="empty",actual~=from.id,refused and actual==from.id
+-end
+-
+-local function applyRows(a,manual)
+-    local replaced,restored,cursorLeft,uncertain,refused=0,0,false,nil,false
+-    local committed={}
+-    a.written={}
+-    applying=a
+-    cursorSerial=0
+-    if manual then readManualDestinations(a) else readDestinations(a) end
+-    -- Re-check the same approved choices; never expand them from a newer book.
+-    for _,row in ipairs(a.rows) do
+-        if not unchanged(a) or cursor()~="empty" then break end
+-        local l=a.lines[row.old.line]
+-        local next=l.destinations and l.destinations[row.old.name]
+-        if sameRank(row.target,next) and currentSlot(row) then
+-            local target,old=knownSlots(row)
+-            if target then
+-                local function still()
+-                    local currentTarget,currentOld=knownSlots(row)
+-                    return currentTarget==target and currentOld==old and currentSlot(row)
+-                end
+-                local done,left,doubt,noOp=transfer(a,row,row.old,old,row.target,target,still)
+-                cursorLeft,refused=left,noOp
+-                if doubt then uncertain=row.slot end
+-                if done then
+-                    replaced=replaced+1
+-                    if not left and unchanged(a) then
+-                        committed[#committed+1]=row
+-                        a.written[row.slot]=row
+-                    end
+-                end
+-                if not done or left then break end
+-            end
+-        end
+-    end
+-    -- Roll back only a proven no-op refusal, during this same click. If either
+-    -- a slot or cursor no longer belongs to this transaction, leave it alone.
+-    if refused and not cursorLeft and not uncertain then
+-        for i=#committed,1,-1 do
+-            if not unchanged(a) or cursor()~="empty" then break end
+-            local row=committed[i]
+-            if not row.writeChanged and carries(row,row.target.id) then
+-                local target,old=knownSlots(row)
+-                if target then
+-                    local function still()
+-                        local currentTarget,currentOld=knownSlots(row)
+-                        return currentTarget==target and currentOld==old and not row.writeChanged and carries(row,row.target.id)
+-                    end
+-                    local done,left,doubt=transfer(a,row,row.target,target,row.old,old,still)
+-                    a.written[row.slot]=nil
+-                    cursorLeft=left
+-                    if doubt then uncertain=row.slot end
+-                    if done then restored=restored+1 end
+-                    if not done or left then break end
+-                end
+-            end
+-        end
+-    end
+-    a.written=nil
+-    applying=nil
+-    call(frame.UnregisterEvent,frame,"CURSOR_CHANGED")
+-    watch(false)
+-    local status=("Updated %d of %d action-bar slots."):format(replaced-restored,#a.rows)
+-    if restored>0 then
+-        status=status..(" Restored %d already-updated slot%s after the game refused another slot.")
+-            :format(restored,restored==1 and "" or "s")
+-    end
+-    if uncertain then status=status..(" The game return could not be verified for slot %d; check your action bar."):format(uncertain) end
+-    if cursorLeft then status=status.." Check your cursor before continuing." end
+-    say(status)
+-end
+-
 -local function apply(dialog,a)
 -    if not a or a~=prompt or dialog~=promptDialog or not shown(dialog) then return end
 -    local valid=currentOffer(a,cooldownClock())
@@ -1159,113 +1507,520 @@
 -        say("Clear your cursor first. No spell ranks were replaced.")
 -        return
 -    end
-+local function applyRows(a,manual)
-     local replaced,restored,cursorLeft,uncertain,refused=0,0,false,nil,false
-     local committed={}
-     a.written={}
-     applying=a
-     cursorSerial=0
--    readDestinations(a) -- Re-check the same approved choices; never expand them from a newer book.
-+    if manual then readManualDestinations(a) else readDestinations(a) end
-+    -- Re-check the same approved choices; never expand them from a newer book.
-     for _,row in ipairs(a.rows) do
-         if not unchanged(a) or cursor()~="empty" then break end
-         local l=a.lines[row.old.line]
-@@ -737,6 +725,44 @@
-     if uncertain then status=status..(" The game return could not be verified for slot %d; check your action bar."):format(uncertain) end
-     if cursorLeft then status=status.." Check your cursor before continuing." end
-     say(status)
+-    applyRows(a,false)
+-end
+-local function dismissed(_,a)
+-    if a==prompt then
+-        prompt,promptDialog=nil,nil
+-        if not applying and not visit then watch(false) end
+-    end
++    if count==0 then return end
++    pending=nil
++    prompt={state=after,rows=proposed,token=generation}
++    local dialog=value(StaticPopup_Show,POPUP,("%d action-bar slot%s can use newly learned higher ranks. Update them now?"):format(count,count==1 and "" or "s"),nil,prompt)
++    if not dialog then prompt=nil end
 +end
-+
-+local function apply(dialog,a)
-+    if not a or a~=prompt or dialog~=promptDialog or not shown(dialog) then return end
-+    local valid=currentOffer(a,cooldownClock())
-+    if valid and visit and visit.browsedPrompt==a then
-+        say("Close the trainer before updating your action bars.")
-+        return true -- Keep this same native dialog and its original timeout.
-+    end
-+    if value(InCombatLockdown)==true and deferCombat(a) then return end
-+    if valid and cursor()~="empty" then
-+        say("Clear your cursor first, then click Yes again. No spell ranks were replaced.")
-+        return true
-+    end
-+    -- Do not consume an otherwise valid offer if the native cursor observer
-+    -- has not been armed. A second affirmative click may retry a declined
-+    -- registration; a timer or event never initiates the bar transaction.
-+    if valid then
-+        local armed=accepted(frame.RegisterEvent,frame,"CURSOR_CHANGED") and cursorLeaseCurrent()
-+        if not armed then
-+            call(frame.UnregisterEvent,frame,"CURSOR_CHANGED")
-+            say("The game could not observe cursor changes. No spell ranks were replaced. Click Yes to retry.")
-+            return true
-+        end
-+    end
-+    prompt,promptDialog=nil,nil
-+    if not valid then
-+        if not visit then watch(false) end
-+        say("The spell or action-bar layout changed. No spell ranks were replaced.")
-+        return
-+    end
-+    if cursor()~="empty" then
-+        call(frame.UnregisterEvent,frame,"CURSOR_CHANGED")
-+        watch(false)
-+        say("Clear your cursor first. No spell ranks were replaced.")
-+        return
-+    end
-+    applyRows(a,false)
++local function queue(receipt,delay)
++    call(C_Timer.After,delay,function() offer(receipt) end)
  end
- local function dismissed(_,a)
-     if a==prompt then
-@@ -1161,6 +1187,52 @@
- hookAccepted=hookOK and (hookResult==nil or hookResult==true)
- -- A refused/partial secure observer is inert. Actual native spell-learn
- -- observation remains usable; no protected action is ever triggered here.
-+-- Synchronous, explicit button click. Never run this from a timer,
-+-- purchase observer, login callback or combat-deferred queue.
-+function AT.UpdateHighestRankSpells()
-+    if not enabled() then say("Enable NQT before updating spell ranks.");return end
-+    if applying then return end
-+    if value(InCombatLockdown)~=false then say("Leave combat before updating your action bars.");return end
-+    if visit then say("Close the trainer before updating your action bars.");return end
-+    if cursor()~="empty" then say("Clear your cursor first. No spell ranks were replaced.");return end
-+    generation=generation+1
-+    cancel()
-+    if not watch(true) then
-+        watch(false);say("The game could not verify action-bar changes. Try again.");return
-+    end
-+    local a=snapshot(nil,nil)
-+    if not a or not unchanged(a) then
-+        watch(false);say("No readable ranked spells on eligible action bars.");return
-+    end
-+    local updates={}
-+    for _,row in ipairs(a.rows) do
-+        local before=a.lines[row.old.line].before
-+        local family=before and before.families[row.old.name]
-+        local old=family and family.byID[row.id]
-+        local target=family and family.top
-+        if family and not family.bad and old and old.low==true and target and target.low==false
-+            and sameRank(row.old,old) and target.rank>old.rank and currentSlot(row)
-+            and bookRank(row.old,row.old.line,true) and bookRank(target,row.old.line,false) then
-+            row.previous,row.target=row.old,target
-+            updates[#updates+1]=row
-+        end
-+    end
-+    if #updates==0 then
-+        watch(false);say("No eligible lower-rank action-bar spells need updating.");return
-+    end
-+    a.rows=updates
-+    if not unchanged(a) or cursor()~="empty" then
-+        watch(false);say("The spell or action-bar layout changed. No spells were replaced.");return
-+    end
-+    if not accepted(frame.RegisterEvent,frame,"CURSOR_CHANGED") or not cursorLeaseCurrent() then
-+        watch(false);say("The game could not observe cursor changes. No spells were replaced.");return
-+    end
-+    if not unchanged(a) or cursor()~="empty" then
-+        watch(false);say("The spell or action-bar layout changed. No spells were replaced.");return
-+    end
-+    applyRows(a,true)
+ StaticPopupDialogs[POPUP]={
+-    text="%s",button1=YES or "Yes",button2=NO or "No",timeout=PROMPT_SECONDS,
+-    hideOnEscape=true,whileDead=false,OnAccept=apply,OnEscape=dismissed,
+-    OnCancel=dismissed,OnHide=dismissed,
++    text="%s",button1=YES or "Yes",button2=NO or "No",timeout=30,hideOnEscape=true,whileDead=false,
++    OnAccept=function(_,a)
++        if not a or prompt~=a or a.token~=generation then return end
++        prompt=nil
++        apply(a.state,a.rows)
++    end,
++    OnCancel=function(_,a)if prompt==a then prompt=nil end end,
++    OnHide=function(_,a)if prompt==a then prompt=nil end end,
+ }
+-offer=function(a,checkedNow)
+-    if pending~=a then return end
+-    if a.browseCount==0 then
+-        pending=nil
+-        if not visit then watch(false) end
+-        return
+-    end
+-    local browsing=visit and visit.browsedPending==a and not visit.attempt and visit or nil
+-    local now=checkedNow or cooldownClock()
+-    if browsing and (pending~=a or visit~=browsing) then return end
+-    local untilTime=a.settleUntil or (a.closed+BOOK_SETTLE_SECONDS)
+-    -- Preserve the original short browse lease; a new ordinary NPC visit must
+-    -- not silently extend old trainer ownership.
+-    if browsing then untilTime=math.min(untilTime,a.closed+MAX_SETTLE_SECONDS) end
+-    if not now or now<a.closed or now>untilTime then
+-        pending=nil
+-        if not browsing then watch(false) end
+-        return
+-    end
+-    if value(InCombatLockdown)==true then deferCombat(a);return end
+-    if a.combatDeferred then return end
+-    -- The original timer can mature during a browse, but the trainer may
+-    -- not show or offer bar changes until the player closes it.
+-    if browsing then a.browseDue=true;return end
+-    if not unchanged(a) then pending=nil;watch(false);return end
+-    -- Native SPELLS_CHANGED can follow the trainer close and the first timer.
+-    -- A short quiet interval coalesces actual learned-rank bursts. Never
+-    -- write here; only the affirmative native dialog click may do that.
+-    if a.bookEventAt and now-a.bookEventAt<SETTLE_SECONDS and now<untilTime then
+-        if not scheduleSettle(a) then cancel() end
+-        return
+-    end
+-    local rows,count,waiting=changes(a)
+-    if not unchanged(a) then pending=nil;watch(false);return end
+-    if #rows==0 then
+-        if now<untilTime then
+-            if not scheduleSettle(a) then cancel() end
+-        else pending=nil;watch(false) end
+-        return
+-    end
+-    -- Leave time for native timer jitter. An unresolved family cannot
+-    -- hold otherwise proven slots past the original settlement window.
+-    if waiting and now+2*SETTLE_SECONDS<untilTime and scheduleSettle(a) then return end
+-    a.rows,a.shown=rows,now
+-    pending=nil
+-    clearSettleTimers()
+-    prompt=a
+-    local intro=count==1 and ("New rank after your trainer visit: %s (%s)."):format(rows[1].target.name,rows[1].target.caption)
+-        or ("%d spells have new ranks after your trainer visit."):format(count)
+-    local text=("%s\n\nUpdate all %d action-bar slot%s to their highest learned spell rank? Existing downranks, macros and other actions stay as placed.")
+-        :format(intro,#rows,#rows==1 and "" or "s")
+-    local shownDialog=value(StaticPopup_Show,POPUP,text,nil,a)
+-    if prompt==a and shownDialog then promptDialog=shownDialog else cancel() end
+-end
+-scheduleSettle=function(a)
+-    if pending~=a or a.settleQueued or a.combatDeferred then return pending==a end
+-    if (a.settleReads or 0)>=BOOK_SETTLE_SECONDS then return false end
+-    a.settleReads=(a.settleReads or 0)+1
+-    a.settleQueued=true
+-    local queued=after(a,SETTLE_SECONDS,function()
+-        a.settleQueued=nil
+-        if pending==a and not a.combatDeferred then offer(a) end
+-    end)
+-    if not queued then a.settleQueued=nil end
+-    return queued
+-end
+-deferCombat=function(a)
+-    if not a or not enabled() or applying or not observerLeaseCurrent() or value(InCombatLockdown)~=true then return false end
+-    local now=cooldownClock()
+-    if not now or prompt==a and (not a.shown or now>a.shown+PROMPT_SECONDS)
+-        or pending==a and not a.combatDeferred and a.settleUntil and now>a.settleUntil
+-        or a.combatLeaseUntil and now>a.combatLeaseUntil then cancel();return false end
+-    if not a.combatDeferred then
+-        a.combatDeferred=true
+-        a.combatLeaseUntil=a.combatLeaseUntil or now+COMBAT_DEFER_SECONDS
+-        a.deferUntil=a.combatLeaseUntil
+-    end
+-    -- A prior visible offer is retired, then re-proved after combat.
+-    -- Its approved candidate IDs may be narrowed, never expanded.
+-    if prompt==a then
+-        for _,row in ipairs(a.rows) do row.browseTarget=row.target end
+-        a.closed=a.closed or now
+-        pending=a
+-        hidePrompt()
+-    end
+-    return true
+-end
+-local function resumeCombat()
+-    local a=visit or pending
+-    if not a or not a.combatDeferred then return end
+-    local now=cooldownClock()
+-    if not now or now>a.deferUntil or not unchanged(a) then cancel();return end
+-    a.combatDeferred,a.deferUntil=nil,nil
+-    if visit==a then
+-        local prior=a.combatLinked
+-        if prior and (pending~=prior or now>prior.deferUntil or not unchanged(prior)) then cancel() end
+-        return
+-    end
+-    if a.awaitingLearn then
+-        if now>a.settleUntil then cancel() end
+-        return
+-    end
+-    a.settleUntil=now+BOOK_SETTLE_SECONDS
+-    a.settleReads=0
+-    a.bookEventAt=now
+-    if not scheduleSettle(a) then cancel() end
+-end
+-local function matchSettlingBrowse(old,fresh,previousGeneration)
+-    if not (old and fresh and old.attempt and old.closed and not old.browseUsed
+-        and old.generation==previousGeneration and fresh.generation==generation
+-        and generation==previousGeneration+1 and old.npc==fresh.npc and old.kind==fresh.kind
+-        and old.owner==fresh.owner and old.group==fresh.group and old.tree==fresh.tree and old.page==fresh.page and old.bonus==fresh.bonus and rawequal(old.formRoot,fresh.formRoot)) then return end
+-    -- The ordinary new visit already took this Book and action-slot
+-    -- snapshot. An observed trainer click alone is not purchase proof.
+-    local current,targets,linked,count={},{},{},0
+-    for _,row in ipairs(fresh.rows) do current[row.slot]=row end
+-    for _,row in ipairs(old.rows) do
+-        local counterpart=current[row.slot]
+-        local s=row.old
+-        if not row.changed and counterpart and not counterpart.changed and counterpart.id==row.id
+-            and counterpart.origin==row.origin and counterpart.old.line==s.line and sameRank(s,counterpart.old) then
+-            local family=targets[s.line]
+-            if not family then family={};targets[s.line]=family end
+-            if family[s.name]==nil then
+-                local before=old.lines[s.line]
+-                local after=fresh.lines[s.line]
+-                before,after=before and before.before,after and after.before
+-                family[s.name]=(before and after and before.name==after.name and before.icon==after.icon
+-                    and nextTop(before.families[s.name],after.families[s.name])) or false
+-            end
+-            if family[s.name] then
+-                row.browseTarget=family[s.name]
+-                linked[row.slot]=row
+-                count=count+1
+-            end
+-        end
+-    end
+-    if count==0 then return end
+-    for _,row in ipairs(old.rows) do if not linked[row.slot] then row.changed=true end end
+-    return linked,count
+-end
+-local function open()
++local frame=CreateFrame("Frame")
++for _,event in ipairs({"TRAINER_SHOW","TRAINER_CLOSED","PLAYER_REGEN_ENABLED","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD",
++    "ACTIVE_TALENT_GROUP_CHANGED","PLAYER_SPECIALIZATION_CHANGED","ACTIVE_PLAYER_SPECIALIZATION_CHANGED"}) do
++    call(frame.RegisterEvent,frame,event)
 +end
-+
- function AT.CancelTrainerRankPrompt()
-     generation=generation+1
-     cancel()
++frame:SetScript("OnEvent",function(_,event,unit)
+     if not enabled() then cancel();return end
+-    local npc,kind=trainerIdentity()
+-    if visit and visit.npc==npc and visit.kind==kind and unchanged(visit) then return end
+-    local offered=prompt
+-    if npc and offered and offered.npc==npc and offered.kind==kind and shown(promptDialog)
+-        and currentOffer(offered,cooldownClock()) then
+-        -- Preserve only a visible, proved offer. A post-close timer is not a receipt.
+-        local reopened=snapshot(npc,kind)
+-        if reopened then
+-            reopened.browsedPrompt=offered
+-            visit=reopened
+-            return
+-        end
+-    end
+-    local settling,previousGeneration=not offered and pending or nil,generation
+-    generation=generation+1
+-    cancel(settling)
+-    if not npc then clearSettleTimers();return end
+-    visit=snapshot(npc,kind)
+-    if visit then
+-        local linked,count=matchSettlingBrowse(settling,visit,previousGeneration)
+-        if linked then
+-            settling.generation,settling.browseUsed,settling.browseCount=generation,true,count
+-            pending=settling
+-            visit.browsedPending,visit.pendingRows=settling,linked
+-        else
+-            clearSettleTimers()
+-        end
+-        if not watch(true) then cancel() end
+-    else
+-        clearSettleTimers()
+-    end
+-end
+-local function close()
+-    local a=visit
+-    visit=nil
+-    if not a then return end -- Duplicated or out-of-order close does not cancel a valid post-close lease.
+-    local now=cooldownClock()
+-    local linked=a.combatLinked
+-    if linked and pending==linked then
+-        if a.attempt then
+-            pending=nil
+-        else
+-            if linked.combatDeferred and value(InCombatLockdown)==true then return end
+-            if not now or not linked.deferUntil or now>linked.deferUntil or not unchanged(linked) then cancel();return end
+-            linked.combatDeferred,linked.deferUntil=nil,nil
+-            linked.closed=now
+-            linked.settleUntil=now+BOOK_SETTLE_SECONDS
+-            linked.settleReads=0
+-            linked.bookEventAt=now
+-            if not scheduleSettle(linked) then cancel() end
+-            return
+-        end
+-    end
+-    if prompt and a.browsedPrompt==prompt then
+-        if not a.attempt and unchanged(a) and shown(promptDialog) and currentOffer(prompt,now) then return end
+-        hidePrompt()
+-    end
+-    local earlier=a.browsedPending
+-    if earlier and pending==earlier then
+-        if not a.attempt and now and now>=earlier.closed and now<=earlier.closed+MAX_SETTLE_SECONDS then
+-            if earlier.browseDue then offer(earlier,now) end
+-            return
+-        end
+-        pending=nil
+-    end
+-    if not now or a.attempt and now<a.attempt then watch(false);return end
+-    if not a.attempt then
+-        if not unchanged(a) then watch(false);return end
+-        a.closed=now
+-        a.settleUntil=now+BOOK_SETTLE_SECONDS
+-        a.awaitingLearn=true
+-        pending=a
+-        if not after(a,BOOK_SETTLE_SECONDS,function()
+-            if pending==a and a.awaitingLearn then pending=nil;watch(false) end
+-        end) then pending=nil;watch(false) end
+-        return
+-    end
+-    if a.combatDeferred and value(InCombatLockdown)==true then
+-        a.closed=now
+-        pending=a
+-        return
+-    end
+-    if not unchanged(a) then watch(false);return end
+-    a.closed=now
+-    a.settleUntil=now+BOOK_SETTLE_SECONDS
+-    pending=a
+-    if not scheduleSettle(a) then cancel() end
+-end
+-local function attempted(index)
+-    local a=visit
+-    if a and pending and (a.browsedPending==pending or a.combatLinked==pending) then pending=nil;a.combatLinked=nil end
+-    if a and prompt and a.browsedPrompt==prompt then hidePrompt() end
+-    if not a or not ordinary(index) or not integer(index,1,4096) or not unchanged(a) then return end
+-    local npc,kind=trainerIdentity()
+-    if npc==a.npc and kind==a.kind then
+-        a.attempt=cooldownClock()
+-        a.hookedAttempt=a.attempt~=nil
+-    end
+-end
+-
+-frame=CreateFrame("Frame")
+-local boundaries={
+-    PLAYER_REGEN_DISABLED=true,ACTIONBAR_PAGE_CHANGED=true,UPDATE_BONUS_ACTIONBAR=true,
+-    UPDATE_OVERRIDE_ACTIONBAR=true,UPDATE_VEHICLE_ACTIONBAR=true,
+-    ACTIVE_TALENT_GROUP_CHANGED=true,PLAYER_SPECIALIZATION_CHANGED=true,TRAIT_CONFIG_UPDATED=true,
+-    UPDATE_SHAPESHIFT_FORM=true,PLAYER_DEAD=true,UNIT_ENTERED_VEHICLE=true,UNIT_EXITED_VEHICLE=true,
+-    ACTIVE_PLAYER_SPECIALIZATION_CHANGED=true,
+-}
+-local isWatching,leaseLost=false,false
+-local callback
+-local fixedEvents={"TRAINER_SHOW","TRAINER_CLOSED","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD"}
+-local activeEvents={"ACTIONBAR_SLOT_CHANGED","LEARNED_SPELL_IN_SKILL_LINE","SPELLS_CHANGED","PLAYER_REGEN_ENABLED"}
+-for event in pairs(boundaries) do activeEvents[#activeEvents+1]=event end
+-local function observes(event)
+-    local ok,registered=call(frame.IsEventRegistered,frame,event)
+-    return ok and registered==true
+-end
+-local function observerScript()
+-    local ok,handler=call(frame.GetScript,frame,"OnEvent")
+-    return ok and handler==callback
+-end
+-local function restoreFixed()
+-    -- An ordinary native lifecycle notification can repair an idle observer,
+-    -- but it cannot reconstruct an active visit's missing history.
+-    if not observerScript() then call(frame.SetScript,frame,"OnEvent",callback) end
+-    for _,event in ipairs(fixedEvents) do
+-        if not observes(event) then call(frame.RegisterEvent,frame,event) end
+-    end
+-end
+-observerLeaseCurrent=function()
+-    if not isWatching or leaseLost then return false end
+-    if not observerScript() then leaseLost=true;return false end
+-    for _,events in ipairs({fixedEvents,activeEvents}) do
+-        for _,event in ipairs(events) do
+-            if not observes(event) then leaseLost=true;return false end
+-        end
+-    end
+-    return true
+-end
+-watch=function(start)
+-    if start then
+-        if isWatching then return observerLeaseCurrent() end
+-        restoreFixed()
+-        isWatching,leaseLost=true,false
+-        for _,event in ipairs(activeEvents) do
+-            if not observes(event) then call(frame.RegisterEvent,frame,event) end
+-        end
+-        return observerLeaseCurrent()
+-    end
+-    isWatching,leaseLost=false,false
+-    if cursorLeaseCurrent() then call(frame.UnregisterEvent,frame,"CURSOR_CHANGED") end
+-    for _,event in ipairs(activeEvents) do
+-        local ok,registered=call(frame.IsEventRegistered,frame,event)
+-        if not ok or registered~=false then call(frame.UnregisterEvent,frame,event) end
+-    end
+-end
+-callback=function(_,event,x,line,guild)
+-    if not enabled() then
+-        if isWatching then generation=generation+1;cancel() end
+-        return
+-    end
+-    if isWatching and not observerLeaseCurrent() then
+-        generation=generation+1;cancel()
+-        -- Do not resume this visit or reconstruct a dropped slot-change receipt.
+-        return
+-    end
+-    if not isWatching then restoreFixed() end
+-    if event=="TRAINER_SHOW" then open()
+-    elseif event=="TRAINER_CLOSED" then close()
+-    elseif event=="LEARNED_SPELL_IN_SKILL_LINE" or event=="SPELLS_CHANGED" then
+-        local a=visit or pending
+-        if not a or applying or a.combatDeferred then return end
+-        local now=cooldownClock()
+-        if event=="LEARNED_SPELL_IN_SKILL_LINE" then
+-            if not ordinary(x) or not ordinary(line) or not ordinary(guild)
+-                or not integer(x,1,2147483647) or not integer(line,1,32) or guild~=false or not a.lines[line] then return end
+-            -- In a freshly observed native trainer, this synchronous event is
+-            -- a second receipt independent of BuyTrainerService's observer.
+-            -- Later exact known-family comparison must contain this new ID.
+-            if visit==a and now and unchanged(a) then
+-                local npc,kind=trainerIdentity()
+-                if npc==a.npc and kind==a.kind then
+-                    a.observedLearned=a.observedLearned or {}
+-                    a.observedLearned[line]=a.observedLearned[line] or {}
+-                    a.observedLearned[line][x]=true
+-                    a.attempt=a.attempt or now
+-                end
+-            elseif a==pending and (a.attempt or a.awaitingLearn) and now and now<=a.settleUntil and unchanged(a) then
+-                a.observedLearned=a.observedLearned or {}
+-                a.observedLearned[line]=a.observedLearned[line] or {}
+-                a.observedLearned[line][x]=true
+-                if a.awaitingLearn then
+-                    a.awaitingLearn=nil
+-                    a.attempt=now
+-                end
+-            end
+-        end
+-        if not a.attempt then return end
+-        if now and now>=a.attempt and (not a.settleUntil or now<=a.settleUntil) then
+-            a.bookEventAt=now
+-            if a==pending and not a.settleQueued and not scheduleSettle(a) then cancel() end
+-        end
+-    elseif event=="PLAYER_REGEN_ENABLED" then resumeCombat()
+-    elseif event=="PLAYER_REGEN_DISABLED" then
+-        if visit and not visit.attempt then
+-            local prior=visit.browsedPrompt==prompt and prompt or visit.browsedPending==pending and pending
+-            if prior and deferCombat(prior) and deferCombat(visit) then
+-                visit.combatLinked=prior
+-                return
+-            end
+-        end
+-        local a=visit or pending or prompt
+-        if not deferCombat(a) then generation=generation+1;cancel() end
+-    elseif event=="CURSOR_CHANGED" then
+-        if applying then cursorSerial=cursorSerial+1 end
+-    elseif boundaries[event] or event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_LEAVING_WORLD" then
+-        if (event=="UNIT_ENTERED_VEHICLE" or event=="UNIT_EXITED_VEHICLE" or event=="PLAYER_SPECIALIZATION_CHANGED")
+-            and ordinary(x) and x~=nil and x~="player" then return end
+-        generation=generation+1
++    if event=="TRAINER_SHOW" then
++        if trainerBefore then return end
+         cancel()
+-    elseif event=="ACTIONBAR_SLOT_CHANGED" then
+-        if applying then
+-            if not ordinary(x) or not integer(x,0,180) then
+-                generation=generation+1
+-                cancel()
+-            elseif x~=0 then
+-                local committed=applying.written[x]
+-                if committed then committed.writeChanged=true end
+-            else
+-                for _,row in pairs(applying.written) do
+-                    if not carries(row,row.target.id) then row.writeChanged=true end
+-                end
+-            end
+-            return
+-        end
+-        local a=visit or pending or prompt
+-        if not a then return end
+-        if not ordinary(x) or not integer(x,0,180) then
+-            generation=generation+1
+-            cancel()
+-        else
+-            -- Slot 0 is a stock "all slots" notice (for example a rank refresh). Use actual readback.
+-            local function markChanged(receipt,linked)
+-                for _,row in ipairs(receipt.rows) do
+-                    if not row.changed and (x==0 or row.slot==x) and spellAction(row.slot)~=row.id then
+-                        row.changed=true
+-                        local original=linked and linked[row.slot]
+-                        if original and not original.changed then
+-                            original.changed=true
+-                            local earlier=receipt.browsedPending
+-                            earlier.browseCount=earlier.browseCount-1
+-                        elseif pending==receipt and receipt.browseCount and row.browseTarget then
+-                            receipt.browseCount=receipt.browseCount-1
+-                        end
+-                    end
+-                end
+-            end
+-            markChanged(a,pending and a==visit and a.browsedPending==pending and a.pendingRows)
+-            if prompt and a==visit and a.browsedPrompt==prompt then markChanged(prompt) end
+-        end
+-    end
+-end
+-local hookAccepted
+-local hookOK,hookResult=call(hooksecurefunc,"BuyTrainerService",function(...)
+-    if hookAccepted then attempted(...) end
++        trainerBefore=inventory()
++    elseif event=="TRAINER_CLOSED" then
++        local before=trainerBefore
++        trainerBefore=nil
++        if not before then return end
++        local r={before=before,token=generation}
++        pending=r
++        for _,delay in ipairs({1,2,4,7}) do queue(r,delay) end
++        call(C_Timer.After,8,function() if pending==r and not r.combat then pending=nil end end)
++        call(C_Timer.After,120,function() if pending==r then pending=nil end end)
++    elseif event=="PLAYER_REGEN_ENABLED" then
++        local r=pending
++        if r and r.combat then r.combat=nil;queue(r,1);queue(r,3);call(C_Timer.After,4,function() if pending==r then pending=nil end end) end
++    elseif event~="PLAYER_SPECIALIZATION_CHANGED" or unit==nil or unit=="player" then
++        cancel()
++    end
+ end)
+-hookAccepted=hookOK and (hookResult==nil or hookResult==true)
+--- A refused/partial secure observer is inert. Actual native spell-learn
+--- observation remains usable; no protected action is ever triggered here.
+--- Synchronous, explicit button click. Never run this from a timer,
+--- purchase observer, login callback or combat-deferred queue.
+-function AT.UpdateHighestRankSpells()
+-    if not enabled() then say("Enable NQT before updating spell ranks.");return end
+-    if applying then return end
+-    if value(InCombatLockdown)~=false then say("Leave combat before updating your action bars.");return end
+-    if visit then say("Close the trainer before updating your action bars.");return end
+-    if cursor()~="empty" then say("Clear your cursor first. No spell ranks were replaced.");return end
+-    generation=generation+1
+-    cancel()
+-    if not watch(true) then
+-        watch(false);say("The game could not verify action-bar changes. Try again.");return
+-    end
+-    local a=snapshot(nil,nil)
+-    if not a or not unchanged(a) then
+-        watch(false);say("No readable ranked spells on eligible action bars.");return
+-    end
+-    local updates={}
+-    for _,row in ipairs(a.rows) do
+-        local before=a.lines[row.old.line].before
+-        local family=before and before.families[row.old.name]
+-        local old=family and family.byID[row.id]
+-        local target=family and family.top
+-        if family and not family.bad and old and old.low==true and target and target.low==false
+-            and sameRank(row.old,old) and target.rank>old.rank and currentSlot(row)
+-            and bookRank(row.old,row.old.line,true) and bookRank(target,row.old.line,false) then
+-            row.previous,row.target=row.old,target
+-            updates[#updates+1]=row
+-        end
+-    end
+-    if #updates==0 then
+-        watch(false);say("No eligible lower-rank action-bar spells need updating.");return
+-    end
+-    a.rows=updates
+-    if not unchanged(a) or cursor()~="empty" then
+-        watch(false);say("The spell or action-bar layout changed. No spells were replaced.");return
+-    end
+-    if not accepted(frame.RegisterEvent,frame,"CURSOR_CHANGED") or not cursorLeaseCurrent() then
+-        watch(false);say("The game could not observe cursor changes. No spells were replaced.");return
+-    end
+-    if not unchanged(a) or cursor()~="empty" then
+-        watch(false);say("The spell or action-bar layout changed. No spells were replaced.");return
+-    end
+-    applyRows(a,true)
+-end
+-
+-function AT.CancelTrainerRankPrompt()
+-    generation=generation+1
+-    cancel()
+-    if enabled() then restoreFixed() end
+-end
+-restoreFixed()
