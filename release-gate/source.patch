@@ -1,83 +1,354 @@
+diff --git a/NQT/FlightCountdown.lua b/NQT/FlightCountdown.lua
+--- a/NQT/FlightCountdown.lua
++++ b/NQT/FlightCountdown.lua
+@@ -493,6 +493,8 @@
+             note="Previous ride, speed adjusted"
+         elseif trip.timingKind=="measured" then
+             note="Recorded route"
++        elseif trip.timingKind=="endpoint" then
++            note="Recorded endpoint estimate"
+         elseif trip.timingKind=="legs" and not trip.factor then
+             note="Normal-speed estimate"
+         elseif trip.community or trip.timingKind=="estimated" then
+@@ -584,7 +586,7 @@
+         return tr.suppliedBase*(tr.factor or 1),true,nil,"supplied"
+     end
+     local direct = learnedValue(rows and rows.byRoute[tr.key])
+-    if direct then return direct end
++    if direct then return direct,tr.endpointOnly and true or nil,nil,tr.endpointOnly and "endpoint" or nil end
+     -- Explicit TBD is genuinely unmeasured until a complete, exact
+     -- itinerary has been flown and recorded in the existing database.
+     if tr.suppliedBase~=false and tr.observed and minutes(tr.observed.seconds) then
+@@ -797,6 +799,12 @@
+                 end
+                 trip.key = trip.side and factor and chain and id(tonumber(build))
+                     and table.concat({build, trip.side, boost, chain}, ":") or nil
++                if not trip.key and build=="71619" and trip.suppliedEndpoints==true and trip.booking
++                    and sameBookingOwner(trip.booking) and factor and id(trip.from) and id(trip.to)
++                    and trip.from~=trip.to and not chain then
++                    trip.endpointOnly=true
++                    trip.key=table.concat({build,trip.side,boost,"endpoint",trip.from..">"..trip.to},":")
++                end
+                 local profile = trip.key and trip.profiles and trip.profiles[boost]
+                 trip.observed = profile and profile.chain == chain and profile or nil
+                 -- Native talent/speed data can settle after the booking.
+@@ -1043,18 +1051,87 @@
+     if origin and not c.master then c.master,c.masterSlot,c.masterName=origin,slot,name end
+     coldBoard=c
+ end
++-- Forever exposes both classic taxi slots and the public map-node
++-- registry. When the ordinary current-master node array is temporarily
++-- empty, join the native CURRENT/REACHABLE slot labels to uniquely named
++-- node IDs on that same map. No name-only guesses, no unavailable/secret
++-- slot data, no route inferred from an arbitrary map or player position.
++local function classicBoardRows(map)
++    local count,ok=ordinaryRead(NumTaxiNodes)
++    local reader=C_TaxiMap and C_TaxiMap.GetTaxiNodesForMap
++    local side=faction()
++    if not (ok and id(count) and count<=512 and side and type(reader)=="function") then return end
++    local rows,readable=ordinaryRead(reader,map)
++    if not readable or type(rows)~="table" or #rows>512 then return end
++    local rawCount=0
++    for k in pairs(rows) do
++        rawCount=rawCount+1
++        if rawCount>#rows or not id(k) or k>#rows then return end
++    end
++    if rawCount~=#rows then return end
++    local exact,short={},{}
++    local nodeIDs={}
++    local function key(bank,name,node)
++        if bank[name]~=nil then bank[name]=false else bank[name]=node end
++    end
++    for _,r in ipairs(rows) do
++        if type(issecretvalue)=="function" and issecretvalue(r) or type(r)~="table" then return end
++        local n,name,f=r.nodeID,r.name,r.faction
++        if type(issecretvalue)=="function" and (issecretvalue(name) or issecretvalue(f)) then return end
++        if id(n) and type(name)=="string" and #name>0 and #name<=160
++            and (f==0 or f==(side=="Horde" and 1 or 2)) then
++            if nodeIDs[n] then return end
++            nodeIDs[n]=true
++            key(exact,name,n)
++            local prefix=name:match("^([^,]+),")
++            if prefix then key(short,prefix,n) end
++        end
++    end
++    local result,seen,master,reachable={},{},false,0
++    for slot=1,count do
++        local name,no=ordinaryRead(TaxiNodeName,slot)
++        local state,so=ordinaryRead(TaxiNodeGetType,slot)
++        if not no or not so then return end
++        if state=="CURRENT" or state=="REACHABLE" or state=="DISTANT" then
++            if type(name)~="string" or #name==0 or #name>160 or name=="INVALID" then return end
++            local n=exact[name]
++            if n==nil then n=short[name] end
++            if id(n) then
++                if seen[n] then return end
++                seen[n]=true
++                if state=="CURRENT" then if master then return end;master=true end
++                if state=="REACHABLE" then reachable=reachable+1 end
++                result[#result+1]={nodeID=n,slotIndex=slot,name=name,
++                    state=state=="CURRENT" and 0 or state=="REACHABLE" and 1 or 2,isMapLayerTransition=false}
++            elseif state=="CURRENT" then return end
++        end
++    end
++    if master and reachable>0 then return result,reader end
++end
+ local recoverSlots
+ local function snapshot(opening,expected)
+     local retry=expected and expected.retry
+     -- Any unrelated board read retires the separate booking-only status
+     -- receipt. Only its own native status handler may preserve it.
+     local priorCold=not opening and not expected and coldBoard
++    local previous=not opening and not expected and current
+     if not retry then statusColdBooking,coldBoard=nil,nil end
+     -- An incomplete refresh cannot prove a slot belongs to the old board.
+     -- A real TAXIMAP_CLOSED receipt is handled separately by take().
+     if not retry then current=nil end
+     local map,chartSource,getMap=boardChart(opening)
+-    if not id(map) or type(C_TaxiMap) ~= "table" then return end
++    if not id(map) or type(C_TaxiMap) ~= "table" then
++        local b=previous and previous.booking
++        if currentBuild and b and boardOpen==true and sameBookingOwner(b) then
++            local native,nok=ordinaryRead(b.fallbackReader)
++            local view,vok=ordinaryRead(b.mapReader,b.flightFrame)
++            if not b.mapReader then view,vok=nil,true end
++            local list,lok=ordinaryRead(b.reader,b.map)
++            if nok and vok and lok and (native==nil or native==0) and (view==nil or view==0 or view==b.map)
++                and (list==nil or type(list)=="table" and next(list)==nil) then return nil,"cold",b.map end
++        end
++        return
++    end
+     if expected and expected.map~=map then return end
+     -- Distinguish a readable missing/empty board from a rejected,
+     -- errored or opaque API result: only the former can explain a board
+@@ -1066,6 +1143,11 @@
+         if ok and not (type(issecretvalue)=="function" and issecretvalue(value)) then
+             list,readable=value,true
+         end
++    end
++    local classicProjection
++    if currentBuild and build=="71619" and readable and (list==nil or type(list)=="table" and next(list)==nil) then
++        local joined,joinedReader=classicBoardRows(map)
++        if joined then list,classicProjection=joined,joinedReader end
+     end
+     if currentBuild and (list==nil or type(list)=="table" and next(list)==nil) then
+         if readable then
+@@ -1116,7 +1198,9 @@
+             local layer = raw.isMapLayerTransition
+             local ordinary = not (type(issecretvalue) == "function" and issecretvalue(layer))
+                 and (layer == false or not currentBuild and layer == nil)
+-            slots[slot] = { id = raw.nodeID, name = raw.name, state = state, ordinary = ordinary }
++            local classicName, classicReadable = ordinaryRead(TaxiNodeName,slot)
++            if not classicReadable or type(classicName)~="string" or classicName=="" or classicName=="INVALID" then classicName=nil end
++            slots[slot] = { id = raw.nodeID, name = raw.name, state = state, ordinary = ordinary, classicName=classicName }
+             if state == 0 or safe(TaxiNodeGetType, slot) == "CURRENT" then
+                 if origin then return end
+                 origin, originName, originSlot = raw.nodeID, raw.name, slot
+@@ -1141,6 +1225,7 @@
+         and NQT.ForeverTaxiLegEstimates and NQT.ForeverTaxiLegEstimates[build]
+     if not (legRows and legRows[origin]) then legRows = nil end
+     local incomplete
++    local nativeCount=safe(NumTaxiNodes)
+     for slot, dst in pairs(slots) do
+         if (not expected or slot==expected.slot or retry and retry[slot]) and dst.id ~= origin
+             and (dst.state == 1 or safe(TaxiNodeGetType, slot) == "REACHABLE") then
+@@ -1148,9 +1233,10 @@
+             local partial
+             if build=="71619" and currentBuild and not duplicateNode and dst.ordinary and dst.state==1
+                 and slots[originSlot].ordinary and slots[originSlot].state==0
+-                and safe(TaxiNodeGetType,originSlot)=="CURRENT" and safe(TaxiNodeName,originSlot)==originName
+-                and safe(TaxiNodeGetType,slot)=="REACHABLE" and safe(TaxiNodeName,slot)==dst.name
+-                and safe(NumTaxiNodes)==size then dst.suppliedEndpoints=true end
++                and safe(TaxiNodeGetType,originSlot)=="CURRENT" and slots[originSlot].classicName
++                and safe(TaxiNodeGetType,slot)=="REACHABLE" and dst.classicName
++                and id(nativeCount) and originSlot<=nativeCount and slot<=nativeCount
++                then dst.suppliedEndpoints=true end
+             if id(n) and n <= 32 then
+                 if currentBuild then
+                     -- A partial slot sequence cannot key a previous ride,
+@@ -1215,8 +1301,8 @@
+     if currentBuild and type(NQT.char)=="table" and (TaxiFrame or shownMap) then
+         local side=faction()
+         if side then
+-            observed.booking={map=map,chartSource=chartSource,nativeCount=safe(NumTaxiNodes),clockReader=observedClock,character=NQT.char,settings=NQT.db,side=side,taxiFrame=TaxiFrame,
+-                flightFrame=FlightMapFrame,mapReader=getMap,fallbackReader=GetTaxiMapID,api=C_TaxiMap,reader=reader,
++            observed.booking={map=map,chartSource=chartSource,nativeCount=nativeCount,clockReader=observedClock,character=NQT.char,settings=NQT.db,side=side,taxiFrame=TaxiFrame,
++                flightFrame=FlightMapFrame,mapReader=getMap,fallbackReader=GetTaxiMapID,api=C_TaxiMap,reader=reader,classicProjection=classicProjection,
+                 nodeType=TaxiNodeGetType,nodeName=TaxiNodeName,nodeCount=NumTaxiNodes,
+                 routeCount=GetNumRoutes,nodeSlot=TaxiGetNodeSlot,masterSlot=originSlot,guid=safe(UnitGUID,"player")}
+         end
+@@ -1379,7 +1465,9 @@
+         and rawequal(proof.taxiFrame,TaxiFrame) and rawequal(proof.flightFrame,FlightMapFrame)
+         and rawequal(proof.mapReader,FlightMapFrame and FlightMapFrame.GetMapID)
+         and rawequal(proof.fallbackReader,GetTaxiMapID) and rawequal(proof.api,C_TaxiMap)
+-        and rawequal(proof.reader,C_TaxiMap and C_TaxiMap.GetAllTaxiNodes) and rawequal(proof.nodeType,TaxiNodeGetType)
++        and rawequal(proof.reader,C_TaxiMap and C_TaxiMap.GetAllTaxiNodes)
++        and (not proof.classicProjection or rawequal(proof.classicProjection,C_TaxiMap.GetTaxiNodesForMap))
++        and rawequal(proof.nodeType,TaxiNodeGetType)
+         and rawequal(proof.nodeName,TaxiNodeName) and rawequal(proof.nodeCount,NumTaxiNodes)
+         and rawequal(proof.routeCount,GetNumRoutes) and rawequal(proof.nodeSlot,TaxiGetNodeSlot)
+ end
+@@ -1464,7 +1552,7 @@
+     local proof=b and b.booking
+     if not (currentBuild and proof and r.generation==pinGeneration and r.revision==statusBookingRevision
+         and type(t)=="number" and type(r.at)=="number" and t>=r.at and t-r.at<=1.5
+-        and type(b.at)=="number" and t>=b.at and t-b.at<=120
++        and type(b.at)=="number" and t>=b.at
+         and (closed and boardOpen==false and type(r.closed)=="number"
+             and t>=r.closed and t-r.closed<=1.5 or not closed and boardOpen==true and not r.closed)
+         and sameBookingOwner(proof)) then return false end
+@@ -1473,9 +1561,14 @@
+     local native,ok=ordinaryRead(proof.fallbackReader)
+     local chart,seen=ordinaryRead(proof.mapReader,proof.flightFrame)
+     if proof.mapReader==nil and proof.chartSource=="native" then chart,seen=nil,true end
+-    if not (ok and seen) or native~=nil and (not id(native) or native~=proof.map)
+-        or chart~=nil and (not id(chart) or chart~=proof.map) then return false end
+-    return (closed or atClose or native==proof.map or chart==proof.map)
++    if not (ok and seen) or native~=nil and native~=0 and (not id(native) or native~=proof.map)
++        or chart~=nil and chart~=0 and (not id(chart) or chart~=proof.map) then return false end
++    local missing=(native==nil or native==0) and (chart==nil or chart==0)
++    if missing then
++        local rows,readable=ordinaryRead(proof.reader,proof.map)
++        missing=readable and (rows==nil or type(rows)=="table" and next(rows)==nil)
++    end
++    return (closed or atClose or native==proof.map or chart==proof.map or missing)
+         and r.generation==pinGeneration and r.revision==statusBookingRevision and sameBookingOwner(proof)
+         and (closed and boardOpen==false or not closed and boardOpen==true)
+ end
+@@ -1520,8 +1613,8 @@
+         local name,nameOK=ordinaryRead(proof.nodeName,index)
+         local kind,kindOK=ordinaryRead(proof.nodeType,index)
+         if not nameOK or not kindOK then return false end
+-        if name==nil or name=="" then complete=false
+-        elseif type(name)~="string" or name~=row.name or long and seenName[name] then return false
++        if name==nil or name=="" or name=="INVALID" then complete=false
++        elseif type(name)~="string" or name~=(row.classicName or row.name) or long and seenName[name] then return false
+         else seenName[name]=true end
+         local expected=row.state==0 and "CURRENT" or row.state==1 and "REACHABLE" or row.state==2 and "DISTANT"
+         if kind==nil or kind=="NONE" then complete=false
+@@ -1551,9 +1644,9 @@
+     if masterName~=nil and type(masterName)~="string" or destinationName~=nil and type(destinationName)~="string"
+         or masterType~=nil and masterType~="NONE" and masterType~="CURRENT"
+         or destinationType~=nil and destinationType~="NONE" and destinationType~="REACHABLE" then return end
+-    if type(masterName)=="string" and masterName~="" and masterName~=prior.originName
++    if type(masterName)=="string" and masterName~="" and masterName~="INVALID" and masterName~=(prior.slots[proof.masterSlot].classicName or prior.originName)
+         or masterType=="REACHABLE" or masterType=="DISTANT"
+-        or type(destinationName)=="string" and destinationName~="" and destinationName~=dst.name
++        or type(destinationName)=="string" and destinationName~="" and destinationName~="INVALID" and destinationName~=(dst.classicName or dst.name)
+         or destinationType=="CURRENT" or destinationType=="DISTANT" then return end
+     if not repeatOpenItinerary(prior,proof,slot,dst,t,status~=nil or t-prior.at>6,status) then return end
+     local chart=bookedChart(proof)
+@@ -1569,6 +1662,86 @@
+ 
+ end
+ 
++-- The booking callback is a post-hook: the game can remove the native
++-- taxi list and all route queries *inside* TakeTaxiNode, even on a board
++-- that remained open for minutes.  The already read ordinary board and
++-- selected slot are the evidence, not a second read of a closed map.
++-- This fallback is limited to the same native board (or its close/status
++-- receipt), a positive selected slot, and strictly noncontradicting
++-- ordinary native reads.  It never fabricates a route from a blind ride.
++local function selectedBoard(prior,slot,t,source,status)
++    local proof=prior and prior.booking
++    local dst=prior and prior.slots[slot]
++    local master=proof and prior.slots[proof.masterSlot]
++    if not (currentBuild and build=="71619" and proof and master and dst and dst.suppliedEndpoints
++        and master.ordinary and master.state==0 and master.id==prior.origin
++        and dst.ordinary and dst.reachable and dst.state==1 and dst.id~=master.id
++        and proof.clockReader==source and sameBookingOwner(proof) and type(prior.at)=="number"
++        and t>=prior.at) then return end
++    if status then
++        if status.board~=prior or status.generation~=pinGeneration or status.revision~=statusBookingRevision
++            or type(status.at)~="number" or t<status.at or t-status.at>1.5
++            or not (boardOpen==true and not status.closed or boardOpen==false and status.closed
++                and t>=status.closed and t-status.closed<=1.5) then return end
++    elseif boardOpen~=true or prior.closed then return end
++    -- A hidden FlightMap may retain an irrelevant chart. A readable
++    -- native map (or a visible map view) must not disagree with the board.
++    local map,ok=ordinaryRead(proof.fallbackReader)
++    if not ok or map~=nil and map~=0 and map~=proof.map then return end
++    if proof.flightFrame and safe(proof.flightFrame.IsShown,proof.flightFrame)==true then
++        local view,seen=ordinaryRead(proof.mapReader,proof.flightFrame)
++        if not seen or view~=nil and view~=0 and view~=proof.map then return end
++    end
++    local rows,readable=ordinaryRead(proof.reader,proof.map)
++    if not readable or rows~=nil and type(rows)~="table" then return end
++    if type(rows)=="table" and next(rows) then
++        -- Do not salvage a rejected populated board. A single exact
++        -- CURRENT row is the one native cold-board shape we recognize.
++        local only=rows[1]
++        if #rows~=1 or type(only)~="table" or next(rows,1)~=nil
++            or type(issecretvalue)=="function" and issecretvalue(only)
++            or type(issecretvalue)=="function" and (issecretvalue(only.slotIndex) or issecretvalue(only.state)
++                or issecretvalue(only.isMapLayerTransition) or issecretvalue(only.name))
++            or not id(only.nodeID) or only.nodeID~=master.id or only.slotIndex~=proof.masterSlot
++            or only.state~=0 or only.isMapLayerTransition~=false or only.name~=master.name then return end
++    end
++    local count,cn=ordinaryRead(proof.nodeCount)
++    if not cn or count~=nil and count~=0 and (not id(count) or count~=proof.nativeCount) then return end
++    local function endpoint(index,row,kind)
++        local name,nok=ordinaryRead(proof.nodeName,index)
++        local state,sok=ordinaryRead(proof.nodeType,index)
++        return nok and sok and (name==nil or name=="" or name=="INVALID" or name==row.classicName)
++            and (state==nil or state=="NONE" or state==kind)
++    end
++    if not endpoint(proof.masterSlot,master,"CURRENT") or not endpoint(slot,dst,"REACHABLE") then return end
++    -- A cached exact itinerary remains useful through unavailable leg
++    -- queries, but any positively contradictory hop retires the receipt.
++    if dst.chain then
++        local byID,seq={},{}
++        for index,row in pairs(prior.slots) do byID[row.id]=index end
++        for node in dst.chain:gmatch("%d+") do local index=byID[tonumber(node)];if not index then return end;seq[#seq+1]=index end
++        if #seq<2 or seq[1]~=proof.masterSlot or seq[#seq]~=slot then return end
++        local n,nok=ordinaryRead(proof.routeCount,slot)
++        if not nok or n~=nil and n~=0 and n~=#seq-1 then return end
++        if n==#seq-1 then
++            for i=1,n do
++                local a,ao=ordinaryRead(proof.nodeSlot,slot,i,true)
++                local b,bo=ordinaryRead(proof.nodeSlot,slot,i,false)
++                if not ao or not bo or a~=nil and a~=0 and a~=seq[i]
++                    or b~=nil and b~=0 and b~=seq[i+1] then return end
++            end
++        end
++    end
++    local checked,clockReader=clock()
++    if not checked or checked<t or clockReader~=source or not sameBookingOwner(proof) then return end
++    if status and boardOpen==false then prior.closed=status.closed;return prior end
++    if onTaxi()==true and unidentifiedAt and unidentifiedAt>=prior.at and checked-unidentifiedAt<=.25
++        and unidentifiedReader==source and unidentifiedTaxi==UnitOnTaxi then return prior,unidentifiedAt end
++    -- Native close must corroborate this request before any timer is
++    -- displayed. A manual close alone never creates a selected route.
++    return prior,nil,{at=t,proof=proof,chart=proof.map}
++end
++
+ local function take(slot)
+     loadingRide=nil
+     local status=statusColdBooking
+@@ -1624,6 +1797,14 @@
+                 and t>=unidentifiedAt and t-unidentifiedAt<=.25
+                 and unidentifiedReader==source and unidentifiedTaxi==UnitOnTaxi then boardingAt=unidentifiedAt end
+         end
++    end
++    if not map and prior and (phase=="cold" or phase==nil) then
++        map,boardingAt,closing=selectedBoard(prior,slot,t,source,statusUsed)
++        if map then statusUsed=nil end
++    end
++    if not map and status and boardOpen==false then
++        map,boardingAt,closing=selectedBoard(status.board,slot,t,source,status)
++        if map then statusUsed=nil end
+     end
+     if not map or not map.at or t < map.at or (map.closed and (t < map.closed or t - map.closed > 1.5)) then return waitForRide(t) end
+     if currentBuild and map.booking and not sameBookingOwner(map.booking) then return waitForRide(t) end
+diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2557
-+## Version: 1.5.2558
+-## Version: 1.5.2558
++## Version: 1.5.2559
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/PartyProgress.lua
-+++ b/NQT/PartyProgress.lua
-@@ -324,7 +324,8 @@
-         -- A HUD read between the synchronous native event and the
-         -- deferred publication must not keep the previous native row.
-         for qid in pairs(involved) do cache[qid]=nil end
--        if AT.IsQuestPartyProgressActive() and AT.RefreshQuestHUD then AT.RefreshQuestHUD() end
-+        if AT.IsQuestPartyProgressActive() and AT.RefreshQuestHUD
-+            and call(AT.QueueQuestHUDPartyRefresh)~=true then AT.RefreshQuestHUD() end
-     end
-     if C_Timer and type(C_Timer.After)=="function" then
-         if not armAfter(ticket.delay,refresh) and queuedRefresh==ticket then queuedRefresh=nil end
-@@ -941,6 +942,13 @@
-     syncEvents(syncControlEvents,syncControls==true)
-     syncEvents(syncNativeEvents,syncRunning==true)
-     syncEvents(syncWorkEvents,syncRunning==true and syncCanChat==true)
-+end
-+
-+-- Only the active native subscription can own the deferred peer paint.
-+-- Never suppress the HUD fallback after a failed/retired registration.
-+function AT.IsNativeQuestPartyRefreshOwned()
-+    return syncRunning==true and syncFrame~=nil and activeSync()
-+        and eq(call(syncFrame.IsEventRegistered,syncFrame,"UNIT_QUEST_LOG_CHANGED"),true)
- end
- 
- function AT.RefreshQuestPartySync(rosterEvent,entering)
---- a/NQT/QuestHUD.lua
-+++ b/NQT/QuestHUD.lua
-@@ -1536,7 +1536,7 @@
-     if refreshPending then
-         if not lifecycle.timerExpired(refreshPending) then
-             refreshPending.revision=refreshPending.revision+1
--            return
-+            return true
-         end
-         refreshPending=nil
-         lifecycle.timerCancel(lifecycle.timer);lifecycle.timer=nil
-@@ -1551,11 +1551,19 @@
-         end
-     end
-     local new,after=C_Timer and C_Timer.NewTimer,C_Timer and C_Timer.After
--    if not is(new,"function") and not is(after,"function") then run();return end
-+    if not is(new,"function") and not is(after,"function") then run();return true end
-     local accepted,timer=lifecycle.armTimer(new,.12,run,true)
-     if not accepted then accepted=lifecycle.armTimer(after,.12,run,false) end
-     if accepted then lifecycle.timer=timer
-     elseif refreshPending==token then refreshPending=nil end
-+    return accepted
-+end
-+-- Party progress has already invalidated the exact affected snapshots.
-+-- Join the existing HUD paint ticket instead of rebuilding the entire
-+-- quest model synchronously and again on the pending quest/bag timer.
-+function AT.QueueQuestHUDPartyRefresh()
-+    if not hud or not lifecycle.wants() then return false end
-+    return pushRefresh()==true
- end
- -- Tracking-order edits are user/UI events, not a new poll or watch.
- function AT.RefreshTrackingOrderHUD()
-@@ -11583,6 +11591,13 @@
-             end
-         end
-         if not AT.char then return end
-+        -- PartyProgress owns confirmed peer log changes and has a delayed
-+        -- native settlement read. Avoid a premature whole-model paint for
-+        -- the same peer event; its owned refresh and the existing party
-+        -- poll still reconcile progress. Player events and Share Verify
-+        -- above retain their original behavior.
-+        if event=="UNIT_QUEST_LOG_CHANGED" and is(first,"string") and first:match("^party[1-4]$")
-+            and call(AT.IsNativeQuestPartyRefreshOwned)==true then return end
-         if event=="QUEST_TURNED_IN" and id(first) then call(AT.InvalidateZoneQuestProgress,first,true)
-         elseif event=="PLAYER_ENTERING_WORLD" then call(AT.InvalidateZoneQuestProgress) end
-         if event=="QUEST_ACCEPTED" or event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN" then logDirty=true end
