@@ -1,6 +1,6 @@
-# Nexus Quest Tools 1.5.2560
+# Nexus Quest Tools 1.5.2561
 
-- Replaced Gatherer's in-world draw pipeline with the MIT-licensed Lueur 2.3.0 native attachment, layer creation, presentation and animation lifecycle, using NQT's existing arrow, circle and triangle assets. Removed the old exact-file-path readback dependency for successful native texture writes in the world renderer; settings preview retained.
-- Resolved positive native object aliases after intermittent direct lookups. Explicit first-time Gatherer enable requests the native feed; previously selected native preferences and external Lueur ownership remain respected.
-- Corrected other-player pet filtering to use the documented zero-argument nameplate census and ordinary positive owner identity when no named-pet exception is configured, without requiring a readable pet name.
-- All 419 package files verified; 374 Lua modules compiled under Lua 5.1. Offline native API fixtures reproduce prior failure paths; actual WoW client rendering remains unverified.
+- Corrects the Gatherer settings checkbox after an actual native object feed change. Explicit Gatherer re-enable can reacquire the requested feed without overriding a prior explicit feed-off choice.
+- Distinguishes one positively identified Plater startup profile restoration from a manual/unknown native change; preserves the manual choice and yields on repeated conflict. This is a bounded startup correction, not a general CVar fight.
+- Moves Gatherer style icons into their own buttons, keeps color labels beside swatches, and fixes Character gear/stats content ownership so the card backdrop does not cover content.
+- Verified deterministic 419-file archive and source-driven offline native lifecycle/geometry fixtures. Actual WoW client behavior is not yet confirmed.

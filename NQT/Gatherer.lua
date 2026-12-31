@@ -401,6 +401,8 @@ local function nativeAvailable()
     return UIParent and type(UIParent.CreateTexture)=="function" and type(SetUnitCursorTexture)=="function"
         and type(UnitIsGameObject)=="function" and C_NamePlate and type(C_NamePlate.GetNamePlateForUnit)=="function"
 end
+local startupLeaseAt
+local startupRestores, startupRetried = {}, {}
 local function apply()
     if started then return true end
     if not enabled() or not inWorld or not outOfCombat() or lueurConflict() or hasInputStyle(1) then return false end
@@ -521,6 +523,7 @@ local function apply()
         if externalConflict then return false end
     end
     started=true;observingNative=false;initialRetry=false
+    if startupLeaseAt==nil then startupLeaseAt=read(GetTime) end
     for _,spec in ipairs(cvars)do if nativePreference(spec) then observingNative=true;break end end
     retryDormant,retryHadUnready,retryBaseline=false,false,nil
     return true
@@ -528,6 +531,40 @@ end
 -- The user's changed native value can equal our original value.
 -- Detect it both on the ordinary native event and on the existing
 -- bounded readback, including the observation-only state.
+-- Lueur CVars.lua documents Plater's startup RestoreProfileCVars write.
+-- A positively identified startup profile echo is not a player toggle.
+-- Never retry unknown/manual writes, repeated conflicts or secret values.
+local function platerStartupEcho()
+    local t=read(GetTime)
+    if type(t)~="number" or type(startupLeaseAt)~="number" or t-startupLeaseAt>5 or t<startupLeaseAt then return false end
+    local stack=read(debugstack,2)
+    if type(stack)~="string" then return false end
+    -- Require both the exact addon's path and the documented restore function
+    -- in the synchronous event stack, not just a general Plater call.
+    return stack:match("[Aa]dd[Oo]ns[/\\]Plater[/\\]")~=nil and stack:find("RestoreProfileCVars",1,true)~=nil
+end
+local function settleStartupRestores()
+    local todo=startupRestores; startupRestores={}
+    for k,pending in pairs(todo) do
+        local spec,row,baseline=pending.spec,pending.row,pending.value
+        local ledger=AT.db and AT.db.gathererCVarRestore
+        local current=cget(k)
+        if type(ledger)=="table" and ledger[k]==row and current==baseline then
+            if enabled() and inWorld and AT.db.gathererObjectFeed==true and not lueurConflict()
+                and not nativePreference(spec) and outOfCombat() and hasInputStyle(0) and not startupRetried[k] then
+                startupRetried[k]=true
+                local ok=cset(k,row.applied,function()
+                    return ledger==AT.db.gathererCVarRestore and ledger[k]==row
+                        and not nativePreference(spec) and cget(k)==baseline
+                end)
+                if not ok then
+                    local v=cget(k)
+                    if v and not sameValue(v,row.applied) then preservePreference(spec,v) end
+                end
+            elseif not sameValue(current,row.applied) then preservePreference(spec,current) end
+        end
+    end
+end
 local function observeNativeChoices(eventName)
     if not AT.db or changing or lueurConflict() then return end
     if C_CVar and C_CVar.AreCVarsLoaded and read(C_CVar.AreCVarsLoaded)~=true then return end
@@ -543,6 +580,16 @@ local function observeNativeChoices(eventName)
         if event or not key and (row or note and not retired and not nativePreference(spec)) then
             local current=cget(k)
             if current then
+                local eligible = AT.db.gathererObjectFeed==true and type(row)=="table"
+                    and (spec==cvars[1] or spec==cvars.objectFeedSpec)
+                    and not nativePreference(spec) and not startupRetried[k]
+                    and not sameValue(current,row.applied)
+                if event and eligible and not startupRestores[k] and platerStartupEcho() then
+                    startupRestores[k]={spec=spec,row=row,value=current}
+                elseif not event and startupRestores[k] and eligible and startupRestores[k].value==current then
+                    -- Wait for next normal update, outside the setter/event.
+                else
+                if event then startupRestores[k]=nil end
                 -- A native off event during the short preflight gap wins
                 -- even though we don't yet have an ownership receipt.
                 if event and spec==cvars.objectFeedSpec and not row and current=="0"
@@ -557,6 +604,7 @@ local function observeNativeChoices(eventName)
                 elseif retired then
                     if not row then cvarNote(spec,"not-managed",current,true) end
                 elseif nativePreference(spec) then cvarNote(spec,"native-choice",current,true) end
+                end
             end
         end
     end
@@ -1623,6 +1671,7 @@ local function tick(_,dt)
     if cvarElapsed>=.5 then
         cvarElapsed=0
         if not lueurConflict() then
+            settleStartupRestores()
             retryReadiness()
             if sessionPaused and nativeAvailable() then sessionPaused=false end
             if not started then if outOfCombat() then apply() end else recoverNative() end
@@ -1721,7 +1770,9 @@ end
 function AT.GetGathererFeedChoice()
     -- A checked box must not prevent an explicit Enable click when a
     -- known ordinary native mode does not provide the Interact feed.
-    if enabled() and inWorld and not lueurConflict() and interactNotAlways() then return false end
+    if enabled() and inWorld then
+        if interactNotAlways() or cget("SoftTargetIconGameObject")=="0" then return false end
+    end
     return cvars.objectOpted()==true and not cvars.feedBlocked()
 end
 -- Called only for a new explicit Enable Gatherer checkbox click, not on
@@ -1729,9 +1780,14 @@ end
 -- ownership. Never reinterpret a previous explicit feed-off choice or
 -- native setting change as fresh permission.
 function AT.PrepareGathererEnable()
-    if not enabled() or not inWorld or lueurConflict() or AT.db.gathererObjectFeed~=nil
-        or nativePreference(cvars[1]) or nativePreference(cvars.objectFeedSpec) then return end
-    AT.db.gathererObjectFeed=true
+    if not enabled() or not inWorld or lueurConflict() or AT.db.gathererObjectFeed==false then return end
+    -- A fresh explicit Enable click can rearm an opted-in native feed.
+    -- A previous explicit feed-off choice still wins, and login never calls this.
+    if interactNotAlways() or cget(cvars.objectFeedSpec[1])=="0" then
+        AT.SetGathererObjectFeed(true)
+    elseif AT.db.gathererObjectFeed==nil and not nativePreference(cvars[1]) and not nativePreference(cvars.objectFeedSpec) then
+        AT.db.gathererObjectFeed=true
+    end
 end
 function AT.GetGathererFeedStatus()
     if not enabled() or not inWorld then return "Gatherer inactive",false end
@@ -1745,7 +1801,9 @@ function AT.GetGathererFeedStatus()
     if not ordinary(C_CVar) or provider~=C_CVar or getter~=skillField(provider,"GetCVar") then return "Native feed unverified",false end
     local external=lueurState()
     if interact==nil or icon==nil then return "Native feed unverified",false end
-    if interact=="0" or interact==0 then return "Enable Interact in WoW",false end
+    if interact=="0" or interact==0 then
+        return external==true and "Interact off - check Lueur" or external==nil and "Interact off - owner unknown" or "Native Interact off",false
+    end
     if interact~=3 and interact~="3" then return "Check WoW Interact mode",false end
     if icon==0 or icon=="0" then
         if external==nil then return "Feed off - owner unknown",false end
@@ -1761,7 +1819,7 @@ end
 function AT.SetGathererObjectFeed(value)
     if not AT.db or type(value)~="boolean" then return end
     local interactOff=value and interactNotAlways()
-    local rearm=value and (cvars.feedBlocked() or interactOff)
+    local rearm=value and (cvars.feedBlocked() or interactOff or cget(cvars.objectFeedSpec[1])=="0")
     if (cvars.objectOpted()==true)==value and not rearm then return end
     if rearm then
         -- The native value is already back to zero. A stale lease must not
@@ -1773,6 +1831,7 @@ function AT.SetGathererObjectFeed(value)
         end
     end
     cvars.feedDeferrals=0
+    startupLeaseAt=nil;startupRestores={};startupRetried={}
     AT.db.gathererObjectFeed=value
     AT.db.gathererObjectFeedSawNative=nil
     cvars.objectAttempted=false;cvars.objectRestoreAttempted=false

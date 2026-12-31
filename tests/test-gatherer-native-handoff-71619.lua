@@ -2,7 +2,7 @@
 local path=assert(arg[1])
 local f=assert(io.open(path,"rb")); local source=f:read("*a"); f:close()
 local compiled=assert(loadstring(source..[[
-return {resolve=resolveTarget,current=current,world=world,apply=apply,objectFeed=cvars.objectFeed,feedChoice=AT.GetGathererFeedChoice,hasGatheringInterest=hasGatheringInterest}
+return {observe=observeNativeChoices,settle=settleStartupRestores,resolve=resolveTarget,current=current,world=world,apply=apply,objectFeed=cvars.objectFeed,feedChoice=AT.GetGathererFeedChoice,hasGatheringInterest=hasGatheringInterest}
 ]],"@"..path))
 local clock=1
 function GetTime() return clock end
@@ -78,5 +78,48 @@ test("Lueur active: no CVar writes",function()
  if AT.PrepareGathererEnable then AT.PrepareGathererEnable() end
  x.apply();x.objectFeed();assert(#writes==0)
  end);loaded=false;assert(ok,err)
+end)
+local function ownerStartup()
+    debugstack=function() return [[Interface/AddOns/Plater/Plater.lua:1: in function 'RestoreProfileCVars']] end
+end
+test("actual startup restore event preserves owned interact and object feed through bounded settlement",function()
+    local AT,x=init({enabled=true,gathererEnabled=true,gathererObjectFeed=true})
+    native.SoftTargetIconGameObject="0";clock=1;assert(x.apply());x.objectFeed()
+    assert(native.SoftTargetInteract=="3" and native.SoftTargetIconGameObject=="1")
+    ownerStartup()
+    native.SoftTargetInteract="0";x.observe("SoftTargetInteract")
+    native.SoftTargetIconGameObject="0";x.observe("SoftTargetIconGameObject")
+    assert(not AT.db.gathererNativePreferences or not AT.db.gathererNativePreferences.SoftTargetInteract)
+    assert(native.SoftTargetInteract=="0")
+    x.settle()
+    assert(native.SoftTargetInteract=="3" and native.SoftTargetIconGameObject=="1")
+    native.SoftTargetInteract="0";x.observe("SoftTargetInteract")
+    x.settle()
+    assert(native.SoftTargetInteract=="0" and AT.db.gathererNativePreferences.SoftTargetInteract)
+end)
+test("unknown or manual event supersedes identified startup event before settlement",function()
+    local AT,x=init({enabled=true,gathererEnabled=true,gathererObjectFeed=true})
+    clock=1;assert(x.apply());ownerStartup()
+    native.SoftTargetInteract="0";x.observe("SoftTargetInteract")
+    debugstack=function() return "Interface/AddOns/Blizzard_Settings/Panel.lua" end
+    x.observe("SoftTargetInteract");x.settle()
+    assert(native.SoftTargetInteract=="0" and AT.db.gathererNativePreferences.SoftTargetInteract)
+end)
+test("late Plater profile write and combat both yield",function()
+    local AT,x=init({enabled=true,gathererEnabled=true,gathererObjectFeed=true})
+    clock=1;assert(x.apply());ownerStartup()
+    clock=7;native.SoftTargetInteract="0";x.observe("SoftTargetInteract");x.settle()
+    assert(native.SoftTargetInteract=="0")
+    AT,x=init({enabled=true,gathererEnabled=true,gathererObjectFeed=true})
+    clock=1;assert(x.apply());native.SoftTargetInteract="0";x.observe("SoftTargetInteract")
+    locked=true;x.settle();locked=false
+    assert(native.SoftTargetInteract=="0" and AT.db.gathererNativePreferences.SoftTargetInteract)
+end)
+test("explicit main Enable can restore prior opted-in native feed; no login auto override",function()
+    local AT,x=init({enabled=true,gathererEnabled=true,gathererObjectFeed=true,gathererNativePreferences={SoftTargetInteract=true}})
+    assert(x.apply());assert(native.SoftTargetInteract=="0")
+    AT.PrepareGathererEnable()
+    assert(not AT.db.gathererNativePreferences.SoftTargetInteract)
+    assert(x.apply());x.objectFeed();assert(native.SoftTargetInteract=="3")
 end)
 os.exit(nfail==0 and 0 or 1)

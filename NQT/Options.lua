@@ -10,6 +10,9 @@ local gatherFeedStatus
 function AT.RefreshGathererFeedStatus()
     if gatherFeedStatus and gatherFeedStatus:IsVisible() and AT.GetGathererFeedStatus then
         gatherFeedStatus:SetText((AT.GetGathererFeedStatus()))
+        if checks and checks.gathererObjectFeed and AT.GetGathererFeedChoice then
+            checks.gathererObjectFeed:SetChecked(AT.GetGathererFeedChoice())
+        end
     end
 end
 local killShapeButtons={}
@@ -633,13 +636,14 @@ local function buildPanel()
     settingsCard(finder,"Group Finder Filters",12,-72,550,119)
     settingsCard(finder,"Browse Results",12,-201,550,98)
     settingsCard(gather,"Gathering",12,-66,550,66)
-    settingsCard(gather,"Marker Style",12,-142,550,158)
+    settingsCard(gather,"Marker Style",12,-142,550,162)
     settingsCard(gather,"Live Preview",12,-310,273,272)
     settingsCard(gather,"Object Filters",295,-310,267,272)
     settingsCard(gather,"How It Works",12,-590,550,100)
-    local function option(page, key, label, y, hint, x, width)
-        local check = CreateFrame("CheckButton", nil, page, "UICheckButtonTemplate")
-        check:SetPoint("TOPLEFT", x or 14, controlY(y))
+    local function option(page, key, label, y, hint, x, width, card)
+        local check = CreateFrame("CheckButton", nil, card or page, "UICheckButtonTemplate")
+        if card then check:SetPoint("TOPLEFT",page,"TOPLEFT",x or 14,controlY(y))
+        else check:SetPoint("TOPLEFT", x or 14, controlY(y)) end
         check:SetSize(30, 30)
         local text = check:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         text:SetPoint("LEFT", check, "RIGHT", 5, 0)
@@ -770,16 +774,16 @@ local function buildPanel()
     local gearCard=characterCard(-66,-241,"EQUIPPED GEAR")
     local statsCard=characterCard(-251,-434,"STATS & LAYOUT")
     option(character,"characterGearILVL","Enable Ilvl on Gear",-20,
-        "Show each equipped item's effective item level at the bottom center of its icon in your Character window.",26,500)
+        "Show each equipped item's effective item level at the bottom center of its icon in your Character window.",26,500,gearCard)
     option(character,"characterShowEnchants","Enable Show Enchants",-55,
-        "Show enchant names beside equipped gear. Red marks a confirmed missing enchant or gem; green marks an applied enchant.",26,500)
-    shellText(character,"Green: applied enchant. Red: missing enchant or gem.",61,-169,13,{.78,.72,.61})
+        "Show enchant names beside equipped gear. Red marks a confirmed missing enchant or gem; green marks an applied enchant.",26,500,gearCard)
+    shellText(gearCard,"Green: applied enchant. Red: missing enchant or gem.",47,-103,13,{.78,.72,.61})
     option(character,"characterStatsEdit","Enable Stats Edit",-176,
-        "Turn on NQT's customizable Character stats pane. Use the gear next to the Pet tab in the Character window to choose what is shown. Turning this off restores the default pane.",26,254)
+        "Turn on NQT's customizable Character stats pane. Use the gear next to the Pet tab in the Character window to choose what is shown. Turning this off restores the default pane.",26,254,statsCard)
     option(character,"characterWeaponSkill","Show Weapon Skill",-176,
-        "Show a Weapon Skill section below Weapons in NQT Stats when WoW reports the equipped weapon's current skill. Requires Enable Stats Edit.",305,224)
+        "Show a Weapon Skill section below Weapons in NQT Stats when WoW reports the equipped weapon's current skill. Requires Enable Stats Edit.",305,224,statsCard)
     option(character,"characterStatsWide","Enable Drop Down Stats",-207,
-        "Extend the Character window downward for more stats. In Edit, drag section headings to reorder them or move them between the side and lower panels.",26,500)
+        "Extend the Character window downward for more stats. In Edit, drag section headings to reorder them or move them between the side and lower panels.",26,500,statsCard)
     shellText(character,"Text size and spacing apply to the NQT stats panel only.",26,-417,13,{.78,.72,.61})
     shellText(character,"These options affect your Character window, not the group item-level list.",20,-449,13,{.78,.72,.61})
     option(bags,"bagItemLocks","Enable item locks",-24,"Ctrl-right-click an item in your bags to lock or unlock it.")
@@ -1209,9 +1213,19 @@ local function buildPanel()
             refreshPanel()
         end,false,"Select this marker for detected gathering objects.")
         gatherStyleButtons[key]=b
+        b:SetHeight(40)
         if AT.CreateGathererPreview then
-            local preview=AT.CreateGathererPreview(gather,key)
-            if preview then preview:SetPoint("CENTER",b,"TOP",0,35) end
+            local preview=AT.CreateGathererPreview(b,key)
+            if preview then
+                preview:SetScale(.27)
+                preview:ClearAllPoints()
+                preview:SetPoint("CENTER",b,"LEFT",20,0)
+                local label=b:GetFontString()
+                if label then
+                    label:ClearAllPoints();label:SetPoint("LEFT",b,"LEFT",38,0)
+                    label:SetWidth(109);label:SetJustifyH("LEFT")
+                end
+            end
         end
     end
     local function chooseGathererColor(key)
@@ -1231,8 +1245,13 @@ local function buildPanel()
     end
     for i,spec in ipairs({{"arrow","Arrow color"},{"circle","Circle color"},{"triangle","Triangle color"}}) do
         local key=spec[1]
-        local b=setupButton(gather,spec[2],151,19+(i-1)*165,-120,function() chooseGathererColor(key) end,false,"Set an independent marker color.")
+        local b=setupButton(gather,spec[2],151,19+(i-1)*165,-125,function() chooseGathererColor(key) end,false,"Set an independent marker color.")
         local swatch=b:CreateTexture(nil,"OVERLAY");swatch:SetSize(15,15);swatch:SetPoint("LEFT",b,"LEFT",9,0)
+        local label=b:GetFontString()
+        if label then
+            label:ClearAllPoints();label:SetPoint("LEFT",b,"LEFT",30,0)
+            label:SetWidth(116);label:SetJustifyH("LEFT")
+        end
         gatherColorSwatches[key]=swatch
     end
     sizeSlider("gathererMarkerSize","Marker size",-160,64,160,1,112," px",
