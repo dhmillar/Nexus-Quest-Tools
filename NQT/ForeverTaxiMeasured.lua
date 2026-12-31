@@ -1128,6 +1128,39 @@ local suppliedTaxiBySide={
     },
 }
 
+-- Name identity is useful for a display-only ETA when the native board
+-- exposes its exact ordered station labels but not numeric IDs. Never use
+-- this derived lookup as the authority of a saved flight or a click.
+local suppliedNameNodes={}
+local suppliedLabels={}
+for _,r in ipairs(suppliedTaxiRows) do suppliedLabels[r[1]]=r end
+for side,bank in pairs(suppliedTaxiBySide) do
+    local names={};suppliedNameNodes[side]=names
+    local function bind(label,node)
+        if names[label]==nil then names[label]=node
+        elseif names[label]~=node then names[label]=false end
+    end
+    for key,value in pairs(bank) do
+        local a,b=key:match("^(%d+)>(%d+)$")
+        local row=suppliedLabels[value[3]]
+        if a and b and row then bind(row[3],tonumber(a));bind(row[4],tonumber(b)) end
+    end
+end
+function NQT.GetSuppliedTaxiNameNode(side,label)
+    local bank=suppliedNameNodes[side]
+    local node=bank and bank[label]
+    if type(node)=="number" then return node end
+end
+
+-- Name-based nominal receipts may add only verified direct spreadsheet
+-- legs. Multi-hop endpoint rows must never count as individual legs.
+function NQT.IsSuppliedTaxiDirectRow(side,rowID)
+    local bank=suppliedTaxiBySide[side]
+    if not bank then return false end
+    for _,row in pairs(bank) do if row[3]==rowID and row[2]==true then return true end end
+    return false
+end
+
 -- The spreadsheet records endpoint travel times, not intermediate waypoints.
 -- A direct edge time is never used for a different multi-leg route.
 -- A listed non-direct endpoint time is an estimate for that selected trip.
@@ -1155,13 +1188,24 @@ function NQT.GetSuppliedTaxiEstimate(side, from, to, chain, confirmedEndpoints)
     if row and row[1]==false then return false,"tbd",row[3] end
     if row and (#ids==2 or row[2]==false) then return row[1],"endpoint",row[3] end
     if newStation(from) or newStation(to) then return false,"tbd" end
-    local total=0
+    local total,mixed=0,false
     for i=2,#ids do
-        local leg=bank[ids[i-1]..">"..ids[i]]
+        local fromID,toID=ids[i-1],ids[i]
+        local leg=bank[fromID..">"..toID]
         if leg and leg[1]==false then return false,"tbd",leg[3] end
-        if newStation(ids[i-1]) or newStation(ids[i]) then return false,"tbd" end
-        if not leg or leg[2]~=true then total=nil
-        elseif total then total=total+leg[1] end
+        if newStation(fromID) or newStation(toID) then return false,"tbd" end
+        if leg and leg[2]==true then
+            if total then total=total+leg[1] end
+        else
+            -- Existing 71542 nominal leg times were already verified on
+            -- exact 71619 directed TaxiPath edges. Fill only missing
+            -- individual legs; never replace a supplied time or a TBD.
+            local rows=NQT.ForeverTaxiLegEstimates and NQT.ForeverTaxiLegEstimates["71619"]
+            local seconds=rows and rows[fromID] and rows[fromID][toID]
+            if type(seconds)=="number" and seconds>=5 and seconds<=5400 and total then
+                mixed=true;total=total+seconds
+            else total=nil end
+        end
     end
-    if total and total>=5 and total<=5400 then return total,"legs" end
+    if total and total>=5 and total<=5400 then return total,mixed and "mixed" or "legs" end
 end

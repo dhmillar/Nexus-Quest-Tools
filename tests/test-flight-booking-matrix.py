@@ -33,6 +33,19 @@ for mode in ('nativeLabelsOnly','nativePartial','nativeLegacyNoGlobal'):
 assert '~4:29' in scenario('multihop')
 a=scenario('tbd');assert 'TBD · recording flight' in a and '71619:Horde:0:endpoint:13>3203=80.2' in a and '~1:20' in a,a
 assert scenario('tbdEarly').endswith('/ saved ')
+for mode in ('nativeMultiLabels','nativeMultiPartial','nativeMultiIDs','nativeMultiNoGlobal','nativeMultiDistant','nativeMultiLabelLearning','nativeMultiZeroRedundant'):
+    a=scenario(mode);assert 'Flying to Orgrimmar, Durotar' in a and '~7:56' in a,(mode,a)
+for mode in ('nativeMultiConflict','nativeMultiSecret','nativeMultiMissing','nativeMultiZeroMissing','nativeMultiDuplicate','nativeMultiRefusedChart'):
+    a=scenario(mode);assert 'Flying to Orgrimmar, Durotar' in a and 'Duration unavailable' in a,(mode,a)
+assert '~7:12' in scenario('nativeMultiViaTaurajo')
+assert '~6:13' in scenario('nativeMultiMixed')
+assert '~3:20' in scenario('nativeMultiCrossroads')
+assert '71619:Horde:0:42>22>23=80.2' in scenario('nativeMultiIDs')
+assert scenario('nativeMultiLabelLearning').endswith('/ saved ')
+a=scenario('nativeMultiTBD');assert 'TBD · recording flight' in a and '71619:Horde:0:17>21>3203=80.2' in a and '1:20' in a,a
+assert scenario('nativeMultiTBDEarly').endswith('/ saved ')
+a=scenario('nativeMultiExpired');assert 'Estimate elapsed · still in flight' in a and 'Duration unavailable' not in a,a
+print('PASS exact multi-leg native slot receipt, alternate routes, partial/names-only chart, ordinary zero redundancy, positive conflicts, unknown route learning and elapsed estimate')
 assert scenario('noclick')=='no request'
 print('PASS booking edge cases, same-route learned TBD replay, early landing, no selection, contradictory and opaque data')
 sys.exit(bool(errors))

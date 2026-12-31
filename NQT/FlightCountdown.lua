@@ -425,6 +425,8 @@ local function layout(t,unit,note,countdown)
     if early then caption="Landing early"
     elseif not rawTo then
         caption=countdown and "Destination unavailable" or "Destination unavailable · Duration unavailable"
+    elseif not countdown and trip.duration then
+        caption="Estimate elapsed · still in flight"
     elseif not countdown then
         caption=trip.suppliedBase==false and (trip.key and trip.departureObserved==true and not trip.earlyHookChanged and landingHookToken and TaxiRequestEarlyLanding==earlyHook and "TBD · recording flight" or "TBD · duration unknown") or "Duration unavailable"
     else caption=unit=="EST. TIME LEFT" and "Estimated time remaining" or "Time remaining" end
@@ -490,6 +492,8 @@ local function draw(t)
             note="Speed verified after boarding"
         elseif trip.timingKind=="supplied" then
             note=trip.factor and "Supplied route estimate" or "Supplied base time"
+        elseif trip.timingKind=="mixed" then
+            note="Supplied and archived leg estimate"
         elseif trip.timingKind=="speed-normalized" then
             note="Previous ride, speed adjusted"
         elseif trip.timingKind=="measured" then
@@ -584,7 +588,7 @@ local function lookup(tr)
     -- Normalise only with an ordinary known speed factor. An unreadable
     -- speed leaves a labelled nominal estimate, never a recording key.
     if minutes(tr.suppliedBase) then
-        return tr.suppliedBase*(tr.factor or 1),true,nil,"supplied"
+        return tr.suppliedBase*(tr.factor or 1),true,nil,tr.suppliedKind=="mixed" and "mixed" or "supplied"
     end
     local direct = learnedValue(rows and rows.byRoute[tr.key])
     if direct then return direct,tr.endpointOnly and true or nil,nil,tr.endpointOnly and "endpoint" or nil end
@@ -794,9 +798,10 @@ tick=function(_, elapsed, departing)
                 trip.direct = chain and chain == trip.from..">"..trip.to
                 if build=="71619" and trip.booking and sameBookingOwner(trip.booking)
                     and id(trip.from) and id(trip.to) and trip.from~=trip.to
-                    and type(NQT.GetSuppliedTaxiEstimate)=="function" then
-                    trip.suppliedBase,trip.suppliedKind,trip.suppliedRow=NQT.GetSuppliedTaxiEstimate(
+                    and (chain or not trip.namedLegs) and type(NQT.GetSuppliedTaxiEstimate)=="function" then
+                    local base,kind,row=NQT.GetSuppliedTaxiEstimate(
                         trip.side,trip.from,trip.to,chain,trip.suppliedEndpoints==true)
+                    if base~=nil then trip.suppliedBase,trip.suppliedKind,trip.suppliedRow=base,kind,row end
                 end
                 trip.key = trip.side and factor and chain and id(tonumber(build))
                     and table.concat({build, trip.side, boost, chain}, ":") or nil
@@ -1115,7 +1120,55 @@ end
 -- CURRENT and REACHABLE slot labels of that actual displayed taxi board.
 -- A route-map failure must not erase an otherwise exact selected label.
 -- No guessed world positions, secret values, clicks or booking calls.
-function nativeSelection.capture(opening)
+-- The native taxi board's ordinary leg slots are independently observable
+-- even if the richer C_TaxiMap row list is incomplete. Preserve the exact
+-- ordered slot receipt before booking clears the board; never route-plan.
+function nativeSelection.routeOrder(names, master, destination, count)
+    local n,ok=ordinaryRead(GetNumRoutes,destination)
+    if not ok or not id(n) or n<2 then return end
+    if n>32 or n>=count then return nil,true end
+    local order={[1]=master,[n+1]=destination}
+    local function bind(i,v,read)
+        if not read then return false end
+        if v==nil or v==0 then return true end
+        if not id(v) or v>count or not names[v] or order[i] and order[i]~=v then return false end
+        order[i]=v;return true
+    end
+    for j=1,n do
+        if not bind(j,ordinaryRead(TaxiGetNodeSlot,destination,j,true))
+            or not bind(j+1,ordinaryRead(TaxiGetNodeSlot,destination,j,false)) then return nil,true end
+    end
+    local seen={}
+    for j=1,n+1 do
+        local slot=order[j];local r=slot and names[slot]
+        if not r or seen[slot] or j>1 and j<=n and r.type~="REACHABLE" and r.type~="DISTANT" then return nil,true end
+        seen[slot]=true
+    end
+    return order,true
+end
+-- Revalidate any ordinary surviving hop reads after the booking. A closed
+-- native board may report nil/zero but a contradictory positive slot,
+-- opaque read or wrong count invalidates timing (not the chosen label).
+function nativeSelection.confirmRoute(b,slot)
+    local order=b.routes and b.routes[slot]
+    if not order or b.booking.routeCount~=GetNumRoutes or b.booking.nodeSlot~=TaxiGetNodeSlot then return end
+    local n,read=ordinaryRead(GetNumRoutes,slot)
+    if not read or n~=nil and n~=0 and n~=#order-1 then return end
+    if n==#order-1 then
+        for j=1,n do
+            local a,ar=ordinaryRead(TaxiGetNodeSlot,slot,j,true)
+            local d,dr=ordinaryRead(TaxiGetNodeSlot,slot,j,false)
+            if not ar or not dr or a~=nil and a~=0 and a~=order[j]
+                or d~=nil and d~=0 and d~=order[j+1] then return end
+        end
+    end
+    for _,i in ipairs(order) do
+        local name,read=ordinaryRead(TaxiNodeName,i)
+        if not read or name~=nil and (type(name)~="string" or name~="" and name~="INVALID" and name~=b.slots[i].name) then return end
+    end
+    return order
+end
+function nativeSelection.capture(opening, selectedSlot)
     if not (currentBuild and build=="71619" and boardOpen==true and enabled() and onTaxi()~=true) then return end
     local t,source=clock()
     local side,guid=faction(),safe(UnitGUID,"player")
@@ -1123,7 +1176,7 @@ function nativeSelection.capture(opening)
     local chart,chartSource,mapReader=boardChart(opening)
     mapReader=FlightMapFrame and FlightMapFrame.GetMapID or mapReader
     local old=nativeSelection.board
-    if old and id(chart) and id(old.map) and chart~=old.map then nativeSelection.board=nil;old=nil end
+    if old and old.booking and id(chart) and id(old.booking.map) and chart~=old.booking.map then nativeSelection.board=nil;old=nil end
     local count,readable=ordinaryRead(NumTaxiNodes)
     if not readable then nativeSelection.board=nil;return end
     -- Empty native list during the actual booking is not a replacement.
@@ -1142,7 +1195,14 @@ function nativeSelection.capture(opening)
                 if master then nativeSelection.board=nil;return end
                 master=i
             end
-        elseif typ~="DISTANT" and typ~="UNREACHABLE" and typ~="NONE" then
+        elseif typ=="DISTANT" then
+            -- Distant interior stations may be shown only while hovering.
+            -- An unavailable unrelated distant name does not erase endpoints.
+            local name,no=ordinaryRead(TaxiNodeName,i)
+            if no and type(name)=="string" and #name>0 and #name<=160 and name~="INVALID" then
+                names[i]={name=name,type=typ}
+            end
+        elseif typ~="UNREACHABLE" and typ~="NONE" then
             nativeSelection.board=nil;return
         end
     end
@@ -1151,13 +1211,14 @@ function nativeSelection.capture(opening)
     -- exact ordinary slot without requiring every other node/hop to load.
     -- If no ID is proven, the label is still valid, but never learn an ETA.
     local proofRows,projection
+    local ordinaryChart=true
     local api=C_TaxiMap
     if id(chart) and type(api)=="table" then
         local rows,ok=ordinaryRead(api.GetAllTaxiNodes,chart)
         if ok and type(rows)=="table" and #rows<=512 then
             if #rows>0 then proofRows=rows
             else proofRows,projection=classicBoardRows(chart) end
-        end
+        else ordinaryChart=false end
     end
     if proofRows then
         local found,duplicates={},{}
@@ -1166,11 +1227,14 @@ function nativeSelection.capture(opening)
                 local slot,node,name,state,layer=r.slotIndex,r.nodeID,r.name,r.state,r.isMapLayerTransition
                 if id(slot) and slot<=count and id(node)
                     and not (type(issecretvalue)=="function" and (issecretvalue(name) or issecretvalue(state) or issecretvalue(layer)))
-                    and layer==false and names[slot] and ((state==0 and names[slot].type=="CURRENT") or (state==1 and names[slot].type=="REACHABLE"))
+                    and layer==false and names[slot] and ((state==0 and names[slot].type=="CURRENT") or (state==1 and names[slot].type=="REACHABLE") or (state==2 and names[slot].type=="DISTANT"))
                     and type(name)=="string" and (name==names[slot].name or name:match("^[^,]+")==names[slot].name) then
-                    if found[slot] or duplicates[node] then
-                        if duplicates[node] then found[duplicates[node]]=false end
-                        found[slot]=false
+                    if found[slot]~=nil or duplicates[node] then
+                        if duplicates[node] then
+                            found[duplicates[node]]=false
+                            names[duplicates[node]].idConflict=true
+                        end
+                        found[slot]=false;names[slot].idConflict=true
                     else found[slot]=node;duplicates[node]=slot end
                 end
             end
@@ -1181,7 +1245,16 @@ function nativeSelection.capture(opening)
         character=NQT.char,settings=NQT.db,side=side,guid=guid,taxiFrame=TaxiFrame,flightFrame=FlightMapFrame,
         mapReader=mapReader,fallbackReader=GetTaxiMapID,api=api,reader=api and api.GetAllTaxiNodes,classicProjection=projection,
         nodeType=TaxiNodeGetType,nodeName=TaxiNodeName,nodeCount=NumTaxiNodes,routeCount=GetNumRoutes,nodeSlot=TaxiGetNodeSlot}
-    nativeSelection.board={booking=b,slots=names,at=t,generation=nativeSelection.generation}
+    local routes,multi={},{}
+    if ordinaryChart then
+        for slot,r in pairs(names) do
+            if r.type=="REACHABLE" and (not selectedSlot or slot==selectedSlot) then
+                local order,known=nativeSelection.routeOrder(names,master,slot,count)
+                routes[slot]=order;multi[slot]=known
+            end
+        end
+    end
+    nativeSelection.board={booking=b,slots=names,routes=routes,multi=multi,at=t,generation=nativeSelection.generation}
     if nativeSelection.hookLegacyButtons then nativeSelection.hookLegacyButtons(names) end
 end
 function nativeSelection.selected(slot,t,source)
@@ -1199,34 +1272,92 @@ function nativeSelection.selected(slot,t,source)
         local name,ok=ordinaryRead(TaxiNodeName,slot)
         if not ok or type(name)=="string" and name~="INVALID" and name~="" and name~=d.name then return end
     end
-    return a,d,b.booking,b.slots
+    local order=nativeSelection.confirmRoute(b,slot)
+    return a,d,b.booking,b.slots,order,b.multi and b.multi[slot]==true
 end
 -- A classic board can legitimately expose only native names. If there is
 -- no chart identity at all, compare the two actual ordinary labels to the
 -- user's explicit directed spreadsheet names. Only a unique match per
 -- visible board station and faction earns a labelled nominal estimate.
 -- No lookups from a rejected/ambiguous chart and no learned ID/key.
-function nativeSelection.nameEstimate(a,d,slots,side)
+function nativeSelection.nameLabel(name,side)
+    local label=name:match("^[^,]+")
+    -- 71619 station 25 uses native Crossroads, The Barrens while
+    -- the supplied workbook calls the same station The Crossroads.
+    return label=="Crossroads" and side=="Horde" and "The Crossroads" or label
+end
+function nativeSelection.uniqueName(row,slots,side)
+    local label=nativeSelection.nameLabel(row.name,side)
+    if not label then return end
+    local count=0
+    for _,r in pairs(slots) do if nativeSelection.nameLabel(r.name,side)==label then count=count+1 end end
+    if count==1 then return label end
+end
+function nativeSelection.nameEstimate(a,d,slots,side,directOnly)
     if safe(GetLocale)~="enUS" or type(NQT.ForeverSuppliedTaxiRows)~="table" then return end
-    local function short(name) return name:match("^[^,]+") end
-    local from,to=short(a.name),short(d.name)
+    local from,to=nativeSelection.uniqueName(a,slots,side),nativeSelection.uniqueName(d,slots,side)
     if not from or not to or from==to then return end
-    local countFrom,countTo=0,0
-    for _,r in pairs(slots) do
-        if short(r.name)==from then countFrom=countFrom+1 end
-        if short(r.name)==to then countTo=countTo+1 end
-    end
-    if countFrom~=1 or countTo~=1 then return end
-    local value,priority,matched=nil,0,false
+    local value,priority,matched,leg=nil,0,false,false
     for _,r in ipairs(NQT.ForeverSuppliedTaxiRows) do
         if (r[2]==side or r[2]=="Neutral") and (r[3]==a.name or r[3]==from)
             and (r[4]==d.name or r[4]==to) and (r[5]==false or minutes(r[5])) then
             local p=r[2]==side and 2 or 1
-            if p>priority then value,priority,matched=r[5],p,true
-            elseif p==priority and value~=r[5] then matched=false end
+            local direct=not directOnly or r[5]==false or type(NQT.IsSuppliedTaxiDirectRow)=="function" and NQT.IsSuppliedTaxiDirectRow(side,r[1])
+            if p>priority then value,priority,matched,leg=r[5],p,true,direct
+            elseif p==priority and (value~=r[5] or leg~=direct) then matched=false end
         end
     end
-    if matched then return value end
+    if matched and leg then return value end
+end
+-- Preserve native numeric identity where every leg is present; a names-
+-- only route can provide a nominal estimate, but cannot record a ride.
+function nativeSelection.routeEstimate(order,slots,side)
+    if not order then return end
+    local ids,seen={},{}
+    local exact=true
+    for i,slot in ipairs(order) do
+        if slots[slot].idConflict then return end
+        local v=slots[slot].id
+        if not id(v) then exact=false
+        elseif seen[v] then return
+        else ids[i],seen[v]=v,true end
+    end
+    if exact then
+        local chain=table.concat(ids,">")
+        local total=0
+        local rows=NQT.ForeverTaxiLegEstimates and NQT.ForeverTaxiLegEstimates[build]
+        for i=2,#ids do
+            local seconds=rows and rows[ids[i-1]] and rows[ids[i-1]][ids[i]]
+            if not minutes(seconds) then total=nil;break end
+            total=total+seconds
+        end
+        return chain,total and minutes(total) and total or nil,nil
+    end
+    -- A unique workbook label-to-node lookup can fill the nominal time
+    -- of an archived leg absent from the workbook. It must never become
+    -- a native ID, exact-route key, or saved sample.
+    if safe(GetLocale)=="enUS" and type(NQT.GetSuppliedTaxiNameNode)=="function" and type(NQT.GetSuppliedTaxiEstimate)=="function" then
+        local nominal,used={},{}
+        for i,slot in ipairs(order) do
+            local row=slots[slot];local label=nativeSelection.uniqueName(row,slots,side)
+            local node=label and NQT.GetSuppliedTaxiNameNode(side,label)
+            if id(node) and id(row.id) and row.id~=node then return end
+            if not id(node) or used[node] then nominal=nil;break end
+            nominal[i],used[node]=node,true
+        end
+        if nominal then
+            local estimate,kind=NQT.GetSuppliedTaxiEstimate(side,nominal[1],nominal[#nominal],table.concat(nominal,">"),false)
+            if estimate~=nil then return nil,nil,estimate,kind end
+        end
+    end
+    local total=0
+    for i=2,#order do
+        local value=nativeSelection.nameEstimate(slots[order[i-1]],slots[order[i]],slots,side,true)
+        if value==false then return nil,nil,false end
+        if not minutes(value) then return end
+        total=total+value
+    end
+    if minutes(total) then return nil,nil,total end
 end
 local recoverSlots
 local function snapshot(opening,expected)
@@ -1886,7 +2017,7 @@ local function take(slot)
     if not id(slot) then return end
     if not t then t,source=clock() end
     if not t then return end
-    local fallbackFrom,fallbackTo,fallbackProof,fallbackSlots=nativeSelection.selected(slot,t,source)
+    local fallbackFrom,fallbackTo,fallbackProof,fallbackSlots,fallbackOrder,fallbackMulti=nativeSelection.selected(slot,t,source)
     local fullBefore=current or status and status.board
     local function fallback()
         if not (fallbackFrom and fallbackTo and fallbackProof
@@ -1895,7 +2026,7 @@ local function take(slot)
         -- A previously complete itinerary rejected by the existing
         -- path may have conflicting hops or a revoked map witness.
         -- Keep the ordinary selected label, but not its rejected timing.
-        local exact=not fullBefore and id(from) and id(to) and from~=to
+        local exact=not fullBefore and (not fallbackMulti or fallbackOrder) and id(from) and id(to) and from~=to
         local lost=onTaxi()==true and t or nil
         if lost and unidentifiedAt and unidentifiedReader==source and unidentifiedTaxi==UnitOnTaxi
             and t>=unidentifiedAt and t-unidentifiedAt<=.25 then lost=unidentifiedAt end
@@ -1903,14 +2034,21 @@ local function take(slot)
             fromName=fallbackFrom.name,toName=fallbackTo.name,side=fallbackProof.side,
             requestClock=source,requestTaxi=UnitOnTaxi,lostAt=lost,lostClock=lost and source or nil,
             booking=fallbackProof,suppliedEndpoints=exact==true}
-        if not exact and not fullBefore and not id(fallbackProof.map) then
+        if not fullBefore and fallbackOrder then
+            local chain,estimate,named,kind=nativeSelection.routeEstimate(fallbackOrder,fallbackSlots,fallbackProof.side)
+            if exact and chain then
+                pending.chain,pending.legEstimate=chain,estimate
+            elseif named~=nil then
+                pending.suppliedBase,pending.namedLegs,pending.suppliedKind=named,true,kind
+            end
+        elseif not fallbackMulti and not exact and not fullBefore and not id(fallbackProof.map) then
             pending.suppliedBase=nativeSelection.nameEstimate(fallbackFrom,fallbackTo,fallbackSlots,fallbackProof.side)
         end
         current,dormant,resumeProbe=nil,nil,nil
         nativeSelection.board=nil
         -- Actual boarding still requires native UnitOnTaxi true. The
-        -- optional ID pair can use the supplied endpoint table; no ID
-        -- means display the selected destination, not a guessed duration.
+        -- optional ID pair can use the supplied endpoint table; witnessed
+        -- ordinary hop labels can supply a nominal sum, never a guessed route.
         armTicks()
     end
     -- Prefer a still-open taxi read. The stock call may have closed the map before
@@ -1986,6 +2124,16 @@ local function take(slot)
         side=side, profiles=profiles, chain=chain, pooled=dst.pooled, compatible=dst.compatible, legEstimate=dst.legEstimate,
         requestClock=source,requestTaxi=taxiReader,lostAt=lost,lostClock=lost and source or nil,closing=closing,booking=map.booking,
         suppliedEndpoints=dst.suppliedEndpoints==true }
+    -- The rich snapshot can have valid endpoints but lack one ordinary
+    -- interior row. If the same actual board's independently witnessed
+    -- native itinerary is intact, use it without reopening a rejected map.
+    if not chain and fallbackOrder and map.booking and fallbackProof
+        and sameBookingOwner(fallbackProof) and fallbackProof.map==map.booking.map
+        and fallbackFrom.id==map.origin and fallbackTo.id==dst.id then
+        local recovered,estimate,named,kind=nativeSelection.routeEstimate(fallbackOrder,fallbackSlots,side)
+        if recovered then pending.chain,pending.legEstimate=recovered,estimate
+        elseif named~=nil then pending.suppliedBase,pending.namedLegs,pending.suppliedKind=named,true,kind end
+    end
     current, dormant, resumeProbe = nil, nil, nil
     nativeSelection.board=nil
     armTicks()
@@ -2019,7 +2167,7 @@ function nativeSelection.hookLegacyButtons(names)
                         or nativeSelection.legacySlot(b)~=slot or safe(b.IsVisible,b)~=true
                         or safe(TaxiNodeGetType,slot)~="REACHABLE" or onTaxi()~=false then return end
                     -- The click has not yet reached the native booking.
-                    nativeSelection.capture(false)
+                    nativeSelection.capture(false,slot)
                     local board=nativeSelection.board
                     if board and board.generation==nativeSelection.generation and board.slots[slot]
                         and board.slots[slot].type=="REACHABLE" then
@@ -2189,7 +2337,7 @@ end
 local hoverHook,hoverToken
 local function observeTaxiButton(button)
     if enabled() and boardOpen==true and nativeSelection.legacySlot(button)
-        and safe(button.IsVisible,button)==true and onTaxi()==false then nativeSelection.capture(false) end
+        and safe(button.IsVisible,button)==true and onTaxi()==false then nativeSelection.capture(false,nativeSelection.legacySlot(button)) end
     local c=coldBoard
     if not (c and c.legacy and boardOpen and not current) then return end
     c.hover=nil

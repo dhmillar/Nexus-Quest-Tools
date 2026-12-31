@@ -1,4 +1,8 @@
 local ROOT,mode,route=...
+local nativeMulti=type(mode)=="string" and mode:match("^nativeMulti")~=nil
+local legacyNoGlobal=mode=="nativeLegacyNoGlobal" or mode=="nativeMultiNoGlobal"
+local chartMulti=mode=="nativeMultiPartial" or mode=="nativeMultiIDs" or mode=="nativeMultiTBD" or mode=="nativeMultiTBDEarly" or mode=="nativeMultiRefusedChart"
+local multiCount=mode=="nativeMultiViaTaurajo" and 5 or (mode=="nativeMultiIDs" or mode=="nativeMultiDuplicate") and 4 or 3
 local now=1000; local taxi=false; local board=false; local mute=false; local opened=true; local saved={}; local timers={}; local frames={}; local hooks={}; local visibleChart=1414;local secret={}; local selectSlot=2
 local A={char={}, db={enabled=true,flightTimerEnabled=true}}
 local Obj={}
@@ -30,7 +34,7 @@ function Obj:CreateTexture() return create() end
 function Obj:CreateFontString() return create() end
 CreateFrame=create; UIParent=create(); UIParent:SetSize(1920,1080)
 TaxiFrame=create(); FlightMapFrame=nil
-if mode=="nativeLegacyNoGlobal" then
+if legacyNoGlobal then
  TaxiFrame:Show()
  TaxiRouteMap=create();function TaxiRouteMap:GetParent() return TaxiFrame end
  for slot=1,3 do
@@ -56,17 +60,31 @@ AutoTrackDB={}
 Enum={UIMapSystem={Taxi=1},FlightPathState={Current=0,Reachable=1,Unreachable=2}}
 C_Timer={After=function(delay,fn) timers[#timers+1]={at=now+delay,fn=fn} end}
 local ids={23,22,25}; local names={'Orgrimmar, Durotar','Thunder Bluff, Mulgore','Crossroads, The Barrens'}; if route then ids={route.from,route.to,999900}; names={route.fromName,route.toName,'Other Station'} end; if mode=="tbd" or mode=="tbdEarly" then ids[1]=13; ids[2]=3203; names[1]="Tarren Mill, Hillsbrad"; names[2]="Rog'mar, Riverglades" end
-function GetTaxiMapID() if (mode=="nativeLabelsOnly" or mode=="nativeLegacyNoGlobal") then return nil end; if board and not mute then return visibleChart end; if mode=='long' or mode=='status' or mode=='partial' or mode=='contradict' or mode=='wrongscope' or mode=='opaque' or mode=='alias' or mode=='tbd' or mode=='tbdEarly' or mode=='classic' or mode=='classicalias' or mode=='classicambiguous' or mode=='multihop' or mode=='hopconflict' then return visibleChart end end
-function NumTaxiNodes() return board and not mute and 3 or 0 end
+if nativeMulti then
+ ids={42,23,22,999900};names={'Camp Mojache, Feralas','Orgrimmar, Durotar','Thunder Bluff, Mulgore','Other Station'}
+ if mode=="nativeMultiDuplicate" then names[4]=names[3] end
+ if mode=="nativeMultiCrossroads" then ids[3]=25;names[3]="Crossroads, The Barrens";ids[1]=77;names[1]="Camp Taurajo, The Barrens" end
+ if mode=="nativeMultiMixed" then ids[3]=25;names[3]="Crossroads, The Barrens" end
+ if mode=="nativeMultiViaTaurajo" then ids={42,23,30,77,25};names={"Camp Mojache, Feralas","Orgrimmar, Durotar","Freewind Post, Thousand Needles","Camp Taurajo, The Barrens","Crossroads, The Barrens"} end
+ if mode=="nativeMultiTBD" or mode=="nativeMultiTBDEarly" then ids={17,3203,21,999900};names={"Hammerfall, Arathi","Rog'mar, Riverglades","Kargath, Badlands","Other Station"} end
+end
+function GetTaxiMapID() if (mode=="nativeLabelsOnly" or legacyNoGlobal or nativeMulti and not chartMulti) then return nil end; if board and not mute then return visibleChart end; if mode=='long' or mode=='status' or mode=='partial' or mode=='contradict' or mode=='wrongscope' or mode=='opaque' or mode=='alias' or mode=='tbd' or mode=='tbdEarly' or mode=='classic' or mode=='classicalias' or mode=='classicambiguous' or mode=='multihop' or mode=='hopconflict' then return visibleChart end end
+function NumTaxiNodes() return board and not mute and (nativeMulti and multiCount or 3) or 0 end
 function TaxiNodeName(slot) if board and not mute then return (mode=="alias" or mode=="classicalias") and names[slot]:match("^[^,]+") or names[slot] end return nil end
-function TaxiNodeGetType(slot) if board and not mute then return slot==1 and 'CURRENT' or 'REACHABLE' end return 'NONE' end
-function GetNumRoutes(slot) if mode=="hopconflict" and mute and slot==2 then return 1 end; if board and not mute and slot>1 and mode~='partial' and mode~='tbd' and mode~='tbdEarly' then return (mode=="multihop" or mode=="hopconflict") and slot==2 and 2 or 1 end return 0 end
-function TaxiGetNodeSlot(slot,leg,source) if board and not mute and mode~='partial' and mode~='tbd' and mode~='tbdEarly' then if (mode=="multihop" or mode=="hopconflict") and slot==2 then if leg==1 then return source and 1 or 3 else return source and 3 or 2 end end;return source and 1 or slot end end
-C_TaxiMap={GetAllTaxiNodes=function(map) if mode=="opaque" and mute then return secret end;local r={}; if board and not mute and mode~='classic' and mode~='classicalias' and mode~='classicambiguous' then for s=1,3 do r[s]={nodeID=ids[s],slotIndex=s,name=names[s],state=s==1 and 0 or 1,isMapLayerTransition=false} end end; if mode=="nativePartial" and board and not mute then r[3]={state=2} end; return r end, GetTaxiNodesForMap=function(map) local r={}; for s=1,3 do r[s]={nodeID=ids[s],name=names[s],faction=UnitFactionGroup()=='Horde' and 1 or 2} end; if mode=='classicambiguous' then r[4]={nodeID=3203,name=names[2],faction=1} end; return r end}
+function TaxiNodeGetType(slot) if board and not mute then return slot==1 and 'CURRENT' or slot==3 and mode=='nativeMultiDistant' and 'DISTANT' or 'REACHABLE' end return 'NONE' end
+function GetNumRoutes(slot) if nativeMulti and slot==2 then if not board then return mode=="nativeMultiConflict" and 1 or 0 end;return mode=="nativeMultiViaTaurajo" and 4 or 2 end; if mode=="hopconflict" and mute and slot==2 then return 1 end; if board and not mute and slot>1 and mode~='partial' and mode~='tbd' and mode~='tbdEarly' then return (mode=="multihop" or mode=="hopconflict") and slot==2 and 2 or 1 end return 0 end
+function TaxiGetNodeSlot(slot,leg,source) if nativeMulti and slot==2 and board then
+ if mode=='nativeMultiViaTaurajo' then local order={1,3,4,5,2};return source and order[leg] or order[leg+1] end
+ if mode=='nativeMultiSecret'  and leg==1 and not source then return secret end
+ if mode=='nativeMultiMissing' and (leg==1 and not source or leg==2 and source) then return nil end
+ if mode=='nativeMultiZeroMissing' and (leg==1 and not source or leg==2 and source) then return 0 end
+ if mode=='nativeMultiZeroRedundant' and leg==1 and not source then return 0 end
+ if leg==1 then return source and 1 or 3 else return source and 3 or 2 end end; if board and not mute and mode~='partial' and mode~='tbd' and mode~='tbdEarly' then if (mode=="multihop" or mode=="hopconflict") and slot==2 then if leg==1 then return source and 1 or 3 else return source and 3 or 2 end end;return source and 1 or slot end end
+C_TaxiMap={GetAllTaxiNodes=function(map) if mode=="opaque" and mute or mode=="nativeMultiRefusedChart" then return secret end;local r={}; if board and not mute and mode~='classic' and mode~='classicalias' and mode~='classicambiguous' then for s=1,3 do r[s]={nodeID=ids[s],slotIndex=s,name=names[s],state=s==1 and 0 or 1,isMapLayerTransition=false} end end; if (mode=="nativePartial" or mode=="nativeMultiPartial") and board and not mute then r[3]={state=2} end; if mode=="nativeMultiIDs" and board and not mute then r[4]={state=2} end; if (mode=="nativeMultiTBD" or mode=="nativeMultiTBDEarly") and board and not mute then r[4]={state=2} end;return r end, GetTaxiNodesForMap=function(map) local r={}; for s=1,3 do r[s]={nodeID=ids[s],name=names[s],faction=UnitFactionGroup()=='Horde' and 1 or 2} end; if mode=='classicambiguous' then r[4]={nodeID=3203,name=names[2],faction=1} end; return r end}
 local function event(e,... ) for _,f in ipairs(frames) do if f.events[e] and f.scripts.OnEvent then f.scripts.OnEvent(f,e,...) end end end
-function TakeTaxiNode(slot) if mode=='normal' or mode=='nativeLabelsOnly' or mode=='nativePartial' or mode=='nativeLegacyNoGlobal' then board=false;event('TAXIMAP_CLOSED') elseif (mode=='status' or mode=='statusnochart') then mute=true;event('TAXI_NODE_STATUS_CHANGED');board=false;event('TAXIMAP_CLOSED') elseif mode=='long' or mode=='nochart' or mode=='partial' or mode=='contradict' or mode=='alias' or mode=='wrongscope' or mode=='opaque' or mode=='tbd' or mode=='tbdEarly' or mode=='classic' or mode=='classicalias' or mode=='classicambiguous' or mode=='multihop' or mode=='hopconflict' then mute=true; if mode=='wrongscope' then visibleChart=1415 end; if mode=='contradict' then mute=false; ids[2]=80; names[2]='Ratchet, The Barrens' end end end
+function TakeTaxiNode(slot) if mode=='normal' or mode=='nativeLabelsOnly' or mode=='nativePartial' or mode=='nativeLegacyNoGlobal' or nativeMulti then board=false;event('TAXIMAP_CLOSED') elseif (mode=='status' or mode=='statusnochart') then mute=true;event('TAXI_NODE_STATUS_CHANGED');board=false;event('TAXIMAP_CLOSED') elseif mode=='long' or mode=='nochart' or mode=='partial' or mode=='contradict' or mode=='alias' or mode=='wrongscope' or mode=='opaque' or mode=='tbd' or mode=='tbdEarly' or mode=='classic' or mode=='classicalias' or mode=='classicambiguous' or mode=='multihop' or mode=='hopconflict' then mute=true; if mode=='wrongscope' then visibleChart=1415 end; if mode=='contradict' then mute=false; ids[2]=80; names[2]='Ratchet, The Barrens' end end end
 function TaxiRequestEarlyLanding()end
-function hooksecurefunc(a,b,c) if a=="TakeTaxiNode" and mode=="nativeLegacyNoGlobal" then return false end; if type(a)=='string' then local old=_G[a]; _G[a]=function(...) old(...); b(...) end else local old=a[b];a[b]=function(...) old(...);c(...) end end end
+function hooksecurefunc(a,b,c) if a=="TakeTaxiNode" and legacyNoGlobal then return false end; if type(a)=='string' then local old=_G[a]; _G[a]=function(...) old(...); b(...) end else local old=a[b];a[b]=function(...) old(...);c(...) end end end
 assert(loadfile(ROOT..'/NQT/ForeverTaxiMeasured.lua'))('NQT',A)
 assert(loadfile(ROOT..'/NQT/FlightCountdown.lua'))('NQT',A)
 A.RefreshFlightTimer()
@@ -74,7 +92,7 @@ board=true; event('TAXIMAP_OPENED',1)
 for i=1,10 do now=now+.1; for _,j in ipairs(timers) do if j.at<=now and not j.done then j.done=true;j.fn()end end end
 if mode=='long' or mode=='status' or mode=='nochart' or mode=='statusnochart' or mode=='alias' then now=now+30 end
 if mode=='noclick' then board=false;event('TAXIMAP_CLOSED'); now=now+.3;for _,f in ipairs(frames) do if f.scripts.OnUpdate then f.scripts.OnUpdate(f,.3) end end; for _,f in ipairs(frames) do assert(type(f.text)~='string' or not f.text:find('Flying to',1,true)) end; return 'no request' end
-if mode=="nativeLegacyNoGlobal" then
+if legacyNoGlobal then
  local nativeButton=_G["TaxiButton"..selectSlot]
  if nativeButton.scripts.PreClick then nativeButton.scripts.PreClick(nativeButton,"LeftButton") end
  TakeTaxiNode(selectSlot)
@@ -84,17 +102,18 @@ if mode=='duplicate' then TakeTaxiNode(3) end
 if board then board=false;event('TAXIMAP_CLOSED') end
 now=now+.05; taxi=true;event('PLAYER_CONTROL_LOST')
 now=now+.2; for _,f in ipairs(frames) do if f.scripts.OnUpdate then f.scripts.OnUpdate(f,.2) end end
+if mode=="nativeMultiExpired" then now=now+477; for _,f in ipairs(frames) do if f.scripts.OnUpdate then f.scripts.OnUpdate(f,.2) end end end
 local texts={};for _,f in ipairs(frames) do if type(f.text)=='string' then texts[#texts+1]=f.text end end
 local result=table.concat(texts,' | ')
-if mode=='tbd' or mode=='tbdEarly' then
- if mode=='tbdEarly' then TaxiRequestEarlyLanding() end
+if mode=='tbd' or mode=='tbdEarly' or mode=='nativeMultiTBD' or mode=='nativeMultiTBDEarly' or mode=='nativeMultiIDs' or mode=='nativeMultiLabelLearning' then
+ if mode=='tbdEarly' or mode=='nativeMultiTBDEarly' then TaxiRequestEarlyLanding() end
  now=now+80; taxi=false;event('PLAYER_CONTROL_GAINED')
  for _,f in ipairs(frames) do if f.scripts.OnUpdate then f.scripts.OnUpdate(f,.2) end end
  now=now+.6;for _,f in ipairs(frames) do if f.scripts.OnUpdate then f.scripts.OnUpdate(f,.6) end end
  local rows=AutoTrackDB.foreverTaxiTimes and AutoTrackDB.foreverTaxiTimes.byRoute
  local keys={};for k,v in pairs(rows or {}) do keys[#keys+1]=k..'='..v.a end
  result=result..' / saved '..table.concat(keys,',')
- if mode=='tbd' and #keys==1 then
+ if (mode=='tbd' or mode=='nativeMultiTBD') and #keys==1 then
   mute=false;board=true;event('TAXIMAP_OPENED',1);TakeTaxiNode(2);if board then board=false;event('TAXIMAP_CLOSED')end
   now=now+.05;taxi=true;event('PLAYER_CONTROL_LOST');now=now+.2;for _,f in ipairs(frames) do if f.scripts.OnUpdate then f.scripts.OnUpdate(f,.2)end end
   local nextTexts={};for _,f in ipairs(frames) do if type(f.text)=='string' then nextTexts[#nextTexts+1]=f.text end end
