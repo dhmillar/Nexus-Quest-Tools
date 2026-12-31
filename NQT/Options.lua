@@ -703,6 +703,9 @@ local function buildPanel()
                 refreshPanel();return
             end
             if key=="gathererEnabled" or key=="gathererQuestObjects" or key=="gathererLootables" then
+                if key=="gathererEnabled" and checked and was~=true and AT.PrepareGathererEnable then
+                    AT.PrepareGathererEnable()
+                end
                 if AT.RefreshGatherer then AT.RefreshGatherer(key=="gathererEnabled") end
                 refreshPanel(); return
             end
@@ -1196,7 +1199,7 @@ local function buildPanel()
     option(general,"dungeonFinderTools","Enable LFG Filters",-494,
         "Show NQT's role, class, search and zone filters beside Group Finder for dungeons and raids. Turn off to use Blizzard's results alone.",305,245)
     option(gather,"gathererEnabled","Enable Gatherer",-25,
-        "Highlight nearby native gathering objects only for your learned Herbalism and/or Mining professions. Restores owned Interact settings when disabled. Off by default.")
+        "Highlight nearby native gathering objects for learned Herbalism and/or Mining. On your first Enable click, requests the native Interact feed; restores owned settings when disabled. Off by default.")
 
     for i,spec in ipairs({{"arrow","Bouncing arrow"},{"circle","Red circle"},{"triangle","Green triangle"}}) do
         local key=spec[1]
@@ -1250,7 +1253,7 @@ local function buildPanel()
     option(gather,"gathererLootables","Also highlight lootable objects",-266,
         "Only world objects with an explicit native loot cursor.",291,267)
     option(gather,"gathererObjectFeed","Request native object feed",-302,
-        "Requests the game-object icon while Gatherer is enabled. The stock icon may remain visible. When Lueur is loaded or its status is unknown, NQT only uses existing native plates. Check Interact in WoW and the feed in Lueur.",291,267)
+        "Requests native Interact and the game-object icon while Gatherer is enabled. The stock icon may remain visible. When Lueur is loaded or its status is unknown, NQT only uses existing native plates.",291,267)
     gatherFeedStatus=shellText(gather,"",300,controlY(-342),12,{.89,.78,.56})
     gather:HookScript("OnShow",AT.RefreshGathererFeedStatus)
     shellText(gather,"Align the marker with the node",300,controlY(-371),13,{.89,.78,.56})

@@ -617,7 +617,7 @@ local function hideStockArt(plate,token)
     return true
 end
 local function filterExistingPlates()
-    local list=C_NamePlate and safe(C_NamePlate.GetNamePlates,false)
+    local list=C_NamePlate and safe(C_NamePlate.GetNamePlates)
     if type(list)~="table" or not updateFiltered then return end
     local seen,key={}
     for _=1,2048 do
@@ -1070,7 +1070,7 @@ local function recoverProtectedOtherLevels()
     -- One public snapshot on the already subscribed combat-exit event,
     -- only after an ordinary positive other-pet discovery in combat. No
     -- timer, ongoing scan, native health/name edit or retained old token.
-    local list=C_NamePlate and safe(C_NamePlate.GetNamePlates,false)
+    local list=C_NamePlate and safe(C_NamePlate.GetNamePlates)
     if not ordinary(list) or type(list)~="table" then return end
     local key
     for _=1,200 do
@@ -1100,9 +1100,13 @@ local function otherPet(token,plate)
     local other=safe(UnitIsOtherPlayersPet,token)
     if not otherPetIdentity(token,guid,other) then return end
     if safe(C_NamePlate.GetNamePlateForUnit,token)~=plate then return end
+    if type(guid)~="string" or guid=="" then return end
     local name=read(UnitName,token,"string")
     local key=nameKey(name)
-    if key and guid and guid~="" then return name,guid,key end
+    -- Names are necessary only for the user-selected named-pet
+    -- exception. An ordinary exact other-owner receipt is sufficient
+    -- for own-only filtering, even if the public name has not loaded.
+    return name,guid,key
 end
 local function matchNamed(token,plate)
     local name,guid,key=otherPet(token,plate)
@@ -1112,12 +1116,16 @@ local function matchUnlisted(token,plate)
     if not outdoor() or not AT.db or AT.db.enabled==false
         or AT.db.petBarEnabled~=true and not next(namesWanted) then return end
     local name,guid,key=otherPet(token,plate)
-    if not key or namesWanted[key] then return end
-    -- Own-only filtering does not extend a legacy permissive named
-    -- display classification to unknown native unit/object identities.
-    if not next(namesWanted) and (read(UnitExists,token,"boolean")~=true
-        or safe(UnitIsPlayer,token)~=false or safe(UnitCanAttack,"player",token)~=false) then return end
-    return name,guid
+    if not guid then return end
+    if next(namesWanted) then
+        -- Do not suppress an unreadable name when a user has expressly
+        -- configured exceptions; it could be one of the chosen names.
+        if not key or namesWanted[key] then return end
+    elseif read(UnitExists,token,"boolean")~=true
+        or safe(UnitIsPlayer,token)~=false or safe(UnitCanAttack,"player",token)~=false then return end
+    -- All callers need an ordinary truthy admission token, not the
+    -- unsupplied name itself. Never manufacture a name or GUID.
+    return name or "",guid
 end
 local function namedGuard(region,plate)
     if not ordinary(region) or type(region)~="table" or region==plate then return end

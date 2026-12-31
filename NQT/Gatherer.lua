@@ -1,5 +1,5 @@
 local _, AT = ...
--- Native target-event/attachment lifecycle adapted from Lueur 2.3.0
+-- In-world renderer replaced with Lueur 2.3.0 Glow.lua attachment/layer/animation lifecycle
 -- (Armytille / Lueur contributors, MIT; CurseForge project 1732324,
 -- https://www.curseforge.com/wow/addons/lueur/files/10632347).
 -- Lueur source copyright (c) 2026 its authors/contributors.
@@ -700,15 +700,8 @@ end
 -- en interface manette, c'est le curseur qu'il faut lire, pas l'image d'un bouton.
 local function ReadCursor(unit)
 	if not PrepareCursors() then return false end
-    -- Clear only our own hidden texture; never read a stale cursor after a failed call.
-    local reset=pcall(probe.SetTexture,probe,nil)
-    if not reset then return false end
-    local cleared,old=pcall(probe.GetTexture,probe)
-    if not cleared or not ordinary(old) or old~=nil and old~="" then return false end
-    if type(probe.GetAtlas)=="function" then
-        local ok,atlas=pcall(probe.GetAtlas,probe)
-        if not ok or not ordinary(atlas) or atlas~=nil and atlas~="" then return false end
-    end
+    -- Lueur uses the successful native cursor assignment itself as the
+    -- receipt. On a refusal do not inspect the old texture at all.
     if SafeCall(SetUnitCursorTexture, probe, unit, nil, true, false)~=true then return false end
 	local texture = method(probe,"GetTexture")
 	local atlas = method(probe,"GetAtlas")
@@ -1297,7 +1290,7 @@ end
 -- NQT uses its own three styles. No native art is hidden, no interaction,
 -- and no protected or forbidden plate access. A direct public lookup is
 -- authoritative; no GUID, prior ADD event or interaction range gate.
-local world={stage="idle",activeUnits={},count=0,directWorks=false}
+local world={stage="idle",activeUnits={},count=0}
 local function GetNamePlate(unit)
     local api=C_NamePlate
     local fn=skillField(api,"GetNamePlateForUnit")
@@ -1316,13 +1309,12 @@ local function resolveTarget()
     if exists==false then return nil end
     local plate=GetNamePlate(SOFT)
     if plate and SafeCall(UnitIsGameObject,SOFT)==true then
-        world.directWorks=true
         return SOFT,plate
     end
-    if not world.directWorks and exists==true then
-        -- Lueur sweeps its event-owned active unit tokens only until direct
-        -- works; require an ordinary positive native alias comparison to
-        -- avoid attaching to the wrong object among several candidates.
+    if exists==true then
+        -- Direct lookup may work for one object but not the next. Never
+        -- permanently disable the ordinary, event-owned alias fallback.
+        -- Require a unique positive native object and alias comparison.
         local unit,chosenPlate
         for u in pairs(world.activeUnits) do
             if SafeCall(UnitIsGameObject,u)==true and SafeCall(UnitIsUnit,u,SOFT)==true then
@@ -1344,34 +1336,20 @@ local function optionalFrameFlag(p,key)
     local v=read(f,p)
     return v,type(v)=="boolean"
 end
--- Independent UIParent placement for an ordinary exposed, protected
--- plate outside combat only. No parent/anchor mutation on that plate.
-local function screenPosition(p)
-    local ok,x,y=pcall(function()return p:GetCenter()end)
-    local ps,us=method(p,"GetEffectiveScale"),method(UIParent,"GetEffectiveScale")
-    local w,h=method(UIParent,"GetWidth"),method(UIParent,"GetHeight")
-    if not ok or not ordinary(x) or not ordinary(y) or type(x)~="number" or type(y)~="number"
-        or type(ps)~="number" or type(us)~="number" or ps<=0 or us<=0
-        or type(w)~="number" or type(h)~="number" then return end
-    x,y=x*ps/us,y*ps/us
-    if x>=0 and y>=0 and x<=w and y<=h then return x,y end
-end
+-- The Lueur renderer parents only its own frame to the native exposed
+-- object plate. Never try a second coordinate path if the client refuses.
 local function validHost(p,u)
-    if not ownedObject(p) or method(p,"IsForbidden")~=false
-        or method(p,"IsShown")~=true or method(p,"IsVisible")~=true then return false end
+    if not ownedObject(p) or method(p,"IsForbidden")~=false then return false end
     local ok,f=pcall(member,p,"CanBeAccessedInContext")
     if not ok or not ordinary(f) or f~=nil and read(f,p)~=true then return false end
     local secret,known=optionalFrameFlag(p,"IsAnchoringSecret")
     if not known or secret then return false end
     local restricted,allowed=optionalFrameFlag(p,"IsAnchoringRestricted")
     if not allowed or restricted then return false end
-    local protected,protectionKnown=optionalFrameFlag(p,"IsProtected")
-    if not protectionKnown or protected and (not outOfCombat() or not screenPosition(p)) then return false end
-    local behind=read(skillField(C_NamePlateManager,"IsNamePlateUnitBehindCamera"),u)
-    if behind==true then return false end
-    -- An ordinary accessible object plate may have its native artwork faded;
-    -- Lueur's own marker ignores that parent's alpha, not the parent's visibility.
-    return true,protected
+    local protected,knownProtection=optionalFrameFlag(p,"IsProtected")
+    if not knownProtection or protected and not outOfCombat() then return false end
+    if read(skillField(C_NamePlateManager,"IsNamePlateUnitBehindCamera"),u)==true then return false end
+    return true
 end
 local function plateToken(p)
     local u=method(p,"GetUnit")
@@ -1379,7 +1357,7 @@ local function plateToken(p)
 end
 local function current(u,p)
     if not enabled() or not inWorld then return false end
-    local accessible,screen=validHost(p,u)
+    local accessible=validHost(p,u)
     if not accessible then return false end
     if SafeCall(UnitIsGameObject,u)~=true or GetNamePlate(u)~=p then return false end
     if u~=SOFT and SafeCall(UnitIsUnit,u,SOFT)~=true then return false end
@@ -1390,22 +1368,23 @@ local function current(u,p)
     if type(a)=="string" and type(b)=="string" and read(skillField(C_Secrets,"CanCompareUnitTokens"),u,token)==true
         and read(UnitIsUnit,u,token)==false then return false end
     if world.removed and (world.removed.plate==p or token and world.removed.unit==token) then return false end
-    return true,screen
+    return true
 end
+-- Lueur Glow.lua Release, without ghost or native art operations.
+local glow={layers={}}
 local function Release()
     world.activeRoot,world.receipt,activePlate,activeUnit,activeStyle=nil,nil,nil,nil,nil
-    if marker then
-        if method(marker,"IsShown")~=false then ownedWrite(marker,"Hide") end
-        if method(marker,"IsShown")==false and outOfCombat() and method(marker,"GetParent")~=UIParent then
-            ownedWrite(marker,"ClearAllPoints")
-            ownedWrite(marker,"SetParent",UIParent)
-        end
+    glow.anchor,glow.category,glow.retarget=nil,nil,nil
+    if marker and method(marker,"IsShown")~=false then ownedWrite(marker,"Hide") end
+    if marker and method(marker,"IsShown")==false and outOfCombat() then
+        ownedWrite(marker,"ClearAllPoints")
+        if method(marker,"GetParent")~=UIParent then ownedWrite(marker,"SetParent",UIParent) end
     end
 end
 local hide=Release
 function world.reset()
     Release()
-    world.activeUnits,world.count,world.directWorks={},0,false
+    world.activeUnits,world.count={},0
     world.removed,world.retarget=nil,nil
 end
 function world.change(unit,add)
@@ -1427,60 +1406,186 @@ function world.change(unit,add)
     end
 end
 local function classifyTarget(u)
-    local has,kind=ReadCursor(u)
+    local has,kind,blocked=ReadCursor(u)
     if has and (kind=="herb" or kind=="ore") then
-        return eligibleKind(kind) and kind or nil
+        return eligibleKind(kind) and kind or nil,blocked
     end
     if AT.db.gathererQuestObjects==true and read(skillField(C_QuestLog,"UnitIsRelatedToActiveQuest"),u)==true then
-        return "quest"
+        return "quest",blocked
     end
-    if has and kind=="chest" and AT.db.gathererLootables==true then return "loot" end
+    if has and kind=="chest" and AT.db.gathererLootables==true then return "loot",blocked end
 end
--- Lueur Attach / Present, using NQT's existing owned artwork and sizes.
-local function place(m,p,key,screen)
-    local base,point,x,y=p,"CENTER",0,0
-    if screen then
-        x,y=screenPosition(p)
-        if not x then return false end
-        base,point=UIParent,"BOTTOMLEFT"
+-- Lueur 2.3.0 Glow.lua / Effects.lua in-world rendering.
+-- NewLayer, Attach, Present, ProposeState and the original arrival,
+-- color blending and movement animation are used here. NQT supplies its
+-- three existing appearance choices as effects. Native nameplates, icons,
+-- outlines and textures are left alone. The old atlas receipt, line fallback,
+-- screen-position and two-level world-art path are not used.
+local sin,min,max=math.sin,math.min,math.max
+local TWO_PI=2*math.pi
+local APPEAR_TIME,BLEND_TIME,FLASH_TIME,STATE_DELAY,LOCK_DELAY=.45,.30,.65,.15,.60
+local function Lerp(a,b,t) return a+(b-a)*t end
+local function Approach(value,target,step)
+    if value<target then return min(value+step,target) end
+    return max(value-step,target)
+end
+local function Ease(t) return t*t*(3-2*t) end
+-- Lueur NewLayer / LoadImage: direct native texture assignment on the
+-- owned glow itself. NQT's three textures use atlas quadrants; no
+-- GetTexture/GetTextureFilePath readback is required to display an
+-- ordinary successful setter. Never accept an explicit refusal.
+local function NewLayer(parent,file,drawLayer,subLevel,blendMode,uv,row)
+    local texture=row.texture
+    if not texture then
+        texture=ownCreate(parent,"CreateTexture",nil,drawLayer,nil,subLevel)
+        row.texture=texture
     end
-    y=y+m.offset+(key=="arrow" and arrowY(m.size,clock()) or 0)
-    if anchorIs(m,"CENTER",base,point,x,y)==true then return true end
-    return anchor(m,"CENTER",base,point,x,y)
+    if not texture or method(texture,"GetParent")~=parent then return end
+    -- 71619 SetTexture documents ordinary boolean success, like Lueur.
+    if method(texture,"SetTexture",file)~=true
+        or not ownedWrite(texture,"SetTexCoord",unpack(uv))
+        or not ownedWrite(texture,"SetBlendMode",blendMode or "ADD")
+        or not ownedWrite(texture,"SetPoint","CENTER")
+        or not ownedWrite(texture,"SetVertexColor",1,1,1,0) then
+        ownedWrite(texture,"Hide");return
+    end
+    if type(texture.SetSnapToPixelGrid)=="function" then ownedWrite(texture,"SetSnapToPixelGrid",false) end
+    if type(texture.SetTexelSnappingBias)=="function" then ownedWrite(texture,"SetTexelSnappingBias",0) end
+    return texture
 end
-local function Attach(p,u,category)
-    local size,offset=AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset()
-    local key=AT.GetGathererStyle()
-    local valid,screen=current(u,p)
-    if not valid then return false end
-    local parent=screen and UIParent or p
-    if world.retarget or activePlate~=p or activeUnit~=u or activeStyle~=key
-        or not marker or marker.size~=size or marker.offset~=offset
-        or not world.receipt or world.receipt.category~=category or world.receipt.screen~=screen then
+local layerSpecs={
+    {"BACKGROUND",0,"ADD",{0,.5,0,.5}},
+    {"ARTWORK",0,"BLEND",{.5,1,0,.5}},
+    {"OVERLAY",0,"BLEND",{0,.5,.5,1}},
+}
+local function UseEffect(style)
+    local effect=glow.layers[style]
+    if not effect then effect={drafts={}};glow.layers[style]=effect end
+    for i,row in ipairs(layerSpecs) do
+        if not effect[i] then
+            local draft=effect.drafts[i] or {};effect.drafts[i]=draft
+            local now=clock()
+            if draft.failed and not retryDue(draft,now) then return end
+            effect[i]=NewLayer(marker,assets[style],row[1],row[2],row[3],row[4],draft)
+            draft.failed=not effect[i];draft.at=now
+        end
+        if not effect[i] then return end
+    end
+    if glow.effect~=effect then
+        if glow.effect then for _,texture in ipairs(glow.effect) do ownedWrite(texture,"Hide") end end
+        for _,texture in ipairs(effect) do
+            if not ownedWrite(texture,"Show") then return end
+        end
+        glow.effect=effect
+    end
+    return effect
+end
+-- Lueur ReadState: native range / disabled cursor is visual state only.
+local function ReadState(unit,blocked)
+    local inRange
+    if UnitIsInInteractRange then inRange=SafeCall(UnitIsInInteractRange,unit) end
+    if inRange==false then return "far" end
+    if blocked then return inRange==true and "locked" or "far" end
+    return "ready"
+end
+local function SetState(state)
+    if state==glow.state then return end
+    if state=="ready" then glow.flash=1 end
+    glow.state=state
+end
+local function ProposeState(state)
+    if state==glow.state then glow.pending=nil;return end
+    local now=read(GetTime)
+    if type(now)~="number" then return end
+    if glow.pending~=state then
+        glow.pending,glow.pendingSince=state,now
+    elseif now-glow.pendingSince>=(state=="locked" and LOCK_DELAY or STATE_DELAY) then
+        glow.pending=nil;SetState(state)
+    end
+end
+-- Lueur Glow.lua Animate: arrival, ready/locked blend, phase and color.
+-- Its effect-specific Update here positions NQT's arrow/ring/triangle
+-- texture layers only, never the native anchor or a stock region.
+local function Animate(self,elapsed)
+    if not glow.anchor or glow.frame~=self or not glow.effect then return end
+    if elapsed>.1 then elapsed=.1 end
+    glow.appear=Approach(glow.appear,1,elapsed/APPEAR_TIME)
+    glow.ready=Approach(glow.ready,glow.state=="ready" and 1 or 0,elapsed/BLEND_TIME)
+    glow.locked=Approach(glow.locked,glow.state=="locked" and 1 or 0,elapsed/BLEND_TIME)
+    glow.flash=max(glow.flash-elapsed/FLASH_TIME,0)
+    local blend=1-math.exp(-8*elapsed)
+    glow.r=Lerp(glow.r,glow.targetR,blend)
+    glow.g=Lerp(glow.g,glow.targetG,blend)
+    glow.b=Lerp(glow.b,glow.targetB,blend)
+    local ready,locked=Ease(glow.ready),Ease(glow.locked)
+    glow.phase=glow.phase+elapsed*TWO_PI/Lerp(3.4,1.7,ready)
+    local arrive=1-(1-glow.appear)^3
+    local alpha=arrive*(1-.5*locked)
+    local r,g,b=Lerp(glow.r,.62,.75*locked),Lerp(glow.g,.62,.75*locked),Lerp(glow.b,.62,.75*locked)
+    local size=AT.GetGathererMarkerSize()*1.32
+    local y=glow.style=="arrow" and size*(.42+.075*sin(glow.phase*2)) or 0
+    for i,texture in ipairs(glow.effect) do
+        if not ownedWrite(texture,"SetSize",size,size)
+            or not ownedWrite(texture,"SetPoint","CENTER",self,"CENTER",0,y) then return false end
+        local strength=i==1 and alpha*(.72+.18*sin(glow.phase)) or alpha
+        if not ownedWrite(texture,"SetVertexColor",r,g,b,strength) then return false end
+    end
+    return true
+end
+-- Lueur CreateGlow: one reused frame, animated only when visible.
+local function CreateGlow()
+    local frame=ownFrame(UIParent)
+    if not frame or not ownedWrite(frame,"SetSize",1,1) or not ownedWrite(frame,"Hide")
+        or not ownedWrite(frame,"EnableMouse",false) then return end
+    -- The existing bounded event ticker calls the same animation, so
+    -- there is only one OnUpdate scheduler and no per-object frame.
+    glow.frame=frame
+    return frame
+end
+-- Lueur Glow.lua Attach: parent to actual native anchor, below content,
+-- anchor once, ignore parent alpha, initialize animation, show.
+local function Attach(anchor,category,state,style)
+    local frame=glow.frame or CreateGlow()
+    if not frame then return end
+    marker=frame
+    if not ownedWrite(frame,"SetParent",anchor) or method(frame,"GetParent")~=anchor then return end
+    local level=method(anchor,"GetFrameLevel")
+    if type(level)=="number" then ownedWrite(frame,"SetFrameLevel",max(level-1,0)) end
+    if not ownedWrite(frame,"ClearAllPoints")
+        or not ownedWrite(frame,"SetPoint","CENTER",anchor,"CENTER",0,AT.GetGathererMarkerOffset())
+        or not ownedWrite(frame,"SetIgnoreParentAlpha",true) then return end
+    glow.anchor,glow.category,glow.style=anchor,category,style
+    glow.state,glow.pending=state,nil
+    glow.ready=state=="ready" and 1 or 0
+    glow.locked=state=="locked" and 1 or 0
+    glow.r,glow.g,glow.b=AT.GetGathererColor(style)
+    glow.targetR,glow.targetG,glow.targetB=glow.r,glow.g,glow.b
+    glow.appear,glow.flash,glow.phase=0,0,0
+    if not UseEffect(style) then return end
+    -- Single ordinary first frame, then Lueur interpolation. Do not
+    -- declare a marker if the draw or visibility call was refused.
+    if not Animate(frame,.1) or not ownedWrite(frame,"Show") then return end
+    -- A native plate may still be waiting for its own visible state.
+    -- The owned child remains attached; no independent screen marker.
+    return method(frame,"IsShown")==true
+end
+-- Lueur Present: reattach only when target/category/style changes.
+local function Present(plate,unit,category,state)
+    local style=AT.GetGathererStyle()
+    if not current(unit,plate) then return end
+    if glow.anchor~=plate or world.retarget or glow.category~=category or glow.style~=style
+        or glow.offset~=AT.GetGathererMarkerOffset() or not marker or method(marker,"IsShown")~=true then
         Release()
-        marker=marker or ownFrame(UIParent)
-        if not marker then return false end
-        marker.art=marker.art or {}
-        marker.size,marker.offset=size,offset
-        if not ownedWrite(marker,"SetSize",100,100) or not ownedWrite(marker,"EnableMouse",false)
-            or not ownedWrite(marker,"SetParent",parent) or not ownedWrite(marker,"SetIgnoreParentAlpha",true) then return false end
-        local level=method(parent,"GetFrameLevel")
-        if type(level)=="number" and level>=0 and level<65534 then ownedWrite(marker,"SetFrameLevel",level+1) end
-        local art=displayArt(marker,key,size/100)
-        if not art or not anchor(art,"CENTER",marker,"CENTER",0,0) then return false end
+        if not Attach(plate,category,state,style) then return end
+        glow.offset=AT.GetGathererMarkerOffset()
         world.retarget=nil
+    else
+        glow.targetR,glow.targetG,glow.targetB=AT.GetGathererColor(style)
+        ProposeState(state)
     end
-    local ready,mode=current(u,p)
-    if not ready or mode~=screen or not place(marker,p,key,screen) then return false end
-    if method(marker,"GetAlpha")~=1 and not ownedWrite(marker,"SetAlpha",1) then return false end
-    if method(marker,"IsShown")~=true and not ownedWrite(marker,"Show") then return false end
-    if method(marker,"IsVisible")~=true or not current(u,p) then return false end
-    local art=marker.art[key]
-    if not art or method(art,"IsVisible")~=true then return false end
-    local r=world.receipt or {}
-    r.unit,r.plate,r.token,r.category,r.screen=u,p,plateToken(p),category,screen
-    world.receipt=r
-    world.activeRoot,activePlate,activeUnit,activeStyle=marker,p,u,key
+    if not current(unit,plate) or method(marker,"IsShown")~=true then return end
+    world.receipt={unit=unit,plate=plate,token=plateToken(plate),category=category}
+    world.activeRoot,activePlate,activeUnit,activeStyle=marker,plate,unit,style
     return true
 end
 local function Decide()
@@ -1492,10 +1597,13 @@ local function Decide()
     local u,p=resolveTarget()
     if not u or not p or not current(u,p) then return end
     world.stage="not-eligible-category"
-    local category=classifyTarget(u)
+    local category,blocked=classifyTarget(u)
     if not category then return end
     world.stage="owned-art-pending"
-    if Attach(p,u,category) then world.stage="marker-visible";return true end
+    if Present(p,u,category,ReadState(u,blocked)) then
+        world.stage=method(marker,"IsVisible")==true and "marker-visible" or "native-plate-pending"
+        return true
+    end
 end
 local function evaluate()
     if world.busy then return end
@@ -1526,9 +1634,12 @@ local function tick(_,dt)
     if elapsed>=.12 then elapsed=0;evaluate() end
     local r=world.receipt
     if r and marker then
-        if method(r.plate,"IsVisible")~=true or method(marker,"IsVisible")~=true then Release();return end
-        if (r.screen or activeStyle=="arrow") and not place(marker,r.plate,activeStyle,r.screen) then Release();return end
-        pcall(pulseGlow,marker.art[activeStyle],clock())
+        -- Native parent owns visibility, including temporary hide/show.
+        -- Evaluate on source events and the .12s poll, like Lueur;
+        -- do not repeat unit/nameplate classification each frame.
+        if method(r.plate,"IsVisible")~=true or method(marker,"IsVisible")~=true then return end
+        local ok,drawn=pcall(Animate,marker,dt)
+        if not ok or not drawn then Release();return end
     end
 end
 local updateState={tries=0}
@@ -1584,9 +1695,8 @@ function AT.SetGathererColor(key,r,g,b)
     AT.db.gathererColors=type(AT.db.gathererColors)=="table" and AT.db.gathererColors or {}
     AT.db.gathererColors[key]={r,g,b}
     if samplePreviews[key] then paint(samplePreviews[key],key) end
-    for _,m in pairs({world=marker,preview=livePreview})do
-        if m and m.art and m.art[key] then paint(m.art[key],key) end
-    end
+    if glow.style==key then glow.targetR,glow.targetG,glow.targetB=r,g,b end
+    if livePreview and livePreview.art and livePreview.art[key] then paint(livePreview.art[key],key) end
     updateLivePreview()
     return true
 end
@@ -1604,8 +1714,24 @@ function cvars.feedBlocked()
 end
 -- The preference controls only our lease. Neither an opt-in nor an
 -- external provider proves that the native object feed is actually on.
+local function interactNotAlways()
+    local v=cget("SoftTargetInteract")
+    return v=="0" or v=="1" or v=="2"
+end
 function AT.GetGathererFeedChoice()
+    -- A checked box must not prevent an explicit Enable click when a
+    -- known ordinary native mode does not provide the Interact feed.
+    if enabled() and inWorld and not lueurConflict() and interactNotAlways() then return false end
     return cvars.objectOpted()==true and not cvars.feedBlocked()
+end
+-- Called only for a new explicit Enable Gatherer checkbox click, not on
+-- login/reload. The main setting already explains reversible Interact
+-- ownership. Never reinterpret a previous explicit feed-off choice or
+-- native setting change as fresh permission.
+function AT.PrepareGathererEnable()
+    if not enabled() or not inWorld or lueurConflict() or AT.db.gathererObjectFeed~=nil
+        or nativePreference(cvars[1]) or nativePreference(cvars.objectFeedSpec) then return end
+    AT.db.gathererObjectFeed=true
 end
 function AT.GetGathererFeedStatus()
     if not enabled() or not inWorld then return "Gatherer inactive",false end
@@ -1634,7 +1760,7 @@ function AT.GetGathererObjectFeed()
 end
 function AT.SetGathererObjectFeed(value)
     if not AT.db or type(value)~="boolean" then return end
-    local interactOff=value and cget("SoftTargetInteract")=="0"
+    local interactOff=value and interactNotAlways()
     local rearm=value and (cvars.feedBlocked() or interactOff)
     if (cvars.objectOpted()==true)==value and not rearm then return end
     if rearm then
@@ -1704,7 +1830,7 @@ local function gathererDiagnostic()
     local mode=not enabled() and "disabled" or not inWorld and "outside-world" or world.stage
     local preview=livePreview and livePreview.art and livePreview.art[key]
     local m=world.activeRoot or marker
-    local art=m and m.art and m.art[key]
+    local art=m and glow.style==key and m or nil
     local function showState(f)
         return f and (method(f,"IsVisible")==true and "visible" or "not-visible") or "not-created"
     end

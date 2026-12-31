@@ -1,0 +1,82 @@
+-- Exercises actual local functions of the module with ordinary public API adapters.
+local path=assert(arg[1])
+local f=assert(io.open(path,"rb")); local source=f:read("*a"); f:close()
+local compiled=assert(loadstring(source..[[
+return {resolve=resolveTarget,current=current,world=world,apply=apply,objectFeed=cvars.objectFeed,feedChoice=AT.GetGathererFeedChoice,hasGatheringInterest=hasGatheringInterest}
+]],"@"..path))
+local clock=1
+function GetTime() return clock end
+local locked,loaded,style,refuse=false,false,0,false
+function InCombatLockdown() return locked end
+Enum={InputDeviceInterfaceType={Mkb=0,Gamepad=1},SpellBookSpellBank={Player=0}}
+C_InputInterfaceStyle={GetCurrentStyle=function() return style end}
+C_AddOns={IsAddOnLoaded=function(name) assert(name=="Lueur"); return loaded end}
+local native={}
+local writes={}
+local function set(k,v) writes[#writes+1]={k,v}; if refuse then return false end; native[k]=v;return true end
+C_CVar={GetCVar=function(k)return native[k] end, SetCVar=set, AreCVarsLoaded=function()return true end}
+UIParent={CreateTexture=function()return {} end}
+function SetUnitCursorTexture()return true end
+C_Secrets={CanCompareUnitTokens=function()return true end,ShouldUnitComparisonBeSecret=function()return false end}
+local plateA,plateB={},{}
+local modes,aliases,plates={},{},{}
+function UnitExists(u)return false end
+function UnitIsGameObject(u)return modes[u] end
+function UnitIsUnit(a,b) assert(b=="softinteract"); return aliases[a] end
+C_NamePlate={GetNamePlateForUnit=function(u) return plates[u] end}
+function IsPlayerSpell(id)return id==2383 end
+local function init(db)
+ writes={}; native={SoftTargetInteract="0",SoftTargetIconGameObject="1",SoftTargetInteractRange="15",SoftTargetInteractArc="2",SoftTargetInteractOnlyInRange="0",SoftTargetInteractRangeIsHard="0",SoftTargetNameplateInteract="0",nameplateGameObjectMaxDistance="60"}
+ local AT={db=db or {enabled=true,gathererEnabled=true},Say=function()end}
+ local x=compiled("NQT",AT)
+ return AT,x
+end
+local nfail=0
+local function test(label,fn)
+ local ok,err=pcall(fn)
+ print(ok and "PASS" or "FAIL",label,not ok and tostring(err) or "")
+ if not ok then nfail=nfail+1 end
+end
+test("a prior direct lookup does not disable the unique live alias after direct disappears",function()
+ local AT,x=init();modes={softinteract=true,nameplate1=true};aliases={nameplate1=true};plates={softinteract=plateA,nameplate1=plateA}
+ x.world.activeUnits.nameplate1=true
+ local u,p=x.resolve();assert(u=="softinteract" and p==plateA)
+ plates.softinteract=nil;plates.nameplate1=plateB
+ u,p=x.resolve();assert(u=="nameplate1" and p==plateB,"positive native alias lost after first direct receipt")
+end)
+test("never choose between two positive aliases",function()
+ local AT,x=init();modes={softinteract=true,nameplate1=true,nameplate2=true};aliases={nameplate1=true,nameplate2=true};plates={nameplate1=plateA,nameplate2=plateB}
+ x.world.activeUnits.nameplate1=true;x.world.activeUnits.nameplate2=true
+ assert(x.resolve()==nil)
+end)
+test("do not attach to non-matching or opaque alias",function()
+ local AT,x=init();modes={softinteract=true,nameplate1=true,nameplate2=true};aliases={nameplate1=false};plates={nameplate1=plateA,nameplate2=plateB}
+ x.world.activeUnits.nameplate1=true;x.world.activeUnits.nameplate2=true
+ assert(x.resolve()==nil)
+end)
+test("native-off checkbox does not report itself checked",function()
+ local AT,x=init({enabled=true,gathererEnabled=true,gathererObjectFeed=true})
+ x.apply();native.SoftTargetInteract="0";native.SoftTargetIconGameObject="1"
+ assert(x.feedChoice()==false,"UI prevents the positive Enable click")
+end)
+test("initial explicit user enable acquires native feed; restore stays exact",function()
+ local AT,x=init();native.SoftTargetIconGameObject="0"
+ -- Simulate the actual new explicit user action rather than login.
+ if AT.PrepareGathererEnable then AT.PrepareGathererEnable() end
+ assert(x.apply());x.objectFeed()
+ assert(native.SoftTargetInteract=="3" and native.SoftTargetIconGameObject=="1","enabled gatherer has no native object feed")
+ assert(AT.db.gathererCVarRestore.SoftTargetInteract.original=="0")
+ assert(AT.db.gathererCVarRestore.SoftTargetIconGameObject.original=="0")
+end)
+test("login alone does not override a preserved manual setting",function()
+ local AT,x=init({enabled=true,gathererEnabled=true,gathererNativePreferences={SoftTargetInteract=true}})
+ native.SoftTargetIconGameObject="0";assert(x.apply());x.objectFeed()
+ assert(native.SoftTargetInteract=="0" and native.SoftTargetIconGameObject=="0")
+end)
+test("Lueur active: no CVar writes",function()
+ local AT,x=init();loaded=true;local ok,err=pcall(function()
+ if AT.PrepareGathererEnable then AT.PrepareGathererEnable() end
+ x.apply();x.objectFeed();assert(#writes==0)
+ end);loaded=false;assert(ok,err)
+end)
+os.exit(nfail==0 and 0 or 1)
