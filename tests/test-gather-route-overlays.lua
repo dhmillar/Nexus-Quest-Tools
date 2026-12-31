@@ -25,6 +25,15 @@ local function frame(parent)
     function x:Hide() self.shown=false end
     function x:Show() self.shown=true end
     function x:SetScript(k,f) self.scripts[k]=f end
+    function x:CreateFontString()
+        local f={shown=true}
+        function f:SetTextColor()end;function f:SetShadowColor()end;function f:SetShadowOffset()end
+        function f:ClearAllPoints()end
+        function f:SetPoint(a,p,b,X,Y) self.a,self.x,self.y=a,X,Y end
+        function f:SetText(t)self.text=t end
+        function f:Show()self.shown=true end;function f:Hide()self.shown=false end
+        self.labels=self.labels or {};self.labels[#self.labels+1]=f;return f
+    end
     function x:CreateLine(_,layer)
         check(layer=="OVERLAY","wrong line draw layer")
         regionCount=regionCount+1
@@ -170,6 +179,13 @@ x,y=durotar[1],durotar[2];step();validateMini(active(Minimap),true)
 for id,data in pairs(AT.GatherRouteData) do
     current,worldID=id,id;x,y=data[1][1],data[1][2];step()
     validateWorld(active(canvas));validateMini(active(Minimap),true)
+    local labelCount=0
+    for _,l in ipairs(active(canvas).labels or {}) do if l.shown then
+        check(l.text=="Herbalism "..AT.GatherRouteSkillRanges[id],"wrong herbalism skill label")
+        labelCount=labelCount+1
+    end end
+    check(labelCount>=1,"herbalism label absent on native chart")
+    check(not active(Minimap).labels,"minimap label clutter")
 end
 local regionHigh=regionCount
 -- Each map was rendered; reuse the same banks through every rotation.

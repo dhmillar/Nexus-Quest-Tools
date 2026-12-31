@@ -189,6 +189,14 @@ local function worldSurface(m,id)
     end
     if shownSurface(host) then return host,port,"stock",nil,nil,nil,id end
 end
+-- Quest visuals use the very same read-only visible surface receipt, even
+-- if the independent Gatherer checkbox is disabled. No frame is created here.
+function AT.GetNQTVisibleWorldMapSurface(map,id)
+    if not usable(map) or get(map,"IsVisible")~=true then return end
+    local actual=get(map,"GetMapID")
+    if not finite(actual) or actual~=id then return end
+    return worldSurface(map,id)
+end
 local function rectClip(x,y,X,Y,l,b,r,t)
     local lo,hi=0,1
     for axis=1,2 do
@@ -220,6 +228,10 @@ local function viewport(host,port,w,h,kind)
     if kind=="pad" then l,b,r,t=max(0,l),max(-h,b),min(w,r),min(0,t) end
     if l<r and b<t then return l,b,r,t end
 end
+-- Same measured viewport contract for independent annotated quest pins.
+function AT.GetNQTVisibleWorldMapViewport(host,port,w,h,kind)
+    return viewport(host,port,w,h,kind)
+end
 local function projectWorld(bank,kind,api,id,chart)
     if kind=="stock" then return routes(id) end
     local forward=member(api,"WorldFromMap")
@@ -231,7 +243,7 @@ local function projectWorld(bank,kind,api,id,chart)
     if bank.projectKind==kind and bank.projectAPI==api and bank.projectID==id
         and bank.projectChart==chart and bank.projectForward==forward and bank.projectInverse==inverse
         and bank.projectData then return bank.projectData end
-    local data={}
+    local data={ranges={}}
     for src,paths in pairs(AT.GatherRouteData or {}) do
         for _,path in ipairs(paths) do
             local result,valid={},true
@@ -247,13 +259,38 @@ local function projectWorld(bank,kind,api,id,chart)
                 result[#result+1]=u;result[#result+1]=v
             end
             end
-            if valid and #result>=4 then data[#data+1]=result end
+            if valid and #result>=4 then
+                data[#data+1]=result
+                data.ranges[#data]=AT.GatherRouteSkillRanges and AT.GatherRouteSkillRanges[src]
+            end
         end
     end
     if #data==0 then return end -- retry normally if its projection is loading
     bank.projectKind,bank.projectAPI,bank.projectID,bank.projectChart=kind,api,id,chart
     bank.projectForward,bank.projectInverse,bank.projectData=forward,inverse,data
     return data
+end
+local function worldLabel(bank,i,text,x,y)
+    if not bank.labels then bank.labels={} end
+    local label=bank.labels[i]
+    local ok=pcall(function()
+        if not label then
+            if type(member(bank.frame,"CreateFontString"))~="function" then return end
+            label=bank.frame:CreateFontString(nil,"OVERLAY","GameFontNormalSmall")
+            bank.labels[i]=label
+        end
+        label:SetTextColor(.79,1,.66,1)
+        label:SetShadowColor(0,0,0,1)
+        label:SetShadowOffset(1,-1)
+        label:ClearAllPoints()
+        label:SetPoint("BOTTOMLEFT",bank.frame,"TOPLEFT",x+4,y+4)
+        label:SetText("Herbalism "..text)
+        label:Show()
+    end)
+    -- An optional label failing native placement must not withdraw the
+    -- route stroke the user already confirmed working in OpenMap.
+    if not ok and label then pcall(label.Hide,label) end
+    return ok and label~=nil
 end
 local function worldUpdate()
     local m=WorldMapFrame
@@ -301,18 +338,35 @@ local function worldUpdate()
     end
     if world.id~=id or world.kind~=kind then hide(world) end
     world.dashUnit=max(1,w/1002,h/668)
-    local used=0
-    for _,path in ipairs(data) do
+    local used,labelCount=0,0
+    local labelPlaced={}
+    for pathIndex,path in ipairs(data) do
         local phase=0
+        local candidateX,candidateY,candidateScore
+        local range=(data.ranges and data.ranges[pathIndex]) or (AT.GatherRouteSkillRanges and AT.GatherRouteSkillRanges[id])
         for i=1,#path-2,2 do
             local x,y=path[i]*w,-path[i+1]*h
             local X,Y=path[i+2]*w,-path[i+3]*h
             local length=sqrt((X-x)^2+(Y-y)^2)
             local lo,hi=rectClip(x,y,X,Y,l,b,r,t)
             used=emit(world,used,x,y,X,Y,length,phase,lo,hi,"TOPLEFT",2.5)
+            if range and lo and hi and length>0 then
+                local q=(lo+hi)*.5
+                local cx,cy=x+(X-x)*q,y+(Y-y)*q
+                local score=abs(i-(#path-2)*.5)
+                local free=cx>=l+4 and cx<=r-55 and cy>=b+6 and cy<=t-13
+                for _,p in ipairs(labelPlaced) do
+                    if abs(cx-p[1])<85 and abs(cy-p[2])<16 then free=false;break end
+                end
+                if free and (not candidateScore or score<candidateScore) then candidateX,candidateY,candidateScore=cx,cy,score end
+            end
             phase=phase+length
         end
+        if candidateX and worldLabel(world,labelCount+1,range,candidateX,candidateY) then
+            labelCount=labelCount+1;labelPlaced[labelCount]={candidateX,candidateY}
+        end
     end
+    for i=labelCount+1,#(world.labels or {}) do pcall(world.labels[i].Hide,world.labels[i]) end
     world.id,world.kind,world.data,world.w,world.h=id,kind,data,w,h
     world.l,world.b,world.r,world.t=l,b,r,t
     finish(world,used)

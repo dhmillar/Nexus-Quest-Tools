@@ -30,8 +30,21 @@ local function frame(parent,layer)
 end
 Minimap=frame();local mini=frame(Minimap)
 WorldMapFrame=frame();local canvas=frame(WorldMapFrame);local world=frame(canvas)
-function WorldMapFrame:GetCanvas()return canvas end
+local native=canvas
+function WorldMapFrame:GetCanvas()return native end
 function WorldMapFrame:GetMapID()return 19 end
+if arg[2]=="openmap-own" then
+    -- Model OpenMap's observed source contract: original scroll child
+    -- alpha is zero, its own visible canvas holds the route. Load the
+    -- real shared surface accessor in the tested package.
+    native=frame(WorldMapFrame);native.alpha=0
+    local mod={OwnViewOn=function()return true end,OwnCanvas=function()return canvas,1,200,"HIGH" end,
+        DungeonViewShown=function()return false end}
+    OpenMap={GetModule=function()return mod end}
+    OpenMapAPI={major=1,version=7,Showing=function()return "stitched" end,
+        IsStitched=function()return true end,ArtTopLevel=function()return 180 end}
+    assert(loadfile(root.."/GatherRouteOverlays.lua"))("NQT",AT)
+end
 function UnitPosition()return 1,2,30,0 end
 local function loadtest(file,shim)
  local f=assert(io.open(root.."/"..file..".lua","rb"));local s=f:read("*a");f:close()

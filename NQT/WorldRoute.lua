@@ -112,6 +112,18 @@ local function openMapSurface(map,usingMapWise)
     local api=OpenMapAPI
     if not clean(api) or type(api)~="table" or not finite(api.major) or api.major~=1
         or not finite(api.version) or api.version<2 then return end
+    -- Route visuals and Gatherer now ask the same proven display owner.
+    -- OpenMap OwnView sets the original stock child alpha to 0; a visible
+    -- IsVisible flag on that child does not establish visible map art.
+    if type(AT.GetNQTVisibleWorldMapSurface)=="function" and api.version>=7
+        and call(api.Showing)=="stitched" then
+        local ok,host,port,kind,provider,art,level,chart,strata=pcall(AT.GetNQTVisibleWorldMapSurface,map,call(map.GetMapID,map))
+        if ok and kind=="stitched" and provider==api and measurable(host) and finite(art) then
+            if rawequal(host,call(map.GetCanvas,map)) then return api,nil,port,nil,nil,strata,art end
+            return api,host,port,level,nil,strata,art
+        end
+        return nil,nil,nil,nil,true
+    end
     local addon=OpenMap
     local mod=clean(addon) and type(addon)=="table" and call(addon.GetModule,addon,"worldmap")
     local owns=clean(mod) and type(mod)=="table" and call(mod.OwnViewOn)==true
@@ -383,7 +395,8 @@ local function project(src,x,y,dst,allowSibling,chart,strictWake,window,index,pr
     end
     if not finite(src) or not finite(x) or not finite(y) then return end
     if src==dst and not stitch and not mapWise then return x,y end
-    if not (CreateVector2D and C_Map.GetWorldPosFromMapPos) then return end
+    if not (CreateVector2D and C_Map.GetWorldPosFromMapPos
+        or stitch and type(stitch.WorldFromMap)=="function" and type(stitch.MapFromWorld)=="function") then return end
     if mapWise then
         local world,vec=call(C_Map.GetWorldPosFromMapPos,src,CreateVector2D(x,y))
         if not finite(world) or not clean(vec) or not vec then return end
@@ -394,6 +407,18 @@ local function project(src,x,y,dst,allowSibling,chart,strictWake,window,index,pr
         return
     end
     if stitch then
+        -- These are already ordinary, sourced chart coordinates of the
+        -- verified walking path/objective, not a hidden player position.
+        -- OpenMap's documented normalized chart transform is the same
+        -- one used by the now working herbalism overlays.
+        if type(stitch.WorldFromMap)=="function" and type(stitch.MapFromWorld)=="function" and fraction(x,y) then
+            local u,v=call(stitch.WorldFromMap,src,x,y)
+            if finite(u) and finite(v) then
+                local a,b=call(stitch.MapFromWorld,dst,u,v)
+                if finite(a) and finite(b) and math.abs(a)<100 and math.abs(b)<100 then return a,b end
+            end
+            return
+        end
         local world,vec=call(C_Map.GetWorldPosFromMapPos,src,CreateVector2D(x,y))
         if not finite(world) or not clean(vec) or not vec then return end
         local wx,wy=call(vec.GetXY,vec)
@@ -775,6 +800,39 @@ function stockChartInk.localInk(host,parent,bank,count,path)
     if layer==0 and current() then host:SetAlpha(1) end
     if alpha==0 and current() then r:SetAlpha(1) end
     if shown==false and current() then r:Show() end
+end
+-- A small passive ring identifies the already verified route endpoint,
+-- including approach-only routes. It is not a native quest POI or an
+-- interactive destination; never invent a pin past the solved line.
+function stockChartInk.paintRouteEnd(bank,path,used,w,h,turnIn)
+    if not bank then return end
+    local pin=bank.routeEnd
+    local pt=path and points and points[#path.waypoints]
+    local bounds=viewBounds
+    if used<=0 or not pt or not finite(pt[1]) or not finite(pt[2])
+        or not bounds or pt[1]<bounds[1] or pt[1]>bounds[2] or pt[2]<bounds[3] or pt[2]>bounds[4]
+        or not overlay or type(overlay.CreateTexture)~="function" then
+        if pin then call(pin.Hide,pin) end
+        return
+    end
+    if not pin then
+        pin=overlay:CreateTexture(nil,"OVERLAY")
+        -- Some legacy frame adapters lack texture methods. Do not require
+        -- a new decoration for a successful route paint.
+        if not pin or type(pin.SetTexture)~="function" or type(pin.SetSize)~="function" or type(pin.SetPoint)~="function"
+            or type(pin.Show)~="function" or type(pin.Hide)~="function" then return end
+        pin:SetTexture("Interface\\AddOns\\NQT\\LevelGuideQuestCircle")
+        pin:SetSize(16,16)
+        bank.routeEnd=pin
+    end
+    if type(pin.SetVertexColor)=="function" then pin:SetVertexColor(turnIn and .43 or 1,turnIn and 1 or .85,turnIn and .38 or .30,1) end
+    local x,y=pt[1]*w,-pt[2]*h
+    if bank.endX~=x or bank.endY~=y then
+        if pin.ClearAllPoints then pin:ClearAllPoints() end
+        pin:SetPoint("CENTER",overlay,"TOPLEFT",x,y)
+        bank.endX,bank.endY=x,y
+    end
+    if not pin.IsShown or call(pin.IsShown,pin)~=true then pin:Show() end
 end
 function stockChartInk.retire(used)
     for i=used+1,#lines do
@@ -1453,14 +1511,30 @@ function AT.ParkClosedRouteBank(map)
     return bank.parked==bank.walkPath
 end
 
+-- Pairing must validate the current visible map's real canvas, rather
+-- than require Blizzard's transparent stock child on OpenMap.
 function AT.HasWorldRouteBank(path,quest)
-    return lines and lines.walkPath and not lines.revoked and overlay and canvas
-        and (path==nil or path==lines.walkPath and quest==lines.walkQuest and not lines.parked
-            and lines.mapHost==WorldMapFrame and lines.canvasHost==canvas
-            and call(WorldMapFrame.GetMapID,WorldMapFrame)==lines.chart
-            and call(WorldMapFrame.GetCanvas,WorldMapFrame)==canvas
-            and call(canvas.IsVisible,canvas)==true and call(overlay.IsVisible,overlay)==true)
-        and (lines.parked or call(overlay.IsShown,overlay)==true) and call(WorldMapFrame.IsVisible,WorldMapFrame)==true
+    if not (lines and lines.walkPath and not lines.revoked and overlay and canvas
+        and lines.mapHost==WorldMapFrame and lines.canvasHost==canvas
+        and call(WorldMapFrame.GetMapID,WorldMapFrame)==lines.chart
+        and call(canvas.IsVisible,canvas)==true and call(WorldMapFrame.IsVisible,WorldMapFrame)==true
+        and (path==nil or path==lines.walkPath and quest==lines.walkQuest and not lines.parked)) then return false end
+    if type(AT.GetNQTVisibleWorldMapSurface)=="function" and not mapWise then
+        local ok,host=pcall(AT.GetNQTVisibleWorldMapSurface,WorldMapFrame,lines.chart)
+        if not ok or not rawequal(host,canvas) then return false end
+    elseif not (controller or mapWise or lines.combatCanvas) and not rawequal(call(WorldMapFrame.GetCanvas,WorldMapFrame),canvas) then
+        return false
+    end
+    -- A parked bank participates in the next joint reopening without
+    -- pretending its hidden strokes are a visible same-path receipt.
+    if lines.parked then return path==nil end
+    if call(overlay.IsVisible,overlay)~=true or call(overlay.IsShown,overlay)~=true then return false end
+    local alpha=overlay.GetEffectiveAlpha or overlay.GetAlpha
+    if alpha then
+        local value=call(alpha,overlay)
+        if not finite(value) or value<=0 then return false end
+    end
+    return true
 end
 
 function stockChartInk.returnOrder(t,bank)
@@ -1549,6 +1623,7 @@ function AT.HideWorldQuestRoute(reason)
         end
     end
     if lines then
+        if lines.routeEnd then call(lines.routeEnd.Hide,lines.routeEnd) end
         lines.walkPath,lines.revoked,lines.guard=nil,true,nil
         -- The flag belongs to this canvas pool. Every reveal, including a
         -- clipped-view callback, invalidates it even during nested withdrawals.
@@ -4913,17 +4988,18 @@ function AT.HasCommittedWorldPaint(snapshot,quest,layoutPair,holdOnly)
             or bank.pendingSuffix and snapshot.previousInkPath==bank.pendingSuffix)
     if not (path and (path.current71542Graph and not path.caveLayered
             or holdOnly and path.caveLayered and bank and bank.walkQuest==quest) and snapshot.quest==quest
-        and bank and not bank.revoked and not bank.sliding and not bank.sizing and not bank.combatCanvas
+        and bank and not bank.revoked and not bank.sliding and not bank.sizing
         and (prior==path or joining) and bank.mapHost==map and bank.canvasHost==host
         and measurable(map) and measurable(host) and call(map.IsVisible,map)==true
-        and call(map.GetCanvas,map)==host and call(map.GetMapID,map)==bank.chart
+        and AT.HasWorldRouteBank() and call(map.GetMapID,map)==bank.chart
         and call(host.GetWidth,host)==bank.chartW and call(host.GetHeight,host)==bank.chartH
         and layer and stockChartInk.movable(layer,host)
         and stockChartInk.providerAbsent("MapWiseAPI")) then return false end
     local basis=bank.stitchedView
     if basis then
         local api,other,_,_,blocked=openMapSurface(map,false)
-        if blocked or other or not api or api~=basis.api or not clean(api.CanvasFromWorldPos) or not rawequal(api.CanvasFromWorldPos,basis.project)
+        if blocked or other and other~=host or (bank.combatCanvas and other~=host) or not api or api~=basis.api or not clean(api.CanvasFromWorldPos) or not rawequal(api.CanvasFromWorldPos,basis.project)
+            or not rawequal(api.WorldFromMap,basis.worldFromMap) or not rawequal(api.MapFromWorld,basis.mapFromWorld)
             or call(api.Showing)~="stitched" or call(api.IsStitched)~=true then return false end
         local u,v,z=call(api.GetView)
         if not (finite(u) and finite(v) and finite(z) and u==basis.u and v==basis.v and z==basis.zoom) then return false end
@@ -5301,8 +5377,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         end
         if not child then suspendWorldProjection("interior chart unavailable");return end
     end
-    local nextStitch,ownCanvas,ownPort,pinLevel,ownUnavailable
-    if not pad then nextStitch,ownCanvas,ownPort,pinLevel,ownUnavailable=openMapSurface(map,r~=nil) end
+    local nextStitch,ownCanvas,ownPort,pinLevel,ownUnavailable,ownStrata,ownArt
+    if not pad then nextStitch,ownCanvas,ownPort,pinLevel,ownUnavailable,ownStrata,ownArt=openMapSurface(map,r~=nil) end
     if (child or chartInk or modeInk) and (nextStitch or ownCanvas or ownUnavailable) then
         suspendWorldProjection("world-map stock surface changed")
         return
@@ -5317,7 +5393,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     local sizeHost=m and m.canvas or parent
     if not measurable(parent) or not measurable(sizeHost) then suspendWorldProjection("world-map canvas unavailable");return end
     local w,h=stockChartInk.dimensions(sizeHost,walk and not (pad or m or ownCanvas) and snapshot.path,id,map,walk and not nextStitch and snapshot.previousInkPath)
-    if not finite(w) or not finite(h) or w<1 or h<1 then suspendWorldProjection("world-map dimensions unavailable");return end
+    if not finite(w) or not finite(h) or w<1 or h<1 then
+        if walk and rawequal(canvas,parent) and AT.HasWorldRouteBank(snapshot.path,quest) then return end
+        suspendWorldProjection("world-map dimensions unavailable");return
+    end
     local changedSurface=parent~=canvas
     local combatPin=changedSurface and nextStitch and directStockPin and not layered
         and stockChartInk.combatPin(snapshot,map,id,parent,nextStitch)
@@ -5365,7 +5444,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             viewBounds=stockChartInk.full
         end
     else
-        local art=pad and pad.top or stitch and call(stitch.ArtTopLevel)
+        local art=pad and pad.top or ownArt or stitch and call(stitch.ArtTopLevel)
         if finite(art) then level=math.max(level,art+2) end
         if ownCanvas and finite(pinLevel) then level=math.max(level,pinLevel+1) end
         -- ScrollContainer can exist before its geometry API is readable.
@@ -5410,6 +5489,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                     lines.pendingSuffix=snapshot.path~=lines.walkPath and snapshot.path or nil
                     return
                 end
+                -- Transient zoom/layout can lose a rectangle on the same
+                -- visible canvas. Preserve the last verified same-route ink
+                -- while the normal joint update waits for a real viewport.
+                if walk and AT.HasWorldRouteBank(snapshot.path,quest) then return end
                 suspendWorldProjection("world-map viewport geometry unavailable")
                 return
             end
@@ -5417,7 +5500,12 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             viewBounds=stockChartInk.full
         end
     end
-    if overlay.questRouteLevel~=level then
+    -- OpenMap raises its icon/art strata after opening. Follow the actual
+    -- exposed own-view layer as the working Gatherer overlay does.
+    if ownStrata and type(overlay.SetFrameStrata)=="function" and call(overlay.GetFrameStrata,overlay)~=ownStrata then
+        overlay:SetFrameStrata(ownStrata)
+    end
+    if overlay.questRouteLevel~=level or call(overlay.GetFrameLevel,overlay)~=level and type(overlay.GetFrameLevel)=="function" then
         overlay:SetFrameLevel(level)
         overlay.questRouteLevel=level
     end
@@ -5436,11 +5524,11 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     if transaction then
         if transaction.quest~=quest or transaction.path~=snapshot.path or transaction.rollback then return end
         stockChartInk.stagePair(transaction,snapshot.path)
-    elseif walk and (lines.walkPath==snapshot.path or lines.walkPath==snapshot.previousInkPath)
+    elseif walk and lines.walkPath~=snapshot.path and lines.walkPath==snapshot.previousInkPath
         and lines.chart==id and lines.canvasHost==canvas
         and AT.HasWorldRouteBank() and call(AT.HasMinimapRouteBank)==true then
-        -- A map-only callback cannot promote a replacement ahead of its
-        -- minimap. Wait for the normal joint refresh on this same chart.
+        -- A map-only callback cannot promote NEW geometry ahead of its
+        -- minimap. A same-route projection change is not a replacement.
         return
     end
     lines.continues=walk and snapshot.previousInkPath and snapshot.previousInkPath==lines.walkPath
@@ -5602,7 +5690,9 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         -- A stitched host can change its projection without changing
         -- Blizzard's map ID, the canvas object or the API table.
         local changed=path.current71542Graph and basis and stitch and
-            (not rawequal(basis.project,stitch.CanvasFromWorldPos) or not rawequal(basis.forward,forward)
+            (not rawequal(basis.project,stitch.CanvasFromWorldPos)
+            or not rawequal(basis.worldFromMap,stitch.WorldFromMap) or not rawequal(basis.mapFromWorld,stitch.MapFromWorld)
+            or not rawequal(basis.forward,forward)
             or not rawequal(basis.maps,maps) or not rawequal(basis.vector,CreateVector2D)
             or basis.u~=u0 or basis.v~=v0 or basis.zoom~=z0)
             or points and mapWise and (not points.mapWiseBasis
@@ -5657,7 +5747,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                 stockMaps=(stockRoundTrip or dryOverview or zoneWorld) and maps or nil,
                 stockForward=(stockRoundTrip or dryOverview or zoneWorld) and forward or nil,
                 stockInverse=(stockRoundTrip or dryOverview or zoneWorld) and inverse or nil,atlas=atlas,
-                stitchedBasis=stitch and {u=u0,v=v0,zoom=z0,api=stitch,project=stitch.CanvasFromWorldPos,maps=C_Map,vector=CreateVector2D,
+                stitchedBasis=stitch and {u=u0,v=v0,zoom=z0,api=stitch,project=stitch.CanvasFromWorldPos,
+                    worldFromMap=stitch.WorldFromMap,mapFromWorld=stitch.MapFromWorld,maps=C_Map,vector=CreateVector2D,
                     forward=C_Map.GetWorldPosFromMapPos,inverse=C_Map.GetMapPosFromWorldPos,info=C_Map.GetMapInfo},
                 mapWiseBasis=mapWise and {project=mapWise.Projection,maps=maps,forward=forward,vector=CreateVector2D},
                 crossOpen=edgeScope~=nil,edgeBasis=edgeScope and {maps=edgeScope.maps,info=edgeScope.info,
@@ -6416,6 +6507,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         if call(overlay.IsShown,overlay)~=true then overlay:Show() end
     else overlay:Hide() end
     stockChartInk.retire(used)
+    pcall(stockChartInk.paintRouteEnd,lines,walk and not mute and snapshot.path or nil,used,w,h,turnIn)
     if walk and not mute then pcall(stockChartInk.localInk,overlay,canvas,lines,used,snapshot.path) end
     if used>0 and pad and pad.commitNativeItemPaint then call(pad.commitNativeItemPaint) end
     if used>0 and not outsidePort and kind=="selected" and nav==quest and (quest==4290 or quest==3881)

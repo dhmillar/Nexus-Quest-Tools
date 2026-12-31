@@ -1020,6 +1020,7 @@ end
 do
     local canvas,frame,markers,lastPaint,activeChart
     local activeView
+    local banks={}
     local function pointReadModule(mod,key)
         local fn=readFrame(mod,key)
         if type(fn)=="function" then
@@ -1037,36 +1038,68 @@ do
             if ok and readable(mod) and type(mod)=="table" then return mod end
         end
     end
-    local function stitchedView(api,mod)
+    local function stitchedView(api,mod,map,chart)
         if not rawequal(OpenMapAPI,api) or not rawequal(worldModule(),mod) or readFrame(api,"major")~=1 or readFrame(api,"version")~=7
-            or invoke(api,"Showing")~="stitched" or invoke(api,"IsStitched")~=true
-            or pointReadModule(mod,"OwnViewOn")~=false or pointReadModule(mod,"DungeonViewShown")~=false then return end
-        local get=readFrame(api,"GetView")
-        if type(get)~="function" then return end
-        local ok,u,v,z=pcall(get)
-        local top=invoke(api,"ArtTopLevel")
-        if ok and number(u) and number(v) and number(z) and z>0 and number(top) and top>=0 and top<9990 then
-            return u,v,z,top
-        end
+            or pointReadModule(mod,"DungeonViewShown")~=false then return end
+        local read=AT.GetNQTVisibleWorldMapSurface
+        if type(read)~="function" then return end
+        local ok,host,port,kind,provider,top,pinLevel,projectChart,strata=pcall(read,map,chart)
+        if not ok or not readable(host) or not host or provider~=api or (kind~="stitched" and kind~="pad")
+            or not number(top) or top<0 or top>=9990 then return end
+        local forward,inverse=readFrame(api,"WorldFromMap"),readFrame(api,"MapFromWorld")
+        if type(forward)~="function" or kind=="stitched" and type(inverse)~="function" then return end
+        return {api=api,addon=OpenMap,mod=mod,map=map,chart=chart,host=host,port=port,kind=kind,
+            projectChart=projectChart,forward=forward,inverse=inverse,top=top,pinLevel=pinLevel,strata=strata}
     end
     local function sameView(view)
-        local a,b,c,d=stitchedView(view.api,view.mod)
-        return a==view.u and b==view.v and c==view.z and d==view.top
-            and rawequal(view.addon,OpenMap) and rawequal(view.project,readFrame(view.api,"CanvasFromWorldPos"))
+        if not (view and rawequal(view.addon,OpenMap) and rawequal(view.map,WorldMapFrame)
+            and invoke(view.map,"GetMapID")==view.chart) then return false end
+        local live=stitchedView(view.api,view.mod,view.map,view.chart)
+        -- The shared host projection is in normalized map coordinates, so
+        -- panning and zooming do not revoke identical marker positions.
+        return live and live.host==view.host and live.kind==view.kind
+            and live.projectChart==view.projectChart and live.forward==view.forward and live.inverse==view.inverse
     end
-    local function projectApproaches(api)
+    local function projectApproaches(api,map,chart)
         local mod=worldModule()
-        local project=readFrame(api,"CanvasFromWorldPos")
-        local u,v,z,top=stitchedView(api,mod)
-        if not u or type(project)~="function" then return end
-        local points={}
-        for _,p in ipairs(AT.GetStitchedPickupApproaches())do
-            local ok,x,y=pcall(project,p.world,p.wx,p.wy)
-            if ok and number(x) and number(y) and x>0 and x<1 and y>0 and y<1 then
-                p.x,p.y=x,y;points[#points+1]=p
+        local view=stitchedView(api,mod,map,chart)
+        if not view then return end
+        local points,seen={},{}
+        local function coordinates(src,x,y)
+            if not number(src) or not number(x) or not number(y) or x<0 or y<0 or x>1 or y>1 then return end
+            if view.kind=="stitched" and src==view.projectChart then return x,y end
+            local ok,u,v=pcall(view.forward,src,x,y)
+            if not ok or not number(u) or not number(v) then return end
+            if view.kind=="stitched" then
+                ok,u,v=pcall(view.inverse,view.projectChart,u,v)
+                if not ok or not number(u) or not number(v) then return end
             end
+            if math.abs(u)<100 and math.abs(v)<100 then return u,v end
         end
-        local view={api=api,addon=OpenMap,mod=mod,project=project,u=u,v=v,z=z,top=top}
+        local function add(p,src)
+            if not readable(p) or type(p)~="table" or not readable(p.kind) or not readable(p.label) or not readable(p.quest)
+                or type(p.kind)~="string" or type(p.label)~="string" then return end
+            local x,y=coordinates(src,p.x,p.y)
+            if not number(x) or not number(y) then return end
+            local key=tostring(p.quest)..":"..p.kind..":"..string.format("%.6f:%.6f",x,y)..":"..p.label
+            if seen[key] then return end
+            local q={}
+            for k,v in pairs(p) do if readable(v) then q[k]=v end end
+            q.x,q.y=x,y
+            if p.kind=="trigger" and number(p.rx) and number(p.ry) then
+                local ex,ey=coordinates(src,p.x+p.rx,p.y)
+                local fx,fy=coordinates(src,p.x,p.y+p.ry)
+                if not (number(ex) and number(ey) and number(fx) and number(fy)
+                    and math.abs(ey-y)<.00001 and math.abs(fx-x)<.00001) then return end
+                q.rx,q.ry=math.abs(ex-x),math.abs(fy-y)
+            elseif p.kind=="trigger" then return end
+            seen[key]=true;points[#points+1]=q
+        end
+        -- Retain the exact current zone's existing marker set, and any
+        -- already-authorized cross-zone observed pickup approaches.
+        -- No new quest scan, invented locations, or native pin modifications.
+        for _,p in ipairs(AT.GetClassRiteMapMarkers(chart) or {}) do add(p,chart) end
+        for _,p in ipairs(AT.GetStitchedPickupApproaches and AT.GetStitchedPickupApproaches() or {}) do add(p,p.map) end
         if sameView(view) then return points,view end
     end
     local charts={[1411]=true,[1412]=true,[1413]=true,[1417]=true,[1421]=true,[1424]=true,[1426]=true,[1432]=true,[1433]=true,[1436]=true,[1437]=true,[1439]=true,[1440]=true,[1450]=true,[1453]=true,[1454]=true,[1458]=true,[2521]=true}
@@ -1097,9 +1130,9 @@ do
         if type(api)=="table" and type(readFrame(api,"Showing"))=="function" then
             local ok,showing=pcall(readFrame(api,"Showing"))
             if not ok or not readable(showing) then AT.HideTrialLakeMapMarkers();return end
-            if showing=="pad" or showing~="stitched" and invoke(api,"IsStitched")==true then AT.HideTrialLakeMapMarkers();return end
-            if showing=="stitched" then
-                points,view=projectApproaches(api)
+            if showing~="pad" and showing~="stitched" and invoke(api,"IsStitched")==true then AT.HideTrialLakeMapMarkers();return end
+            if showing=="stitched" or showing=="pad" then
+                points,view=projectApproaches(api,map,chart)
                 if not points then AT.HideTrialLakeMapMarkers();return end
             end
         end
@@ -1115,7 +1148,7 @@ do
             points=AT.GetClassRiteMapMarkers(chart)
         end
         if type(points)~="table" or #points==0 then AT.HideTrialLakeMapMarkers();return end
-        local host=invoke(map,"GetCanvas")
+        local host=view and view.host or invoke(map,"GetCanvas")
         if overview and (not stockOverview() or WorldMapFrame~=map or invoke(map,"GetMapID")~=chart
             or invoke(host,"IsForbidden")~=false or invoke(host,"CanBeAccessedInContext")~=true
             or invoke(host,"IsProtected")~=false or invoke(host,"IsAnchoringRestricted")~=false
@@ -1128,8 +1161,29 @@ do
             or invoke(host,"IsAnchoringRestricted")==true
             or type(w)~="number" or type(h)~="number" or w<=0 or h<=0 or w~=w or h~=h
             or w==math.huge or h==math.huge then AT.HideTrialLakeMapMarkers();return end
+        if view then
+            local vp=AT.GetNQTVisibleWorldMapViewport
+            local ok,l,b,r,t
+            if type(vp)=="function" then ok,l,b,r,t=pcall(vp,host,view.port,w,h,view.kind) end
+            if not (ok and number(l) and number(b) and number(r) and number(t)) then
+                if activeView and activeChart==chart and sameView(activeView) then return end
+                AT.HideTrialLakeMapMarkers();return
+            end
+            local visible={}
+            for _,p in ipairs(points) do
+                local x,y=p.x*w,-p.y*h
+                if x>=l and x<=r and y>=b and y<=t then visible[#visible+1]=p end
+            end
+            points=visible
+            if #points==0 then AT.HideTrialLakeMapMarkers();return end
+        end
         if host~=canvas or not frame then
             AT.HideTrialLakeMapMarkers()
+            local saved=banks[host]
+            if saved then
+                canvas,frame,markers=host,saved.frame,saved.markers
+                lastPaint=nil
+            else
             local f
             local ok=pcall(function()
                 f=CreateFrame("Frame",nil,host)
@@ -1141,8 +1195,9 @@ do
                     elapsed=elapsed+(type(dt)=="number" and dt or 0)
                     if elapsed<.05 then return end;elapsed=0
                     local live=WorldMapFrame
-                    if live~=map or invoke(live,"GetMapID")~=activeChart or invoke(live,"GetCanvas")~=host
+                    if live~=map or invoke(live,"GetMapID")~=activeChart
                         or activeView and not sameView(activeView)
+                        or not activeView and invoke(live,"GetCanvas")~=host
                         or not activeView and (activeChart==1414 or activeChart==1415) and not stockOverview()
                         or (InCombatLockdown and pointRead(InCombatLockdown)~=false) then
                         lastPaint=nil;self:Hide()
@@ -1153,15 +1208,22 @@ do
             end)
             if not ok or not f then if f then pcall(f.Hide,f) end;return end
             canvas,frame,markers=host,f,{}
+            banks[host]={frame=f,markers=markers}
             lastPaint=nil
+            end
         end
         local signature={tostring(chart),tostring(w),tostring(h),view and tostring(view.top) or "stock"}
         for _,p in ipairs(points)do signature[#signature+1]=p.kind..":"..p.x..":"..p.y..":"..p.label..":"..tostring(p.rx)..":"..tostring(p.ry) end
         signature=table.concat(signature,"|")
-        if lastPaint==signature and invoke(frame,"IsShown")==true then activeView=view;return end
         local ok=pcall(function()
             local level=invoke(host,"GetFrameLevel")
-            if number(level) then frame:SetFrameLevel(math.max(level+16,view and view.top+2 or 0)) end
+            if number(level) then
+                local top=math.min(9900,math.max(level+16,view and view.top+2 or 0,view and number(view.pinLevel) and view.pinLevel-1 or 0))
+                if invoke(frame,"GetFrameLevel")~=top then frame:SetFrameLevel(top) end
+            end
+            if view and type(view.strata)=="string" and type(readFrame(frame,"SetFrameStrata"))=="function"
+                and invoke(frame,"GetFrameStrata")~=view.strata then frame:SetFrameStrata(view.strata) end
+            if lastPaint==signature and invoke(frame,"IsShown")==true then return end
             local lanes
             if overview then
                 lanes={}
