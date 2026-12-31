@@ -429,6 +429,7 @@ local function layout(t,unit,note,countdown)
         caption="Estimate elapsed · still in flight"
     elseif not countdown then
         caption=trip.suppliedBase==false and (trip.key and trip.departureObserved==true and not trip.earlyHookChanged and landingHookToken and TaxiRequestEarlyLanding==earlyHook and "TBD · recording flight" or "TBD · duration unknown") or "Duration unavailable"
+    elseif trip.timingKind=="supplied-endpoint" then caption="Estimated endpoint time remaining"
     else caption=unit=="EST. TIME LEFT" and "Estimated time remaining" or "Time remaining" end
     local inner=width-20
     local th=fitRoute(widgets.header,heading,inner)
@@ -494,6 +495,8 @@ local function draw(t)
             note=trip.factor and "Supplied route estimate" or "Supplied base time"
         elseif trip.timingKind=="mixed" then
             note="Supplied and archived leg estimate"
+        elseif trip.timingKind=="supplied-endpoint" then
+            note="Endpoint estimate · some leg times unknown"
         elseif trip.timingKind=="speed-normalized" then
             note="Previous ride, speed adjusted"
         elseif trip.timingKind=="measured" then
@@ -588,7 +591,8 @@ local function lookup(tr)
     -- Normalise only with an ordinary known speed factor. An unreadable
     -- speed leaves a labelled nominal estimate, never a recording key.
     if minutes(tr.suppliedBase) then
-        return tr.suppliedBase*(tr.factor or 1),true,nil,tr.suppliedKind=="mixed" and "mixed" or "supplied"
+        local kind=tr.suppliedKind=="mixed" and "mixed" or (tr.suppliedKind=="endpoint-fallback" or tr.suppliedEndpointOnly) and "supplied-endpoint" or "supplied"
+        return tr.suppliedBase*(tr.factor or 1),true,nil,kind
     end
     local direct = learnedValue(rows and rows.byRoute[tr.key])
     if direct then return direct,tr.endpointOnly and true or nil,nil,tr.endpointOnly and "endpoint" or nil end
@@ -801,7 +805,10 @@ tick=function(_, elapsed, departing)
                     and (chain or not trip.namedLegs) and type(NQT.GetSuppliedTaxiEstimate)=="function" then
                     local base,kind,row=NQT.GetSuppliedTaxiEstimate(
                         trip.side,trip.from,trip.to,chain,trip.suppliedEndpoints==true)
-                    if base~=nil then trip.suppliedBase,trip.suppliedKind,trip.suppliedRow=base,kind,row end
+                    if base~=nil then
+                        trip.suppliedBase,trip.suppliedKind,trip.suppliedRow=base,kind,row
+                        trip.suppliedEndpointOnly=chain==nil and kind=="endpoint"
+                    end
                 end
                 trip.key = trip.side and factor and chain and id(tonumber(build))
                     and table.concat({build, trip.side, boost, chain}, ":") or nil
@@ -1282,9 +1289,18 @@ end
 -- No lookups from a rejected/ambiguous chart and no learned ID/key.
 function nativeSelection.nameLabel(name,side)
     local label=name:match("^[^,]+")
-    -- 71619 station 25 uses native Crossroads, The Barrens while
-    -- the supplied workbook calls the same station The Crossroads.
-    return label=="Crossroads" and side=="Horde" and "The Crossroads" or label
+    -- Exact station-name aliases from the already verified 71619
+    -- directed-leg registry and supplied workbook, scoped by faction.
+    -- Nighthaven remains separate from the ordinary Moonglade node.
+    if side=="Alliance" then
+        if label=="Theramore" then return "Theramore Isle" end
+        if label=="Feathermoon" then return "Feathermoon Stronghold" end
+    elseif side=="Horde" then
+        if label=="Crossroads" then return "The Crossroads" end
+        if label=="Grom'gol" then return "Grom'gol Base Camp" end
+    end
+    if label=="Moonglade" and (side=="Alliance" or side=="Horde") then return "Lake Elune'ara" end
+    return label
 end
 function nativeSelection.uniqueName(row,slots,side)
     local label=nativeSelection.nameLabel(row.name,side)
@@ -1308,6 +1324,16 @@ function nativeSelection.nameEstimate(a,d,slots,side,directOnly)
         end
     end
     if matched and leg then return value end
+    -- Named new native stations can resolve a supplied TBD label without
+    -- conflating the two separate Nordrassil IDs. This provides only a
+    -- display receipt and never allocates a saved numeric identity.
+    if priority==0 and not directOnly and type(NQT.GetSuppliedTaxiNameNode)=="function"
+        and type(NQT.GetSuppliedTaxiEstimate)=="function" then
+        local fromID,toID=NQT.GetSuppliedTaxiNameNode(side,from),NQT.GetSuppliedTaxiNameNode(side,to)
+        if id(fromID) and id(toID) and fromID~=toID then
+            return NQT.GetSuppliedTaxiEstimate(side,fromID,toID,nil,true)
+        end
+    end
 end
 -- Preserve native numeric identity where every leg is present; a names-
 -- only route can provide a nominal estimate, but cannot record a ride.
@@ -2043,6 +2069,7 @@ local function take(slot)
             end
         elseif not fallbackMulti and not exact and not fullBefore and not id(fallbackProof.map) then
             pending.suppliedBase=nativeSelection.nameEstimate(fallbackFrom,fallbackTo,fallbackSlots,fallbackProof.side)
+            pending.suppliedEndpointOnly=pending.suppliedBase~=nil
         end
         current,dormant,resumeProbe=nil,nil,nil
         nativeSelection.board=nil

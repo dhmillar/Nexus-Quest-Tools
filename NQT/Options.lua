@@ -161,6 +161,7 @@ local function updateState()
     -- settings refresh reports a client error.
     if AT.RefreshKillToLevel then AT.RefreshKillToLevel() end
     if AT.RefreshGatherer then AT.RefreshGatherer() end
+    if AT.RefreshGathererRouteOverlays then AT.RefreshGathererRouteOverlays() end
     if AT.RefreshEscortConfirm then AT.RefreshEscortConfirm() end
     if AT.CancelTrainerRankPrompt and not AT.db.enabled then AT.CancelTrainerRankPrompt() end
     if AT.RefreshMapCoordinates then AT.RefreshMapCoordinates() end
@@ -706,6 +707,10 @@ local function buildPanel()
                 if AT.RefreshEscortConfirm then AT.RefreshEscortConfirm() end
                 refreshPanel();return
             end
+            if key=="gathererRouteOverlays" then
+                if AT.RefreshGathererRouteOverlays then AT.RefreshGathererRouteOverlays() end
+                refreshPanel(); return
+            end
             if key=="gathererEnabled" or key=="gathererQuestObjects" or key=="gathererLootables" then
                 if key=="gathererEnabled" and checked and was~=true and AT.PrepareGathererEnable then
                     AT.PrepareGathererEnable()
@@ -1203,7 +1208,9 @@ local function buildPanel()
     option(general,"dungeonFinderTools","Enable LFG Filters",-494,
         "Show NQT's role, class, search and zone filters beside Group Finder for dungeons and raids. Turn off to use Blizzard's results alone.",305,245)
     option(gather,"gathererEnabled","Enable Gatherer",-25,
-        "Highlight nearby native gathering objects for learned Herbalism and/or Mining. On your first Enable click, requests the native Interact feed; restores owned settings when disabled. Off by default.")
+        "Highlight nearby native gathering objects for learned Herbalism and/or Mining. On your first Enable click, requests the native Interact feed; restores owned settings when disabled. Off by default.",19,245)
+    option(gather,"gathererRouteOverlays","Route Overlays",-25,
+        "Show dashed herbalism guide paths on the world map and minimap. Independent of gathering-object markers and quest routes. Off by default.",305,245)
 
     for i,spec in ipairs({{"arrow","Bouncing arrow"},{"circle","Red circle"},{"triangle","Green triangle"}}) do
         local key=spec[1]

@@ -89,6 +89,7 @@ local defaults = {
     smartShiftCat = false,
     smartShiftTravel = false,
     gathererEnabled = false,
+    gathererRouteOverlays = false,
     groupEscortConfirm = true,
     gathererStyle = "arrow",
     gathererMarkerSize = 112,
@@ -736,6 +737,7 @@ local function startModules()
     safeInit("Smart Buff", AT.InitSmartBuff)
     safeInit("Druid Smart Shift", AT.InitSmartShift)
     safeInit("Gatherer", AT.InitGatherer)
+    safeInit("Gatherer route overlays", AT.InitGathererRouteOverlays)
     safeInit("Group escort confirmation", AT.InitEscortConfirm)
     safeInit("Character gear", AT.RefreshCharacterGear)
     safeInit("Character stats", AT.RefreshCharacterStats)

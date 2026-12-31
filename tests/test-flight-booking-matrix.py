@@ -46,6 +46,12 @@ a=scenario('nativeMultiTBD');assert 'TBD · recording flight' in a and '71619:Ho
 assert scenario('nativeMultiTBDEarly').endswith('/ saved ')
 a=scenario('nativeMultiExpired');assert 'Estimate elapsed · still in flight' in a and 'Duration unavailable' not in a,a
 print('PASS exact multi-leg native slot receipt, alternate routes, partial/names-only chart, ordinary zero redundancy, positive conflicts, unknown route learning and elapsed estimate')
+for mode in ('nativeMultiEndpointOverride','nativeMultiEndpointLabels'):
+    a=scenario(mode);assert 'Flying to Theramore, Dustwallow Marsh' in a and '~13:00' in a,(mode,a)
+a=scenario('nativeMultiEndpointTBD');assert 'TBD · recording flight' in a and '71619:Alliance:0:2>5>3276>71>74=80.2' in a and '1:20' in a and '~4:15' not in a,a
+assert scenario('nativeMultiEndpointTBDEarly').endswith('/ saved ')
+a=scenario('nativeMultiEndpointMissing');assert 'Estimated endpoint time remaining' in a and '~6:21' in a,a
+print('PASS known actual itinerary overrides workbook endpoint; unmeasured interior blocks endpoint; actual TBD learns and replays')
 assert scenario('noclick')=='no request'
 print('PASS booking edge cases, same-route learned TBD replay, early landing, no selection, contradictory and opaque data')
 sys.exit(bool(errors))

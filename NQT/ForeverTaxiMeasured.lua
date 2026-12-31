@@ -1148,8 +1148,16 @@ for side,bank in pairs(suppliedTaxiBySide) do
 end
 function NQT.GetSuppliedTaxiNameNode(side,label)
     local bank=suppliedNameNodes[side]
-    local node=bank and bank[label]
+    if not bank then return end
+    local node=bank[label]
     if type(node)=="number" then return node end
+    -- Positively identified native names of the new TBD stations are
+    -- distinct even where the supplied region label is ambiguous. This
+    -- lookup is only consumed by display-only native-label estimates.
+    if label=="Summit of Eternity" then return 559 end
+    if label=="Tainted Foothills" then return 3242 end
+    if side=="Alliance" and label=="Farholde Keep" then return 3276 end
+    if side=="Horde" and label=="Rog'mar" then return 3203 end
 end
 
 -- Name-based nominal receipts may add only verified direct spreadsheet
@@ -1163,10 +1171,11 @@ end
 
 -- The spreadsheet records endpoint travel times, not intermediate waypoints.
 -- A direct edge time is never used for a different multi-leg route.
--- A listed non-direct endpoint time is an estimate for that selected trip.
--- Positive native booking endpoints may support a labelled endpoint
--- estimate while interior slots settle; never a recording key.
--- Any TBD endpoint or leg prevents a speculative countdown until measured.
+-- A non-direct workbook endpoint time is a labelled fallback only; it
+-- cannot override the durations of a positively witnessed full itinerary.
+-- Positive native booking endpoints may support a labelled estimate while
+-- interior slots settle. Any TBD endpoint or leg blocks that fallback
+-- until an actual, complete ride has been measured.
 function NQT.GetSuppliedTaxiEstimate(side, from, to, chain, confirmedEndpoints)
     local bank=suppliedTaxiBySide[side]
     if not bank or type(from)~="number" or type(to)~="number" or from==to then return end
@@ -1186,8 +1195,8 @@ function NQT.GetSuppliedTaxiEstimate(side, from, to, chain, confirmedEndpoints)
     end
     if #ids<2 or ids[1]~=from or ids[#ids]~=to or table.concat(ids,">")~=chain then return end
     if row and row[1]==false then return false,"tbd",row[3] end
-    if row and (#ids==2 or row[2]==false) then return row[1],"endpoint",row[3] end
     if newStation(from) or newStation(to) then return false,"tbd" end
+    if row and #ids==2 then return row[1],"endpoint",row[3] end
     local total,mixed=0,false
     for i=2,#ids do
         local fromID,toID=ids[i-1],ids[i]
@@ -1208,4 +1217,8 @@ function NQT.GetSuppliedTaxiEstimate(side, from, to, chain, confirmedEndpoints)
         end
     end
     if total and total>=5 and total<=5400 then return total,mixed and "mixed" or "legs" end
+    -- Every actual leg was checked for explicit TBD first. A known
+    -- endpoint estimate may still be useful when a nominal leg is absent,
+    -- but never treat it as a measured or exact itinerary duration.
+    if row and row[2]==false and type(row[1])=="number" then return row[1],"endpoint-fallback",row[3] end
 end

@@ -1,8 +1,11 @@
 local ROOT,mode,route=...
 local nativeMulti=type(mode)=="string" and mode:match("^nativeMulti")~=nil
 local legacyNoGlobal=mode=="nativeLegacyNoGlobal" or mode=="nativeMultiNoGlobal"
-local chartMulti=mode=="nativeMultiPartial" or mode=="nativeMultiIDs" or mode=="nativeMultiTBD" or mode=="nativeMultiTBDEarly" or mode=="nativeMultiRefusedChart"
-local multiCount=mode=="nativeMultiViaTaurajo" and 5 or (mode=="nativeMultiIDs" or mode=="nativeMultiDuplicate") and 4 or 3
+local endpointOverride=mode=="nativeMultiEndpointOverride" or mode=="nativeMultiEndpointLabels"
+local endpointTBD=mode=="nativeMultiEndpointTBD" or mode=="nativeMultiEndpointTBDEarly"
+local endpointFallback=mode=="nativeMultiEndpointMissing"
+local chartMulti=mode=="nativeMultiEndpointOverride" or endpointFallback or endpointTBD or mode=="nativeMultiPartial" or mode=="nativeMultiIDs" or mode=="nativeMultiTBD" or mode=="nativeMultiTBDEarly" or mode=="nativeMultiRefusedChart"
+local multiCount=(mode=="nativeMultiViaTaurajo" or endpointTBD) and 5 or (mode=="nativeMultiIDs" or mode=="nativeMultiDuplicate") and 4 or 3
 local now=1000; local taxi=false; local board=false; local mute=false; local opened=true; local saved={}; local timers={}; local frames={}; local hooks={}; local visibleChart=1414;local secret={}; local selectSlot=2
 local A={char={}, db={enabled=true,flightTimerEnabled=true}}
 local Obj={}
@@ -49,7 +52,7 @@ function GetLocale() return 'enUS' end
 function GetBuildInfo() return '1.60.1','71619','',16001 end
 function GetTime() return now end; GetTimePreciseSec=GetTime
 function UnitOnTaxi() return taxi end
-function UnitFactionGroup() return route and route.side or 'Horde' end
+function UnitFactionGroup() return (endpointOverride or endpointTBD or endpointFallback) and 'Alliance' or route and route.side or 'Horde' end
 function UnitGUID() return 'Player-1-ABCDEF' end
 function UnitIsDeadOrGhost() return false end
 function InCombatLockdown() return false end
@@ -65,6 +68,8 @@ if nativeMulti then
  if mode=="nativeMultiDuplicate" then names[4]=names[3] end
  if mode=="nativeMultiCrossroads" then ids[3]=25;names[3]="Crossroads, The Barrens";ids[1]=77;names[1]="Camp Taurajo, The Barrens" end
  if mode=="nativeMultiMixed" then ids[3]=25;names[3]="Crossroads, The Barrens" end
+ if endpointOverride or endpointFallback then ids={28,32,26};names={"Astranaar, Ashenvale","Theramore, Dustwallow Marsh","Auberdine, Darkshore"};if endpointFallback then ids[3]=999900;names[3]="Unmeasured Station" end end
+ if endpointTBD then ids={2,74,5,3276,71};names={"Stormwind, Elwynn","Thorium Point, Searing Gorge","Lakeshire, Redridge","Farholde Keep, Riverglades","Morgan's Vigil, Burning Steppes"} end
  if mode=="nativeMultiViaTaurajo" then ids={42,23,30,77,25};names={"Camp Mojache, Feralas","Orgrimmar, Durotar","Freewind Post, Thousand Needles","Camp Taurajo, The Barrens","Crossroads, The Barrens"} end
  if mode=="nativeMultiTBD" or mode=="nativeMultiTBDEarly" then ids={17,3203,21,999900};names={"Hammerfall, Arathi","Rog'mar, Riverglades","Kargath, Badlands","Other Station"} end
 end
@@ -72,15 +77,15 @@ function GetTaxiMapID() if (mode=="nativeLabelsOnly" or legacyNoGlobal or native
 function NumTaxiNodes() return board and not mute and (nativeMulti and multiCount or 3) or 0 end
 function TaxiNodeName(slot) if board and not mute then return (mode=="alias" or mode=="classicalias") and names[slot]:match("^[^,]+") or names[slot] end return nil end
 function TaxiNodeGetType(slot) if board and not mute then return slot==1 and 'CURRENT' or slot==3 and mode=='nativeMultiDistant' and 'DISTANT' or 'REACHABLE' end return 'NONE' end
-function GetNumRoutes(slot) if nativeMulti and slot==2 then if not board then return mode=="nativeMultiConflict" and 1 or 0 end;return mode=="nativeMultiViaTaurajo" and 4 or 2 end; if mode=="hopconflict" and mute and slot==2 then return 1 end; if board and not mute and slot>1 and mode~='partial' and mode~='tbd' and mode~='tbdEarly' then return (mode=="multihop" or mode=="hopconflict") and slot==2 and 2 or 1 end return 0 end
+function GetNumRoutes(slot) if nativeMulti and slot==2 then if not board then return mode=="nativeMultiConflict" and 1 or 0 end;return (mode=="nativeMultiViaTaurajo" or endpointTBD) and 4 or 2 end; if mode=="hopconflict" and mute and slot==2 then return 1 end; if board and not mute and slot>1 and mode~='partial' and mode~='tbd' and mode~='tbdEarly' then return (mode=="multihop" or mode=="hopconflict") and slot==2 and 2 or 1 end return 0 end
 function TaxiGetNodeSlot(slot,leg,source) if nativeMulti and slot==2 and board then
- if mode=='nativeMultiViaTaurajo' then local order={1,3,4,5,2};return source and order[leg] or order[leg+1] end
+ if mode=='nativeMultiViaTaurajo' or endpointTBD then local order={1,3,4,5,2};return source and order[leg] or order[leg+1] end
  if mode=='nativeMultiSecret'  and leg==1 and not source then return secret end
  if mode=='nativeMultiMissing' and (leg==1 and not source or leg==2 and source) then return nil end
  if mode=='nativeMultiZeroMissing' and (leg==1 and not source or leg==2 and source) then return 0 end
  if mode=='nativeMultiZeroRedundant' and leg==1 and not source then return 0 end
  if leg==1 then return source and 1 or 3 else return source and 3 or 2 end end; if board and not mute and mode~='partial' and mode~='tbd' and mode~='tbdEarly' then if (mode=="multihop" or mode=="hopconflict") and slot==2 then if leg==1 then return source and 1 or 3 else return source and 3 or 2 end end;return source and 1 or slot end end
-C_TaxiMap={GetAllTaxiNodes=function(map) if mode=="opaque" and mute or mode=="nativeMultiRefusedChart" then return secret end;local r={}; if board and not mute and mode~='classic' and mode~='classicalias' and mode~='classicambiguous' then for s=1,3 do r[s]={nodeID=ids[s],slotIndex=s,name=names[s],state=s==1 and 0 or 1,isMapLayerTransition=false} end end; if (mode=="nativePartial" or mode=="nativeMultiPartial") and board and not mute then r[3]={state=2} end; if mode=="nativeMultiIDs" and board and not mute then r[4]={state=2} end; if (mode=="nativeMultiTBD" or mode=="nativeMultiTBDEarly") and board and not mute then r[4]={state=2} end;return r end, GetTaxiNodesForMap=function(map) local r={}; for s=1,3 do r[s]={nodeID=ids[s],name=names[s],faction=UnitFactionGroup()=='Horde' and 1 or 2} end; if mode=='classicambiguous' then r[4]={nodeID=3203,name=names[2],faction=1} end; return r end}
+C_TaxiMap={GetAllTaxiNodes=function(map) if mode=="opaque" and mute or mode=="nativeMultiRefusedChart" then return secret end;local r={}; if board and not mute and mode~='classic' and mode~='classicalias' and mode~='classicambiguous' then for s=1,(endpointTBD and 5 or 3) do r[s]={nodeID=ids[s],slotIndex=s,name=names[s],state=s==1 and 0 or 1,isMapLayerTransition=false} end end; if (mode=="nativePartial" or mode=="nativeMultiPartial") and board and not mute then r[3]={state=2} end; if mode=="nativeMultiIDs" and board and not mute then r[4]={state=2} end; if (mode=="nativeMultiTBD" or mode=="nativeMultiTBDEarly") and board and not mute then r[4]={state=2} end;return r end, GetTaxiNodesForMap=function(map) local r={}; for s=1,3 do r[s]={nodeID=ids[s],name=names[s],faction=UnitFactionGroup()=='Horde' and 1 or 2} end; if mode=='classicambiguous' then r[4]={nodeID=3203,name=names[2],faction=1} end; return r end}
 local function event(e,... ) for _,f in ipairs(frames) do if f.events[e] and f.scripts.OnEvent then f.scripts.OnEvent(f,e,...) end end end
 function TakeTaxiNode(slot) if mode=='normal' or mode=='nativeLabelsOnly' or mode=='nativePartial' or mode=='nativeLegacyNoGlobal' or nativeMulti then board=false;event('TAXIMAP_CLOSED') elseif (mode=='status' or mode=='statusnochart') then mute=true;event('TAXI_NODE_STATUS_CHANGED');board=false;event('TAXIMAP_CLOSED') elseif mode=='long' or mode=='nochart' or mode=='partial' or mode=='contradict' or mode=='alias' or mode=='wrongscope' or mode=='opaque' or mode=='tbd' or mode=='tbdEarly' or mode=='classic' or mode=='classicalias' or mode=='classicambiguous' or mode=='multihop' or mode=='hopconflict' then mute=true; if mode=='wrongscope' then visibleChart=1415 end; if mode=='contradict' then mute=false; ids[2]=80; names[2]='Ratchet, The Barrens' end end end
 function TaxiRequestEarlyLanding()end
@@ -105,15 +110,15 @@ now=now+.2; for _,f in ipairs(frames) do if f.scripts.OnUpdate then f.scripts.On
 if mode=="nativeMultiExpired" then now=now+477; for _,f in ipairs(frames) do if f.scripts.OnUpdate then f.scripts.OnUpdate(f,.2) end end end
 local texts={};for _,f in ipairs(frames) do if type(f.text)=='string' then texts[#texts+1]=f.text end end
 local result=table.concat(texts,' | ')
-if mode=='tbd' or mode=='tbdEarly' or mode=='nativeMultiTBD' or mode=='nativeMultiTBDEarly' or mode=='nativeMultiIDs' or mode=='nativeMultiLabelLearning' then
- if mode=='tbdEarly' or mode=='nativeMultiTBDEarly' then TaxiRequestEarlyLanding() end
+if mode=='tbd' or mode=='tbdEarly' or mode=='nativeMultiTBD' or mode=='nativeMultiTBDEarly' or mode=='nativeMultiIDs' or mode=='nativeMultiLabelLearning' or endpointTBD then
+ if mode=='tbdEarly' or mode=='nativeMultiTBDEarly' or mode=='nativeMultiEndpointTBDEarly' then TaxiRequestEarlyLanding() end
  now=now+80; taxi=false;event('PLAYER_CONTROL_GAINED')
  for _,f in ipairs(frames) do if f.scripts.OnUpdate then f.scripts.OnUpdate(f,.2) end end
  now=now+.6;for _,f in ipairs(frames) do if f.scripts.OnUpdate then f.scripts.OnUpdate(f,.6) end end
  local rows=AutoTrackDB.foreverTaxiTimes and AutoTrackDB.foreverTaxiTimes.byRoute
  local keys={};for k,v in pairs(rows or {}) do keys[#keys+1]=k..'='..v.a end
  result=result..' / saved '..table.concat(keys,',')
- if (mode=='tbd' or mode=='nativeMultiTBD') and #keys==1 then
+ if (mode=='tbd' or mode=='nativeMultiTBD' or mode=='nativeMultiEndpointTBD') and #keys==1 then
   mute=false;board=true;event('TAXIMAP_OPENED',1);TakeTaxiNode(2);if board then board=false;event('TAXIMAP_CLOSED')end
   now=now+.05;taxi=true;event('PLAYER_CONTROL_LOST');now=now+.2;for _,f in ipairs(frames) do if f.scripts.OnUpdate then f.scripts.OnUpdate(f,.2)end end
   local nextTexts={};for _,f in ipairs(frames) do if type(f.text)=='string' then nextTexts[#nextTexts+1]=f.text end end
