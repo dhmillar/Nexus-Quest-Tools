@@ -3,15 +3,22 @@ local _, root=...
 root=root or "."
 local function check(b,msg) assert(b,msg) end
 local AT={db={enabled=true,gathererEnabled=false,gathererRouteOverlays=false}}
-local frames,regionCount,shows,hides,writes={},0,0,0,0
+local frames,regionCount,shows,hides,writes,levelWrites={},0,0,0,0,0
 local secret={}
 issecretvalue=function(v) return v==secret end
 local function frame(parent)
     local x={parent=parent,shown=true,w=1002,h=668,lines={},scripts={}}
     function x:SetAllPoints(p) self.parent=p end
     function x:EnableMouse(b) check(b==false,"overlay mouse capture") end
-    function x:GetFrameLevel() return 1 end
-    function x:SetFrameLevel(v) self.level=v end
+    function x:GetFrameLevel() return self.level or 1 end
+    function x:SetFrameLevel(v) self.level=v;levelWrites=levelWrites+1 end
+    function x:GetFrameStrata() return self.strata or "MEDIUM" end
+    function x:SetFrameStrata(v) self.strata=v end
+    function x:GetEffectiveAlpha() return (self.alpha or 1)*(self.parent and self.parent:GetEffectiveAlpha() or 1) end
+    function x:GetParent() return self.parent end
+    function x:GetRect() return self.left or 0,self.bottom or 0,self.w,self.h end
+    function x:GetEffectiveScale() return self.scale or 1 end
+    function x:IsShown() return self.shown end
     function x:IsVisible() return self.shown end
     function x:GetWidth() return self.w end
     function x:GetHeight() return self.h end
@@ -174,6 +181,90 @@ inst=true;step();check(not active(Minimap) and active(canvas),"instance suppress
 inst=false;worldID=99999;step();check(not active(canvas) and active(Minimap),"unlisted world chart renders old route")
 worldID=secret;current=secret;step();check(not active(canvas) and not active(Minimap),"secret chart should not draw")
 current,worldID=1411,1411;x,y=durotar[1],durotar[2];step()
+
+-- Source-modeled OpenMap 0.8.19.2: OwnViewStart leaves stock map visible by
+-- IsVisible yet sets Child alpha to zero and shows its own separate canvas.
+-- The old .2565 overlay stays attached to invisible stock art.
+local port=frame()
+port.w,port.h=1002,668
+local own=frame(port)
+local pad=frame(port)
+local showing="false"
+local ownOn=false
+local artTop=150
+local ownLevel=175
+local padWorld=947
+local worldProjectReads=0
+local zoneOffset={}
+for id in pairs(AT.GatherRouteData) do zoneOffset[id]=id==1411 and 0 or 10+id/1000 end
+local om={
+ OwnViewOn=function()return ownOn end,
+ OwnCanvas=function()if ownOn then return own,1,ownLevel,"HIGH" end end,
+ DungeonViewShown=function()return false end,
+ PadViewShown=function()return showing=="pad" end,
+}
+OpenMap={GetModule=function(_,name)check(name=="worldmap","incorrect module");return om end}
+OpenMapAPI={
+ major=1,version=7,
+ Showing=function()return showing=="false" and false or showing end,
+ IsStitched=function()return showing=="stitched" end,
+ ArtTopLevel=function()return artTop end,
+ GetPadMap=function()return pad,padWorld,.5,.5,1 end,
+ WorldFromMap=function(id,u,v) worldProjectReads=worldProjectReads+1;local dx=zoneOffset[id];if dx then return (dx+u)/20,v/20 end end,
+ MapFromWorld=function(id,u,v)if zoneOffset[id] then return u*20-zoneOffset[id],v*20 end end,
+}
+WorldMapFrame.ScrollContainer=port
+canvas.w,canvas.h=1002,668
+current,worldID=1411,1411;x,y=durotar[1],durotar[2]
+step();validateWorld(active(canvas));local stockOwner=active(canvas)
+local originalMini=active(Minimap)
+-- Model the real takeover: stock alpha=0, not hidden.
+showing="stitched";ownOn=true;canvas.alpha=0;step()
+check(not active(canvas) and active(own),"OpenMap own view takeover lost visible route")
+local ownOwner=active(own)
+check(ownOwner:GetFrameStrata()=="HIGH" and ownOwner:GetFrameLevel()>artTop,"route beneath stitched art")
+check(active(Minimap)==originalMini,"world-map takeover changed minimap owner")
+local ownCount=count(ownOwner);local once=worldProjectReads;local alloc=regionCount;local writeCount=writes;local lw=levelWrites
+for i=1,100 do step() end
+check(worldProjectReads==once and regionCount==alloc and writes==writeCount and levelWrites==lw,"stationary provider consumed work")
+artTop=210;step();check(ownOwner:GetFrameLevel()>210 and count(ownOwner)==ownCount,"late art level obscured route")
+ownOwner:Hide();step();check(ownOwner.shown and count(ownOwner)==ownCount,"cached shown flag ignored native Hide")
+-- An alternate world host refusing the frame-level write must not block
+-- normal minimap movement, and a subsequent permitted repaint recovers.
+artTop=225
+local levelSetter=ownOwner.SetFrameLevel
+ownOwner.SetFrameLevel=function()error("simulated native refusal")end
+local beforePlayer=playerCalls;x=x+.0002;step()
+check(playerCalls>beforePlayer and active(Minimap)==originalMini,"world write refusal blocked minimap")
+ownOwner.SetFrameLevel=levelSetter;step()
+check(active(own)==ownOwner and ownOwner:GetFrameLevel()>225,"world write recovery failed")
+
+-- A pan scales/translates the canvas outside the viewport; only clipped
+-- dashes are visible, with original static geometry and no new projection.
+own.left,own.bottom=-100,-40;port.w,port.h=650,450;step()
+check(active(own)==ownOwner and worldProjectReads==once,"pan recreated or reprojected the map")
+for _,l in ipairs(ownOwner.lines) do if l.shown then
+    check(l.x>=100-.001 and l.X>=100-.001 and l.x<=750+.001 and l.X<=750+.001,"panned world x spill")
+    check(l.y>=-628-.001 and l.Y>=-628-.001 and l.y<=-178+.001 and l.Y<=-178+.001,"panned world y spill")
+end end
+-- Stitched on stock canvas instead of OwnCanvas: art and root revalidated.
+port.w,port.h=1002,668;own.left,own.bottom=0,0
+ownOn=false;canvas.alpha=1;step();check(active(canvas)==stockOwner and not active(own),"stitched on stock not recovered")
+check(stockOwner:GetFrameLevel()>artTop,"stock stitched art occlusion")
+-- Controller map API7 uses the full stitched world canvas.
+showing="pad";canvas.alpha=0;step();check(active(pad) and not active(canvas),"pad view lost route")
+local padOwner=active(pad);check(padOwner:GetFrameLevel()>artTop,"pad beneath map art")
+-- Dungeon view is positively identified even when the native outdoor chart ID remains.
+om.DungeonViewShown=function()return true end;step();check(not active(pad) and active(Minimap)==originalMini,"dungeon drew outdoor route")
+om.DungeonViewShown=function()return false end;step();check(active(pad)==padOwner,"controller map reopen allocated new bank")
+-- Returning to Blizzard's map restores the original bank.
+showing="false";canvas.alpha=1;step();check(active(canvas)==stockOwner and not active(pad),"stock restore failed")
+-- Unknown coordinates are not drawn through invisible stock surface.
+showing="stitched";ownOn=true;canvas.alpha=0;om.OwnCanvas=function()return nil end;step()
+check(not active(canvas) and not active(own),"missing OpenMap canvas drew on transparent stock")
+-- Disabling stops all work with even a visible alternative frame.
+OpenMapAPI=nil;OpenMap=nil;canvas.alpha=1;step()
+
 AT.db.enabled=false;AT.RefreshGathererRouteOverlays();check(not driver.scripts.OnUpdate and not active(canvas) and not active(Minimap),"global pause")
 local c=playerCalls
 for i=1,60 do step() end

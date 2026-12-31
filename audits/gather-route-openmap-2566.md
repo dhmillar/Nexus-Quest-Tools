@@ -1,0 +1,14 @@
+# Gatherer route overlays: OpenMap visible canvas regression (1.5.2566)
+
+Live feedback: the new guide overlays appeared on the world map and then disappeared; the minimap stayed visible so far. This does not establish the exact live surface state. Read-only inspection confirmed installed OpenMap v0.8.19.2 and its API major 1, version 7. Its OwnViewStart and PadView source set Blizzard's scroll child alpha to zero while an alternate canvas is visible. The old GatherRouteOverlays renderer attached only to WorldMapFrame:GetCanvas() and did not inspect effective alpha or another active surface. That exact failure mechanism is reproduced without running the game.
+
+Installed source verified by SHA-256:
+- API.lua: 6faac44e93463091b2a03e66821f75ffc6ae60959a64fe38eeBE72cf782f5eb1
+- Map/OwnView.lua: 17ad89b812526db582d44ba637e7d906c35d912b437e7177d1444bb8766cf42b
+- Map/PadView.lua: b62d0d5f722dea14b208536016b51c233e6403134b179526e3038474bc83f4b4
+
+Public source: https://github.com/openmap-world/openmap . Native MapCanvas reference Gethe forever pin 2b3f09328bec9bc7ccc08aa3a15090d0307d86ac. No third-party code was copied. Native source establishes GetCanvas returns ScrollContainer.Child and native detail layers can refresh asynchronously.
+
+Correction: discover the actual visible map via OpenMapAPI.Showing/IsStitched, OwnViewOn/OwnCanvas, and version 7 GetPadMap. Parent only private overlay frames on its documented native-aligned or world rectangle. Reproject known outdoor guide coordinates using public WorldFromMap / MapFromWorld; same-chart coordinates are unchanged. Reject missing/zero-alpha/secret host, clip stitched and pad routes to measured viewport, and suppress a positively identified dungeon surface. Cache the projected route once per chart and API identity; only viewport changes reclip the line pool. Maintain level above reported art, recheck actual owned frame visibility, isolate world paint refusal so minimap remains independent. No OpenMap setting, native map art, pins, alpha, or quest routing is modified.
+
+Negative: exact .2565 with source-modeled stock alpha-zero/OwnCanvas takeover fails "OpenMap own view takeover lost visible route". Candidate passes this case, visible native-to-own-to-stock stitched-to-pad-to-dungeon-to-pad-to-stock handoff, late art-level increase, explicit external hide, native world write refusal / minimap continuity and recovery, viewport pan clipping, unavailable own host and disabled lifecycle; 100 stationary provider ticks produce zero projection calls, line writes, allocations or level writes. All 18 original guide charts, 22 paths and 1,361 source vertices preserved; minimap projection and draw code byte-for-byte equal to .2565. All fixture tests synthetic native-frame test only, no WoW launch, process, or SavedVariables access. Actual gameplay verification remains outstanding.

@@ -130,21 +130,176 @@ end
 local function routes(map)
     if finite(map) and AT.GatherRouteData then return AT.GatherRouteData[map] end
 end
+-- OpenMap v0.8.19.2 (API 7) can make the stock scroll child transparent
+-- while its visible stitched or controller map takes over. Read only its
+-- exposed map/projection functions; never change the map or another addon's
+-- frame, alpha, settings, or pins. A successful overlay has its own bank.
+local function readMany(f,...)
+    if not ordinary(f) or type(f)~="function" then return end
+    local ok,a,b,c,d,e=pcall(f,...)
+    if ok and ordinary(a) and ordinary(b) and ordinary(c) and ordinary(d) and ordinary(e) then
+        return a,b,c,d,e
+    end
+end
+local function shownSurface(host)
+    if not usable(host) or get(host,"IsVisible")~=true then return false end
+    local getter=member(host,"GetEffectiveAlpha") or member(host,"GetAlpha")
+    if getter then
+        local a=read(getter,host)
+        if not finite(a) or a<=0 then return false end
+    end
+    return true
+end
+local function worldSurface(m,id)
+    local host=get(m,"GetCanvas")
+    local port=member(m,"ScrollContainer")
+    local api=OpenMapAPI
+    if ordinary(api) and type(api)=="table" and member(api,"major")==1 then
+        local mod=get(OpenMap,"GetModule","worldmap",true)
+        if read(member(mod,"DungeonViewShown"))==true then return end
+        local version=member(api,"version")
+        local showing
+        if finite(version) and version>=6 then showing=read(member(api,"Showing")) end
+        local art=read(member(api,"ArtTopLevel"))
+        if showing=="pad" then
+            local pad,chart=readMany(member(api,"GetPadMap"))
+            if shownSurface(pad) and finite(art) and ordinary(chart) and chart~=nil then
+                return pad,get(pad,"GetParent"),"pad",api,art,nil,chart
+            end
+            return
+        end
+        local stitched=showing=="stitched" or (showing==nil and read(member(api,"IsStitched"))==true)
+        if stitched then
+            if read(member(mod,"OwnViewOn"))==true then
+                local own,scale,pinLevel,strata=readMany(member(mod,"OwnCanvas"))
+                if shownSurface(own) and finite(scale) and scale>0 and finite(pinLevel)
+                    and type(strata)=="string" and finite(art) then
+                    return own,get(own,"GetParent") or port,"stitched",api,art,pinLevel,id,strata
+                end
+                -- Positive alternate ownership is not permission to paint
+                -- a transparent stock canvas during the handoff.
+                return
+            end
+            if shownSurface(host) and finite(art) then
+                return host,port,"stitched",api,art,nil,id
+            end
+            return
+        end
+        if read(member(mod,"PadViewShown"))==true or read(member(mod,"OwnViewOn"))==true then return end
+    end
+    if shownSurface(host) then return host,port,"stock",nil,nil,nil,id end
+end
+local function rectClip(x,y,X,Y,l,b,r,t)
+    local lo,hi=0,1
+    for axis=1,2 do
+        local a,d,mn,mx=x,X-x,l,r
+        if axis==2 then a,d,mn,mx=y,Y-y,b,t end
+        if abs(d)<1e-7 then
+            if a<mn or a>mx then return end
+        else
+            local p,q=(mn-a)/d,(mx-a)/d
+            lo=max(lo,min(p,q));hi=min(hi,max(p,q))
+            if hi<=lo then return end
+        end
+    end
+    return lo,hi
+end
+local function viewport(host,port,w,h,kind)
+    if kind=="stock" then return 0,-h,w,0 end
+    if not shownSurface(port) then return end
+    local hl,hb,hw,hh=readMany(member(host,"GetRect"),host)
+    local pl,pb,pw,ph=readMany(member(port,"GetRect"),port)
+    local hs,ps=get(host,"GetEffectiveScale"),get(port,"GetEffectiveScale")
+    if not (finite(hl) and finite(hb) and finite(hw) and finite(hh) and hw>0 and hh>0
+        and finite(pl) and finite(pb) and finite(pw) and finite(ph) and pw>0 and ph>0
+        and finite(hs) and hs>0 and finite(ps) and ps>0) then return end
+    local l,r=pl*ps/hs-hl,(pl+pw)*ps/hs-hl
+    local b,t=pb*ps/hs-(hb+hh),(pb+ph)*ps/hs-(hb+hh)
+    -- The stitched canvas extends beyond its native chart rectangle. Do not
+    -- clip it to 0..1; clip only to the actual on-screen viewport.
+    if kind=="pad" then l,b,r,t=max(0,l),max(-h,b),min(w,r),min(0,t) end
+    if l<r and b<t then return l,b,r,t end
+end
+local function projectWorld(bank,kind,api,id,chart)
+    if kind=="stock" then return routes(id) end
+    local forward=member(api,"WorldFromMap")
+    local inverse=member(api,"MapFromWorld")
+    if type(forward)~="function" or (kind=="stitched" and type(inverse)~="function") then return end
+    -- Cache the exact route transformation while the visible host projection
+    -- is unchanged. MapFromWorld accepts ordinary normalized world coordinates
+    -- beyond the host zone. Unsupported charts never produce guessed paths.
+    if bank.projectKind==kind and bank.projectAPI==api and bank.projectID==id
+        and bank.projectChart==chart and bank.projectForward==forward and bank.projectInverse==inverse
+        and bank.projectData then return bank.projectData end
+    local data={}
+    for src,paths in pairs(AT.GatherRouteData or {}) do
+        for _,path in ipairs(paths) do
+            local result,valid={},true
+            if kind=="stitched" and src==chart then
+                -- OwnCanvas is explicitly measured as the current native host
+                -- chart's rectangle. Its same-chart points require no projection.
+                result=path
+            else
+            for i=1,#path-1,2 do
+                local u,v=read(forward,src,path[i],path[i+1])
+                if finite(u) and finite(v) and kind=="stitched" then u,v=read(inverse,chart,u,v) end
+                if not (finite(u) and finite(v) and abs(u)<100 and abs(v)<100) then valid=false;break end
+                result[#result+1]=u;result[#result+1]=v
+            end
+            end
+            if valid and #result>=4 then data[#data+1]=result end
+        end
+    end
+    if #data==0 then return end -- retry normally if its projection is loading
+    bank.projectKind,bank.projectAPI,bank.projectID,bank.projectChart=kind,api,id,chart
+    bank.projectForward,bank.projectInverse,bank.projectData=forward,inverse,data
+    return data
+end
 local function worldUpdate()
     local m=WorldMapFrame
     if not usable(m) or get(m,"IsVisible")~=true then hide(world);return end
     local id=get(m,"GetMapID")
-    local data=routes(id)
-    local host=get(m,"GetCanvas")
-    if not data or not usable(host) or get(host,"IsVisible")~=true then hide(world);return end
+    if not finite(id) then hide(world);return end
+    local host,port,kind,api,art,pinLevel,chart,strata=worldSurface(m,id)
+    if not host then hide(world);return end
     local w,h=get(host,"GetWidth"),get(host,"GetHeight")
-    if not (finite(w) and finite(h) and w>30 and h>30 and w<20000 and h<20000) then hide(world);return end
-    world=bankFor(world,host,worldBanks)
-    if world.id==id and world.w==w and world.h==h then
-        if world.used>0 then show(world) end
+    if not (finite(w) and finite(h) and w>30 and h>30 and w<20000 and h<20000) then
+        -- Keep the same verified chart's bank during an ordinary transient
+        -- layout gap. Do not preserve stale ink on a different surface.
+        if not (world and world.id==id and world.host==host and world.kind==kind) then hide(world) end
         return
     end
-    if world.id~=id then hide(world) end
+    if kind=="stock" and not routes(id) then hide(world);return end
+    local l,b,r,t=viewport(host,port,w,h,kind)
+    if not l then
+        if not (world and world.id==id and world.host==host and world.kind==kind) then hide(world) end
+        return
+    end
+    world=bankFor(world,host,worldBanks)
+    local data=projectWorld(world,kind,api,id,chart)
+    if not data then hide(world);return end
+    -- This receipt is independent of geometry caching: asynchronously
+    -- rebuilt map art may move above the overlay without changing size.
+    local base=get(host,"GetFrameLevel")
+    if finite(base) then
+        local level=base+15
+        if finite(art) then level=max(level,art+2) end
+        if finite(pinLevel) then level=max(level,pinLevel-1) end
+        level=min(level,9900)
+        if get(world.frame,"GetFrameLevel")~=level then world.frame:SetFrameLevel(level) end
+    end
+    if strata and type(member(world.frame,"SetFrameStrata"))=="function"
+        and get(world.frame,"GetFrameStrata")~=strata then world.frame:SetFrameStrata(strata) end
+    if world.id==id and world.kind==kind and world.data==data and world.w==w and world.h==h
+        and world.l==l and world.b==b and world.r==r and world.t==t then
+        if world.used>0 then
+            -- A real Show receipt, not a cached Lua boolean only.
+            if get(world.frame,"IsShown")==false then world.visible=false end
+            show(world)
+        end
+        return
+    end
+    if world.id~=id or world.kind~=kind then hide(world) end
     world.dashUnit=max(1,w/1002,h/668)
     local used=0
     for _,path in ipairs(data) do
@@ -153,11 +308,13 @@ local function worldUpdate()
             local x,y=path[i]*w,-path[i+1]*h
             local X,Y=path[i+2]*w,-path[i+3]*h
             local length=sqrt((X-x)^2+(Y-y)^2)
-            used=emit(world,used,x,y,X,Y,length,phase,0,1,"TOPLEFT",2.5)
+            local lo,hi=rectClip(x,y,X,Y,l,b,r,t)
+            used=emit(world,used,x,y,X,Y,length,phase,lo,hi,"TOPLEFT",2.5)
             phase=phase+length
         end
     end
-    world.id,world.w,world.h=id,w,h
+    world.id,world.kind,world.data,world.w,world.h=id,kind,data,w,h
+    world.l,world.b,world.r,world.t=l,b,r,t
     finish(world,used)
 end
 -- When native size is ordinarily absent, verify a cardinal outdoor chart
@@ -273,13 +430,22 @@ local function minimapUpdate()
     mini.id,mini.x,mini.y,mini.w,mini.h,mini.radius,mini.zw,mini.zh,mini.facing,mini.square=id,px,py,w,h,yards,zw,zh,facing,square
     finish(mini,used)
 end
+-- Native/alternate map host can become restricted between its read and the
+-- private line write. A world-only error must never stop the minimap update.
+local function safeWorldUpdate()
+    local ok=pcall(worldUpdate)
+    if not ok then
+        if world then world.data=nil end -- retry the next permitted paint
+        pcall(hide,world)
+    end
+end
 local elapsed=0
 local function update(_,dt)
     if not allowed() then AT.RefreshGathererRouteOverlays();return end
     elapsed=elapsed+dt
     if elapsed<period then return end
     elapsed=0
-    worldUpdate()
+    safeWorldUpdate()
     minimapUpdate()
 end
 function AT.RefreshGathererRouteOverlays()
@@ -287,7 +453,7 @@ function AT.RefreshGathererRouteOverlays()
     if allowed() then
         elapsed=0
         driver:SetScript("OnUpdate",update)
-        worldUpdate();minimapUpdate()
+        safeWorldUpdate();minimapUpdate()
     else
         driver:SetScript("OnUpdate",nil)
         hide(world);hide(mini)
