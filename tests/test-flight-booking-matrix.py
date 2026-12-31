@@ -1,0 +1,31 @@
+import re, pathlib,sys,collections
+from lupa.lua51 import LuaRuntime
+root=pathlib.Path(sys.argv[1] if len(sys.argv)>1 else '.').resolve()
+fixture=str(pathlib.Path(__file__).with_name('flight-booking-session-fixture.lua').resolve())
+s=(root/'NQT/ForeverTaxiMeasured.lua').read_text(); rows={int(i):(a,b,c,d) for i,a,b,c,d in re.findall(r'\{(\d+),"(Alliance|Horde|Neutral)","([^"\n]+)","([^"\n]+)",(\d+|false)\}',s)}
+bank=s.split('local suppliedTaxiBySide=',1)[1].split('function NQT.GetSuppliedTaxiEstimate',1)[0]; items=[]
+for side,part in [('Alliance',bank.split('Alliance={',1)[1].split('Horde={',1)[0]),('Horde',bank.split('Horde={',1)[1])]:
+ for fr,to,seconds,direct,i in re.findall(r'\["(\d+)>(\d+)"\]=\{(\d+|false),(true|false),(\d+)\}',part):
+  a,b,c,d=rows[int(i)]; assert seconds==d,(i,seconds,d); items.append(dict(side=side,from_=int(fr),to=int(to),fromName=b,toName=c,seconds=seconds))
+print('directional entries',len(items),collections.Counter(x['side'] for x in items))
+errors=[];counts=collections.Counter()
+for mode in ['normal','long','nochart','status','statusnochart','partial','classic','classicalias']:
+ for r in items:
+  p={**r,'from':r['from_']};lua=LuaRuntime(unpack_returned_tuples=True); fn=lua.eval('assert(loadfile(...))',fixture); actual=fn(str(root),mode,lua.table_from(p)); seconds=r['seconds']; target=r['toName']; expected=(f'~{int(seconds)//60}:{int(seconds)%60:02}' if seconds!='false' else 'TBD · recording flight')
+  heading='Flying to '+target
+  if heading not in actual or expected not in actual: errors.append((mode,r,expected,actual))
+  else: counts[mode]+=1
+print('PASS counts',counts,'errors',len(errors)); print('sample errors',errors[:12])
+def scenario(mode):
+    lua=LuaRuntime(unpack_returned_tuples=True)
+    return lua.eval('assert(loadfile(...))',fixture)(str(root),mode)
+for mode in ('normal','long','nochart','status','statusnochart','partial','alias','classic','classicalias'):
+    a=scenario(mode); assert 'Flying to Thunder Bluff' in a and '~3:44' in a,(mode,a)
+for mode in ('wrongscope','opaque','duplicate','classicambiguous','hopconflict'):
+    a=scenario(mode);assert 'Destination unavailable' in a and 'Flying to' not in a,(mode,a)
+assert '~4:29' in scenario('multihop')
+a=scenario('tbd');assert 'TBD · recording flight' in a and '71619:Horde:0:endpoint:13>3203=80.2' in a and '~1:20' in a,a
+assert scenario('tbdEarly').endswith('/ saved ')
+assert scenario('noclick')=='no request'
+print('PASS booking edge cases, same-route learned TBD replay, early landing, no selection, contradictory and opaque data')
+sys.exit(bool(errors))
