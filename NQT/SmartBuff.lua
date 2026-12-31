@@ -1507,8 +1507,8 @@ function poison.ensureShown(f,slot)
 end
 -- Three concentric bands on the nonsecure alert. No proc template,
 -- animation timer, button hooks or writes to a secure relative.
-function poison.halo(f,on)
-    if not f.halo and on then
+function poison.halo(f,on,prime)
+    if not f.halo and (on or prime) then
         f.halo={}
         local function edge(a,b,x,y,u,v,r,g,blue,alpha)
             local t=call(f.CreateTexture,f,nil,"OVERLAY")
@@ -1657,7 +1657,7 @@ function poison.create()
     poison.position(f);poison.draft=nil
     return f
 end
-function poison.prepare(notice,entry,idle)
+function poison.prepare(notice,entry,idle,prime)
     if not poison.enabled() or not poison.ownerPresent() or not notice and not poison.preview and not idle then
         if not poison.enabled() or not poison.ownerPresent() then poison.preview=nil end
         if poison.frame and poison.ownsVisual(poison.frame,poison.frame) then
@@ -1701,10 +1701,11 @@ function poison.prepare(notice,entry,idle)
     poison.ensureLayout(f,"icon");poison.ensureLayout(f,"glow")
     poison.ensureLayout(f,"label");poison.ensureLayout(f,"status")
     poison.ensureArt(f,"icon");poison.ensureArt(f,"glow")
+    if prime then poison.halo(f,false,true) end
     poison.paintOpacity(f,notice~=nil,true)
     local name=not poison.preview and notice and notice.name or ""
     local safeSurface=poison.ensureLabel(f,name)
-    poison.visualProperty(f,"frameShown",f,"IsShown","SetShown",safeSurface)
+    poison.visualProperty(f,"frameShown",f,"IsShown","SetShown",safeSurface and not prime)
     return f
 end
 function poison.draw(notice,entry,armed,hint)
@@ -2265,6 +2266,18 @@ local function refreshColumn(poison,changedUnit)
         for k in pairs(units) do units[k]=nil end
         poison.pending=nil;ready=pcall(refreshDebuffAction)
     end
+    -- Preallocate the independent alert and its halo while the manual
+    -- button is already valid and unlocked. The first public combat aura
+    -- only has to paint existing ordinary pixels, never build its border.
+    if ready and not poison.pending and not poison.preview and not poison.lastNotice
+        and poison.manualReady and poison.enabled() and poison.ownerPresent()
+        and call(InCombatLockdown)==false and (not poison.frame or not poison.frame.halo) then
+        ready=pcall(function()
+            local spell=poison.displaySpell()
+            local f=spell and poison.prepare(nil,{id=poison.manualID},true,true)
+            if f then poison.visualWrite(f,f,"EnableMouse",false) end
+        end)
+    end
     -- A reload in combat cannot arm a protected button. Display the
     -- learned icon without mouse input or a recipient until setup is legal.
     if ready and not poison.pending and not poison.preview and not poison.lastNotice
@@ -2299,7 +2312,7 @@ function AT.RefreshSmartBuff()
     refreshPoisonOnly()
 end
 local function missedPoisonAura(now)
-    -- Only repair refused first-alert timers. Do not rescan the buff plan
+    -- Repair first-alert events independently of the shared timer. Do not rescan the buff plan
     -- or rewrite its macro for a burst of rejected native callbacks.
     if not now then return end
     local last=poison.lastMissed
@@ -2497,6 +2510,11 @@ function AT.InitSmartBuff()
                     refreshPoisonOnly(unit)
                     -- The existing shared queue still updates helpful reminders
                     -- and priority. A burst must not run the whole planner per hit.
+                else
+                    -- The FIRST new aura is not yet in affected(). Paint
+                    -- the independent warning now, even when the accepted
+                    -- shared buff timer has not delivered its callback.
+                    missedPoisonAura(call(GetTime))
                 end
             elseif event=="PLAYER_REGEN_DISABLED" or event=="UNIT_CONNECTION" or event=="UNIT_AURA" and affected(unit) then
                 AT.RefreshSmartBuff();return
