@@ -138,10 +138,13 @@ end
 function AT.ProjectLevelingBudgetGroup(g,context)
     if type(g)~="table" or g.unavailable==true or not integer(g.count)
         or not integer(g.known) or not integer(g.unknown) or g.known+g.unknown~=g.count
-        or not integer(g.xp) or g.known==0 and (g.unknown>0 or g.xp~=0) then
+        or not integer(g.xp) or g.known==0 and not (integer(g.killKnown) and g.killKnown>0)
+            and (g.unknown>0 or g.xp~=0) then
         return {status="unavailable",reason="Quest XP coverage unavailable"}
     end
-    return projectFromContext(context,g.xp,{unknownRewards=g.unknown})
+    local r=projectFromContext(context,g.xp,{unknownRewards=g.unknown+(integer(g.killUnknown) and g.killUnknown or 0)})
+    if integer(g.killKnown) then r.scope="Current quest rewards and estimated combat XP budget" end
+    return r
 end
 
 -- Display exact projected endpoint instead of rounding away meaningful

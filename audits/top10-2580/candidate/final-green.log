@@ -1,0 +1,6 @@
+PASS actual Forever creature and objective rows; 2 collection quests sharing same mob 27 kills/1377 XP, held progress, wrong zone, gray XP, duplicate kill, party rate guard
+PASS 20 chart-model geometry cases (5 widths x 4 known/partial/zero/unknown states) and no-scale safe display
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+PASS exact public Top10 ranking + stacked bar: 2000 reward XP + 1377 estimated mob XP, no overlap double count or subzone recalc
+PASS actual LevelGuide/BatchView Top 10 area event and location poll preserve ranking; quest changes and Journey still refresh
+PASS 5 projection cases: combined, partial, combat-only known, unknown-only, unchanged quest-only

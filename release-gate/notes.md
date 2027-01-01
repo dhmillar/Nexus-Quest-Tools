@@ -1,5 +1,5 @@
-## Nexus Quest Tools 1.5.2579 — verified split package
-- One archive now contains NQT core, NQT_Database, and NQT_Terrain. The required database and terrain load through the native addon lifecycle; terrain is explicitly demand-loaded for applicable walking routes rather than at every login. No new player setup or separate download is required in the ordinary enabled-addon configuration.
-- Existing NQT saved-variable identities, project metadata, license/notice attribution, quest/flight data, and prior .2578 flight database behavior are preserved. The Top 10 redesign is not part of this release.
-- Offline validation: exact frozen runtime compilation and per-file archive checks; independent cold/warm native split loader, route, flight, announcement and package/transaction fixture testing. Actual gameplay and live addon-manager discovery remain unverified.
-- This first split release is marked for the existing CurseForge full-sync lane; one project and one asset, with ordinary moderation/availability verification.
+## Nexus Quest Tools 1.5.2580
+- Top 10 uses a shared-scale ten-zone chart with stacked modeled quest and combat XP, aligned estimates, and retained row previews.
+- Current feasible outdoor progress and ordinary native quest/party events update the estimates. Unknown evidence stays incomplete; no live award is guaranteed, and no new terrain demand is introduced.
+- Independent offline public-entrypoint fixture families passed against exact staged data and code. Live WoW rendering and reward confirmation remain owner tests.
+- Existing three-addon packaging and normal distribution cadence preserved. Shared-quest changes are not included.

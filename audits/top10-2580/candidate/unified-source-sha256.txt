@@ -1,0 +1,6 @@
+c914315fd04d25195193f1cccb18bbf5d445cf0f017452a3f82f9b0a637f91c6  nqt-top10-xp-candidate/source/NQT/LevelGuide.lua
+4c91746bc29d57780c3d33f9cdbc8aac1f345f0f32d5528408c6cbe4fadb87ff  nqt-top10-xp-candidate/source/NQT/LevelGuideBatchView.lua
+f2581771ff76514da203827577974581760ad785aead8f099e212f44ca03f4f8  nqt-top10-xp-candidate/source/NQT/LevelGuideKillXP.lua
+73fb05a6b1ff6a48461a991bd2e739fd84f665e4d87efa24b8b283af2dbb887c  nqt-top10-xp-candidate/source/NQT/LevelGuideTop10Chart.lua
+1f263797f691edaf14e7d1b56b6677e62f117d2ea9a3fe9d3e6521dcb5ab238b  nqt-top10-xp-candidate/source/NQT/LevelGuideXPProjection.lua
+2918ffe9d3cfd34cc212e7423cacfb9cb8bd84b53e56c9782938de33151626e6  nqt-top10-xp-candidate/source/NQT/NQT.toc

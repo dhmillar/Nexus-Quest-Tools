@@ -1,0 +1,17 @@
+PASS actual Forever creature and objective rows; 2 collection quests sharing same mob 27 kills/1377 XP, held progress, wrong zone, gray XP, duplicate kill, party rate guard
+PASS 20 chart-model geometry cases (5 widths x 4 known/partial/zero/unknown states) and no-scale safe display
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+PASS exact public Top10 ranking + stacked bar: 2000 reward XP + 1377 estimated mob XP, no overlap double count or subzone recalc
+PASS actual LevelGuide/BatchView Top 10 area event and location poll preserve ranking; quest changes and Journey still refresh
+PASS 5 projection cases: combined, partial, combat-only known, unknown-only, unchanged quest-only
+1	Desolace	81440	10898	92338	23,626 XP/h+
+2	Stranglethorn Vale	61590	49496	111086	19,444 XP/h+
+3	Riverglades	35390	37741	73131	22,564 XP/h+
+4	Arathi Highlands	40470	23353	63823	20,576 XP/h+
+5	Swamp of Sorrows	21530	0	21530	27,485 XP/h+
+6	Thousand Needles	15860	9944	25804	14,433 XP/h+
+7	Dustwallow Marsh	27690	1818	29508	12,444 XP/h+
+8	Alterac Mountains	13150	1918	15068	19,325 XP/h+
+9	Hillsbrad Foothills	30485	275	30760	8,207 XP/h+
+10	Badlands	16650	0	16650	12,566 XP/h+
+PASS ten current positive actual public zone rows, quantitative shared axis, compact geometry, row navigation and no zone recensus

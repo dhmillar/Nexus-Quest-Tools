@@ -3,7 +3,7 @@
 ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
 ## Notes: Closest-quest tracking and a reusable named-target macro.
 ## Author: Dennis
-## Version: 1.5.2579
+## Version: 1.5.2580
 ## SavedVariables: AutoTrackDB
 ## SavedVariablesPerCharacter: AutoTrackCharDB
 ## OptionalDeps: ForeverDungeonJournal
@@ -84,6 +84,8 @@ LevelGuideOptimalQuest.lua
 LevelGuideXPProjection.lua
 LevelGuideSuggestedDashboard.lua
 LevelGuideArrival.lua
+LevelGuideKillXP.lua
+LevelGuideTop10Chart.lua
 LevelGuideBatchView.lua
 QuestSearchObservedQuests.lua
 LevelGuideQuestSearchData.lua

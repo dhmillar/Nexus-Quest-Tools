@@ -33888,6 +33888,10 @@ local function buildWindow()
             if w:IsShown() and w.batchView and w.batchView.IsWatchingCurrentDungeon
                 and w.batchView:IsWatchingCurrentDungeon() and validName(qid) and qid:match("^party[1-4]$") then
                 queueRefresh(false,true)
+            elseif event=="UNIT_LEVEL" and w:IsShown() and w.batchView and w.batchView:IsTopZonesShown()
+                and w.result and validName(qid) and qid:match("^party[1-4]$")
+                and AT.Top10CombatInputsChanged and AT.Top10CombatInputsChanged(w.result,false) then
+                queueRefresh(false,true)
             elseif w:IsShown() and w.partyAuto and w.result and validName(qid) and qid:match("^party[1-4]$") then
                 local old=w.result.levelingNearbyParty
                 local ready,solo,unreadable=AT.ReadLevelGuideNearbyParty(w.result)
@@ -34157,7 +34161,11 @@ local function buildWindow()
         end
         if event=="QUEST_ITEM_UPDATE" then
             local detail,accept=_G.QuestFrameDetailPanel,_G.QuestFrameAcceptButton
-            if w:HasVisibleDungeonCollectionChange()
+            if w:IsShown() and w.batchView and w.batchView:IsTopZonesShown()
+                and AT.Top10CombatInputsChanged and AT.Top10CombatInputsChanged(w.result,true) then
+                AT.InvalidateLevelingZoneOpportunityStats(w.result)
+                queueRefresh()
+            elseif w:HasVisibleDungeonCollectionChange()
                 or w:IsShown() and safe(detail and detail.IsVisible,detail)==true and safe(accept and accept.IsVisible,accept)==true
                 and safe(UnitExists,"questnpc")==true and safe(UnitIsPlayer,"questnpc")==false then
                 queueRefresh()

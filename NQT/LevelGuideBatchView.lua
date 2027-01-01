@@ -8485,9 +8485,14 @@ do
             end
             laterVisiting[qid]=nil;laterMemo[qid]=closure;return closure
         end
+        local combatContext=AT.NewTop10CombatXPContext and AT.NewTop10CombatXPContext(level)
+        snapshot.levelingCombatContextKey=AT.Top10CombatContextKey and AT.Top10CombatContextKey(combatContext) or false
+        snapshot.levelingCombatHeld={}
+        local combatCache={material=forecastMaterialCounts,held=snapshot.levelingCombatHeld}
         for _,z in pairs(result) do
             if checkpoint then checkpoint() end
             local current,dependencies={},{}
+            local combatNodes={}
             local candidates={}
             local function closureFee(closure,paidWork)
                 local fee=0
@@ -8560,6 +8565,7 @@ do
                 end
                 if now then
                     current[n.id]=true
+                    combatNodes[#combatNodes+1]=n
                     if n.locked or n.distinctStage and n.distinctStage[4][1]==n.id
                         and not paid(n.distinctStage[3][1]) then
                         z.optimal.chainCount=(z.optimal.chainCount or 0)+1
@@ -8597,6 +8603,25 @@ do
                         if extraTotal then z.total.prerequisiteTimeUnknown=true end
                     end
                 end
+            end
+            -- Only the current feasible outdoor plan earns additional
+            -- estimated combat XP; future all-level quest rewards are not
+            -- inflated. The existing effort model usually covers these
+            -- kills; its own 30-second nominal unit is a conservative
+            -- floor when newly covered collection work exceeds that estimate.
+            local o=z.optimal
+            o.questXP=o.xp
+            if AT.EstimateTop10ZoneCombatXP then
+                local combat=AT.EstimateTop10ZoneCombatXP(combatNodes,z.place and z.place.map,combatContext,combatCache)
+                o.killXP,o.killCount,o.killKnown,o.killUnknown,o.killConditional,o.killPartySize=
+                    combat.xp,combat.kills,combat.known,combat.unknown,combat.conditional,combat.partySize
+                o.xp=o.questXP+combat.xp
+                local nominalKillMinutes=combat.kills*.5
+                if o.timed==o.count and nominalKillMinutes>o.minutes then
+                    o.minutes=nominalKillMinutes
+                    o.killTimeFloor=true
+                end
+                o.ratePartial=combat.unknown>0 or combat.conditional>0 or o.unknown>0
             end
         end
         -- Finish every current rank before using its settled dependency
@@ -8683,13 +8708,17 @@ do
         local t=s and s.levelingOfferIdentity
         local who=characterKey()
         if not AT.IsLevelingTop10SnapshotEligible(s) then return {} end
+        local contextKey=AT.Top10CombatContextKey and AT.NewTop10CombatXPContext
+            and AT.Top10CombatContextKey(AT.NewTop10CombatXPContext(s.level)) or false
         if opportunitySnapshot==s and opportunityOwner==AT.char and opportunityGUID==who and opportunityLevel==s.level
+            and s.levelingCombatContextKey==contextKey
             and not AT.CheckLevelingForecastMaterialChange(s) and not forecastResourcesChanged(s) then
             AT.RefreshLevelingZoneRankingScores(opportunityTotals,s.level,s)
             return opportunityTotals
         end
         local scope=read(AT.LevelGuideCurrentRewardScope,AT.char,who,t.faction,s.level)
         local totals=AT.GetLevelingTop10ZoneTotals(s,scope,checkpoint)
+        if s.levelingCombatContextKey==nil then s.levelingCombatContextKey=contextKey end
         opportunitySnapshot,opportunityOwner,opportunityGUID,opportunityLevel,opportunityTotals=s,AT.char,who,s.level,totals
         return totals
     end
@@ -8715,6 +8744,7 @@ do
             if x.xpHour and x.xpHour~=y.xpHour then return x.xpHour>y.xpHour end
             if x.xp~=y.xp then return x.xp>y.xp end
             if x.unknown~=y.unknown then return x.unknown<y.unknown end
+            if (x.killUnknown or 0)~=(y.killUnknown or 0) then return (x.killUnknown or 0)<(y.killUnknown or 0) end
             return a.id<b.id
         end)
         return areas
@@ -20576,8 +20606,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     local function top10XP(g)
         if not g or g.count==0 then return "0 XP" end
-        if g.known==0 then return "XP unknown" end
-        return rewardNumber(g.xp).." XP"..(g.unknown>0 and " +" or "")
+        if g.known==0 and not (g.killKnown and g.killKnown>0) then return "XP unknown" end
+        return rewardNumber(g.xp).." XP"..((g.unknown>0 or (g.killUnknown or 0)>0) and " +" or "")
     end
     local function top10Duration(g)
         if not g or g.timed==0 then return "Time unknown" end
@@ -20592,8 +20622,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     local function compareColumns()
         local width=math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT-28)
-        -- One or two large cards; never the old seven-column dense table.
-        comparison.cardColumns=width>=880 and 2 or 1
+        -- A single ordered graph shares one horizontal scale. The plotted
+        -- bar occupies two thirds of each row, numeric data the final third.
+        comparison.cardColumns=1
         comparison.cardWidth=math.floor((width-(comparison.cardColumns-1)*8)/comparison.cardColumns)
         local gx,tw={3},{comparison.cardWidth}
         -- Legacy comparison labels retain their exact numeric values for
@@ -20602,11 +20633,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         for j,h in ipairs(comparison.headings) do
             h:SetShown(j==1)
             if j==1 then
-                h:SetText("Optimal now  •  click a zone to inspect the full quest forecast")
-                column(h,comparison,18,58,width-8,16)
+                h:SetText("Ranked by leveling fit  •  Current quest + monster XP  •  Click a zone for details")
+                column(h,comparison,18,48,width-8,16)
             end
         end
         return gx,tw
+    end
+    function comparison:PaintChartAxis()
+        AT.PaintTop10ChartAxis(self,self.cardWidth,self.cardScale,rewardNumber,column,theme)
     end
     comparison.headings={}
     for i,spec in ipairs(headings) do
@@ -20937,7 +20971,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         board:Reset()
     end
-    for i=1,PAGE do
+    for i=1,math.max(PAGE,10) do
         local row=CreateFrame("Frame",nil,areaPicker)
         row:SetPoint("TOPLEFT",14,-AREA_ROW_TOP-(i-1)*AREA_ROW_STRIDE)
         row:SetPoint("TOPRIGHT",areaPicker,"TOPRIGHT",-14,-AREA_ROW_TOP-(i-1)*AREA_ROW_STRIDE)
@@ -21052,7 +21086,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         card.hit:SetScript("OnClick",function(b,mouse)
             local press=b.press;b.press=nil
             if mouse~=nil and mouse~="LeftButton" then return end
-            if not (b:IsVisible() and row:IsVisible() and row.preview:IsVisible() and frame.areaMode=="topZones"
+            if not (b:IsVisible() and row:IsVisible() and card.view and comparison:IsVisible() and frame.areaMode=="topZones"
                 and row.area and row.area==row.item and w:IsVisible() and areaPicker:IsVisible()) then return end
             if press~=nil and not (press and press.area==row.area and press.item==row.item
                 and press.snapshot==w.result and press.owner==AT.char and press.who==characterKey()) then return end
@@ -21070,6 +21104,16 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             GameTooltip:AddLine(("%d confirmed starts · %s reported XP · %s est. XP"):format(v.count,
                 v.reported>0 and rewardNumber(v.reported) or "—",v.estimated>0 and rewardNumber(v.estimated) or "—"),.85,.91,.86,true)
             if v.unknown>0 then GameTooltip:AddLine(v.unknown.." plan rewards unknown",.92,.77,.56,true) end
+            if v.combat then
+                local o=v.combat
+                GameTooltip:AddLine(("Current quest XP: %s; estimated combat XP: %s"):format(rewardNumber(o.questXP or 0),
+                    (o.killKnown or 0)>0 and rewardNumber(o.killXP or 0) or "Unknown"),.95,.83,.55,true)
+                GameTooltip:AddLine(("Estimated kills: %d · no rested/bonus XP"):format(o.killCount or 0),.85,.84,.75,true)
+                GameTooltip:AddLine("Current eligible outdoor objectives; overlapping creature work counted once (conservative).",.78,.81,.84,true)
+                if (o.killConditional or 0)>0 then GameTooltip:AddLine("Some collection estimates assume each eligible kill has an opened solo loot window.",.92,.77,.56,true) end
+                if (o.killUnknown or 0)>0 then GameTooltip:AddLine(o.killUnknown.." objective estimates unavailable; shown total is a subtotal.",.92,.77,.56,true) end
+                if o.killTimeFloor then GameTooltip:AddLine("Estimated work time includes at least 30 seconds per expected kill.",.76,.76,.76,true) end
+            end
             local c=v.stats
             if c and c.zoneTotal then
                 local z=c.zoneTotal
@@ -21116,7 +21160,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     GameTooltip:AddLine(("  %s: %d quests · %s · %s"):format(n,g.count,top10XP(g),top10Duration(g)),.75,.83,.95,true)
                 end
                 local t=z.total
-                GameTooltip:AddLine(("Total: %d quests · %s"):format(t.count,top10XP(t)),.98,.83,.46,true)
+                GameTooltip:AddLine(("All-level quest rewards: %d quests · %s (future combat XP excluded)"):format(t.count,top10XP(t)),.98,.83,.46,true)
                 GameTooltip:AddLine(top10Duration(t)..(t.xpHour and (" · "..rewardNumber(t.xpHour).." XP/hr") or " · XP/hr unavailable"),.98,.83,.46,true)
                 if (t.prerequisiteCount or 0)>0 then
                     GameTooltip:AddLine(("Includes %d additional prerequisite stages across current and later chains (%s)."):format(t.prerequisiteCount,
@@ -21179,147 +21223,27 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             for _,k in ipairs({"back","header","rankSeal","rankValue","ratioLabel","ratioBack","ratioFill","outdoorTrack","outdoorFill","dungeonTrack","dungeonFill","accent","iconBack","icon","total","totalTag","caution","live","catalog",
                 "liveBG","catalogBG","fit","fitMarker","xpBack","hit","splitOutdoor","splitDungeon","dungeonNames","timeRate","optimal","projection","bands"}) do self[k]:Hide() end
             for _,bar in ipairs(self.xp) do bar:Hide() end
+            for _,line in ipairs(self.chartGrid or {}) do line:Hide() end
         end
         function card:Paint(item,ordinal,refRank,count,reported,estimated,unknown,catalog,level)
-            local width=comparison.cardWidth
-            local height=AREA_ROW_HEIGHT+214
-            local color=ordinal and {.68,.55,.29,1} or refRank and {.39,.58,.81,1} or {.38,.37,.34,1}
-            if ordinal==1 or refRank==1 then color=ordinal==1 and {.98,.75,.31,1} or {.58,.77,.98,1} end
-            self.accent:SetColorTexture(unpack(color))
-            self.back:SetColorTexture(ordinal==1 and .105 or .068,ordinal==1 and .13 or .093,ordinal==1 and .14 or .106,1)
-            column(self.back,row,0,0,width,height);self.back:Show()
-            column(self.header,row,3,0,math.max(1,width-3),54);self.header:Show()
-            column(self.accent,row,0,0,4,height);self.accent:Show()
-            -- Existing local atlas ring: gold leader or teal rank seal.
-            local u=(ordinal==1 and 3 or 1)*64
-            self.rankSeal:SetTexCoord((u+.5)/256,(u+63.5)/256,.5/256,63.5/256)
-            column(self.rankSeal,row,7,6,43,43);self.rankSeal:Show()
-            column(self.rankValue,row,7,6,43,43);self.rankValue:SetText(tostring(ordinal or refRank or "—"));self.rankValue:Show()
-            self.iconBack:Hide();self.icon:Hide()
-            local totalWidth=math.min(136,math.floor(width*.33))
-            column(row.name,row,56,9,math.max(12,width-totalWidth-72),22)
-            row.name:SetText(safeTitle(item.name) or "Leveling area")
-            if not self.originalNameFont then
-                local face,size,flags=read(row.name.GetFont,row.name)
-                if face and type(size)=="number" then self.originalNameFont={face,size,flags} end
-            end
-            if self.originalNameFont then row.name:SetFont(self.originalNameFont[1],18,self.originalNameFont[3]) end
-            column(row.detail,row,56,31,math.max(12,width-totalWidth-72),16)
-            column(self.totalTag,row,width-totalWidth-10,6,totalWidth,13);self.totalTag:Show()
-            column(self.total,row,width-totalWidth-10,19,totalWidth,25)
-            local amount=row.comparison[7]:GetText()
-            local totalTag=catalog and catalog.known>0 and (catalog.starts>0 or catalog.planEstimated>0) and "EST. XP" or "XP"
-            self.totalTag:SetText(totalTag)
-            self.total:SetText(amount);self.total:Show()
-            local caution=catalog and catalog.totalUnknown>0 and (catalog.totalUnknown.." XP unknown")
-                or catalog and catalog.archived>0 and (catalog.archived.." older est.")
-                or catalog and catalog.totalCount>0 and (catalog.starts>0 or catalog.planEstimated>0) and "If offered"
-                or catalog and catalog.known>0 and "Reported rewards" or "XP unavailable"
-            column(self.caution,row,width-totalWidth-10,43,totalWidth,16)
-            self.caution:SetText(caution);self.caution:Show()
-            local band=id(item.lo) and id(item.hi) and id(level) and item.hi>=item.lo
-            if band then
-                local length=math.max(12,math.min(100,width-totalWidth-62))
-                local location=math.max(0,math.min(1,(level-item.lo)/math.max(1,item.hi-item.lo)))
-                column(self.fit,row,56,47,length,2);self.fit:Show()
-                column(self.fitMarker,row,56+math.floor((length-3)*location+.5),45,3,6)
-                self.fitMarker:SetColorTexture(level>=item.lo and level<=item.hi and .49 or .92,
-                    level>=item.lo and level<=item.hi and .82 or .65,.44,1);self.fitMarker:Show()
-            else self.fit:Hide();self.fitMarker:Hide() end
-            local chip=math.min(108,math.floor((width-112)/2)-9)
-            chip=math.max(76,chip)
-            column(self.liveBG,row,10,58,chip,16);self.liveBG:Show()
-            column(self.catalogBG,row,16+chip,58,chip,16);self.catalogBG:Show()
-            column(self.live,row,16,59,chip-8,14);self.live:SetText(("Plan · %d"):format(count));self.live:Show()
-            column(self.catalog,row,22+chip,59,chip-8,14)
-            self.catalog:SetText(("Other quests · %d"):format(catalog and catalog.starts or 0));self.catalog:Show()
+            -- Production card entrypoint uses the shared chart layout helper.
+            -- Existing row click/preview, ownership receipts and tooltips
+            -- remain on the original widgets.
+            AT.PaintTop10ZoneGraph(self,row,item,ordinal,refRank,count,reported,estimated,unknown,catalog,level,
+                comparison.cardWidth,comparison.cardScale,rewardNumber,column,safeTitle,comparison.chartRowHeight)
+            self.view={name=safeTitle(item.name) or "Leveling area",
+                band=id(item.lo) and id(item.hi) and ("Level %d–%d"):format(item.lo,item.hi) or nil,
+                caption=row.detail:GetText(),count=count,reported=reported,estimated=estimated,unknown=unknown,
+                stats=catalog,amount=self.total:GetText(),totalTag=self.totalTag:GetText(),
+                combat=catalog and catalog.zoneTotal and catalog.zoneTotal.optimal}
             local z=catalog and catalog.zoneTotal
-            if z then
-                local t=z.total
-                local o=z.optimal or {count=0,xp=0,known=0,unknown=0,minutes=0,timed=0}
-                self.totalTag:SetText("XP NOW")
-                self.total:SetText(o.count==0 and "0" or o.known>0 and rewardNumber(o.xp)..(o.unknown>0 and "+" or "") or "Unknown")
-                self.caution:SetText((o.arrivalRate or o.xpHour) and (rewardNumber(o.arrivalRate or o.xpHour).." XP/hr")
-                    or o.arrivalStatus=="transfer" and "Transfer time?"
-                    or o.arrivalStatus=="unknown" and "Approach time?"
-                    or o.count==0 and z.untimedTravel and z.untimedTravel.count>0 and "Travel time unknown"
-                    or o.count==0 and "No current fit" or o.unknown>0 and (o.unknown.." XP unknown") or "Rate unknown")
-                self.live:SetText(("Now · %d"):format(o.count))
-                self.catalog:SetText(("All levels · %d"):format(t.count))
-                column(self.timeRate,row,10,79,width-20,16)
-                local arrival=o.arrivalStatus=="approach" and (" + "..(o.arrivalMinutes>0 and AT.FormatLevelingQuestTime(o.arrivalMinutes):gsub("^Est%. ","") or "0m").." est. approach")
-                    or o.arrivalStatus=="transfer" and " · transfer unknown" or o.arrivalStatus=="unknown" and " · approach unknown" or ""
-                self.timeRate:SetText("Current "..top10Duration(o)..arrival.."  ·  "..((o.arrivalRate or o.xpHour) and rewardNumber(o.arrivalRate or o.xpHour).." XP/hr" or "Rate unknown"));self.timeRate:Show()
-                column(self.optimal,row,10,127,width-20,16)
-                self.optimal:SetText(("All levels · %s · %s"):format(top10XP(t),top10Duration(t)));self.optimal:Show()
-                column(self.splitOutdoor,row,10,144,math.max(12,width-116),15)
-                self.splitOutdoor:SetText(("Regular · %d quests · %s"):format(z.outdoor.count,top10XP(z.outdoor)));self.splitOutdoor:Show()
-                column(self.splitDungeon,row,10,161,math.max(12,width-116),15)
-                self.splitDungeon:SetText(("Dungeon · %d quests · %s"):format(z.dungeon.count,top10XP(z.dungeon)));self.splitDungeon:Show()
-                local names={}
-                for n in pairs(z.dungeons) do names[#names+1]=n end
-                table.sort(names)
-                for i,n in ipairs(names) do names[i]=n.." · "..top10XP(z.dungeons[n]) end
-                column(self.dungeonNames,row,10,177,width-20,27)
-                self.dungeonNames:SetText(#names>0 and table.concat(names,"  •  ") or "No dungeon quests");self.dungeonNames:Show()
-                local projection=AT.GetLevelingXPComparison and AT.GetLevelingXPComparison(o,t,comparison.xpContext)
-                self.xpComparison=projection
-                column(self.projection,row,10,111,width-20,16)
-                self.projection:SetText(projection and ("Now "..projection.now.full.."  /  All "..projection.overall.full) or "XP projection unavailable");self.projection:Show()
-                local bands={}
-                for k=1,96,5 do local b=z.bands and z.bands[k]
-                    if b then bands[#bands+1]=("%s: %d · %s"):format(b.label,b.total.count,top10XP(b.total)) end
-                end
-                column(self.bands,row,10,205,width-20,22)
-                local more=math.max(0,#bands-3)
-                while #bands>3 do bands[#bands]=nil end
-                self.bands:SetText(table.concat(bands,"  |  ")..(more>0 and ("  +"..more.." bands (hover)") or ""));self.bands:Show()
-                local ratioWidth=math.max(12,width-120)
-                column(self.ratioLabel,row,10,94,104,15);self.ratioLabel:Show()
-                column(self.ratioBack,row,114,98,ratioWidth,8);self.ratioBack:Show()
-                local knownRatio=o.unknown==0 and t.unknown==0 and type(t.xp)=="number" and type(o.xp)=="number"
-                    and t.xp>0 and o.xp>=0 and o.xp<=t.xp
-                local ratio=knownRatio and o.xp/t.xp or 0
-                self.ratioLabel:SetText(knownRatio and ("NOW / ALL "..math.floor(ratio*100+.5).."%") or "XP UNKNOWN")
-                column(self.ratioFill,row,114,98,math.max(1,math.floor(ratioWidth*ratio+.5)),8)
-                self.ratioFill:SetShown(knownRatio and ratio>0)
-                local knownSplit=z.outdoor.unknown==0 and z.dungeon.unknown==0 and type(z.outdoor.xp)=="number" and type(z.dungeon.xp)=="number"
-                    and z.outdoor.xp>=0 and z.dungeon.xp>=0 and z.outdoor.xp+z.dungeon.xp>0
-                local denom=knownSplit and z.outdoor.xp+z.dungeon.xp or 1
-                local sw=86
-                column(self.outdoorTrack,row,width-100,148,sw,8);self.outdoorTrack:Show()
-                column(self.dungeonTrack,row,width-100,165,sw,8);self.dungeonTrack:Show()
-                local ow=knownSplit and math.floor(sw*z.outdoor.xp/denom+.5) or 0
-                local dw=knownSplit and math.floor(sw*z.dungeon.xp/denom+.5) or 0
-                column(self.outdoorFill,row,width-100,148,math.max(1,ow),8);self.outdoorFill:SetShown(knownSplit and ow>0)
-                column(self.dungeonFill,row,width-100,165,math.max(1,dw),8);self.dungeonFill:SetShown(knownSplit and dw>0)
-            else
-                for _,k in ipairs({"splitOutdoor","splitDungeon","dungeonNames","timeRate","optimal","projection","bands","ratioLabel","ratioBack","ratioFill","outdoorTrack","outdoorFill","dungeonTrack","dungeonFill"}) do self[k]:Hide() end
+            if z and AT.GetLevelingXPComparison then
+                self.xpComparison=AT.GetLevelingXPComparison(z.optimal,z.total,comparison.xpContext)
             end
-            local denom=comparison.cardScale
-            local bw=math.max(20,width-111)
-            local parts=z and {z.optimal and z.optimal.xp or 0,0,0} or {0,0,0}
-            local known=z and z.optimal and z.optimal.known>0 and id(denom)
-            column(self.xpBack,row,10,z and 238 or 82,bw,9);self.xpBack:Show()
-            local progress=0
-            for i,n in ipairs(parts) do
-                local next=known and math.min(denom,progress+math.max(0,n)) or 0
-                local left,right=known and math.floor(bw*progress/denom+.5) or 0,known and math.floor(bw*next/denom+.5) or 0
-                column(self.xp[i],row,10+left,z and 238 or 82,math.max(1,right-left),9)
-                self.xp[i]:SetShown(not not known and right>left)
-                progress=next
-            end
-            for j=2,#headings do row.comparison[j]:Hide() end
-            row.catalogFollowups:Hide();row.catalogUnknown:Hide()
-            row.preview:ClearAllPoints();row.preview:SetPoint("TOPRIGHT",row,"TOPRIGHT",-9,z and -226 or -66)
-            row.preview:SetSize(82,24);row.preview:SetFrameLevel(row:GetFrameLevel()+3)
-            if row.preview.bg then row.preview.bg:SetColorTexture(ordinal and .30 or .16,ordinal and .23 or .23,ordinal and .10 or .32,1) end
-            self.view={name=safeTitle(item.name) or "Leveling area",band=band and ("Level %d–%d"):format(item.lo,item.hi) or nil,
-                caption=row.detail:GetText(),count=count,reported=reported,estimated=estimated,unknown=unknown,stats=catalog,amount=amount,totalTag=totalTag}
             local press=self.hit.press
             if press and (press.area~=row.area or press.item~=row.item or press.snapshot~=w.result
                 or press.owner~=AT.char or press.who~=characterKey()) then self.hit.press=false end
-            column(self.hit,row,0,0,width,height);self.hit:Show()
+            column(self.hit,row,0,0,comparison.cardWidth,comparison.chartRowHeight);self.hit:Show()
         end
         row.zoneCard:Clear()
         row.preview=theme.button(row,"Preview",76,20,0,0,function()
@@ -21337,10 +21261,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         if who and stamp.guid and who~=stamp.guid then return end
                     end
                 end
-                if row.area==row.item and row.preview:IsVisible() and not frame:ReviewRemoteStarts(row.area) then return end
+                local rankVisible=row.preview:IsVisible() or (row.zoneCard.view~=nil and row.zoneCard.hit:IsVisible()
+                    and frame.areaMode=="topZones" and row:IsVisible() and comparison:IsVisible())
+                if row.area==row.item and rankVisible and not frame:ReviewRemoteStarts(row.area) then return end
                 local nav=areaPicker.ordinaryTop10Paint
                 frame:ForgetOrdinaryTop10Return()
-                if nav and frame.areaMode=="topZones" and row.area==row.item and row.preview:IsVisible()
+                if nav and frame.areaMode=="topZones" and row.area==row.item and rankVisible
                     and nav.snapshot==w.result and not w:HasQueuedGuideCensus() then
                     local offset=(areaPage-1)*areaPageSize
                     for i=offset+1,math.min(#nav.order,offset+areaPageSize) do
@@ -26260,7 +26186,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             for _,a in ipairs(output) do
                 local stats=catalogByArea and catalogByArea[a.id]
                 local o=stats and stats.zoneTotal and stats.zoneTotal.optimal
-                if o and o.known>0 then comparison.cardScale=math.max(comparison.cardScale,o.xp) end
+                if o and (o.known>0 or (o.killKnown or 0)>0) then comparison.cardScale=math.max(comparison.cardScale,o.xp) end
             end
         elseif not (top or planner) then
             comparison.catalogAreas,comparison.catalogLevel,comparison.catalogOrder,comparison.catalogByArea=nil,nil,nil,nil
@@ -26268,6 +26194,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             comparison.catalogJourneySnapshot,comparison.catalogJourneyAreas,comparison.catalogJourneyPlan=nil,nil,nil
         end
         local frameHeight=canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM
+        if comparing then
+            comparison.cardScale=AT.Top10ChartScale(comparison.cardScale)
+            comparison.chartTop=103
+            comparison.chartRowHeight=math.max(40,math.min(58,math.floor((frameHeight-comparison.chartTop-AREA_FOOTER_INSET-AREA_BUTTON_HEIGHT-AREA_FOOTER_GAP)/math.min(10,#output))))
+            comparison:PaintChartAxis()
+        end
         if not (atlasBrowseEmpty and frame:PaintAtlasBrowseZone(guideKey,frameHeight)) and browse:IsShown() then
             browse:Hide()
         end
@@ -26337,10 +26269,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and areaPicker.previewBoard:Layout(selected,output,areaPicker.catalogPreview,frameHeight)
         if preview then output=areaPicker.previewBoard:FilteredRows(output,areaPicker.catalogPreview) end
         local available=frameHeight-AREA_FOOTER_INSET-AREA_BUTTON_HEIGHT-AREA_FOOTER_GAP
-            -(preview and areaPicker.previewBoard.rowTop or AREA_ROW_TOP)
-            -(comparing and AREA_ROW_HEIGHT+214 or preview and 66 or AREA_ROW_HEIGHT)
-        local slots=math.min(PAGE,(comparing and comparison.cardColumns or 1)
-            *math.max(1,1+math.floor(available/(comparing and AREA_ROW_STRIDE+216 or preview and 71 or AREA_ROW_STRIDE))))
+            -(comparing and comparison.chartTop or preview and areaPicker.previewBoard.rowTop or AREA_ROW_TOP)
+            -(comparing and comparison.chartRowHeight or preview and 66 or AREA_ROW_HEIGHT)
+        local slots=math.min(comparing and 10 or PAGE,(comparing and comparison.cardColumns or 1)
+            *math.max(1,1+math.floor(available/(comparing and comparison.chartRowHeight or preview and 71 or AREA_ROW_STRIDE))))
         if slots~=areaPageSize then
             areaPage=1+math.floor(((areaPage-1)*areaPageSize)/slots)
             areaPageSize=slots
@@ -26394,8 +26326,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             row:ClearAllPoints()
             if comparing then
                 row:SetPoint("TOPLEFT",14+((i-1)%comparison.cardColumns)*(comparison.cardWidth+8),
-                    -AREA_ROW_TOP-math.floor((i-1)/comparison.cardColumns)*(AREA_ROW_STRIDE+216))
-                row:SetSize(comparison.cardWidth,AREA_ROW_HEIGHT+214)
+                    -comparison.chartTop-math.floor((i-1)/comparison.cardColumns)*comparison.chartRowHeight)
+                row:SetSize(comparison.cardWidth,comparison.chartRowHeight)
             elseif preview then
                 local board=areaPicker.previewBoard
                 row:SetPoint("TOPLEFT",board.rowX,-board.rowTop-(i-1)*71)
@@ -26406,7 +26338,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 row:SetHeight(AREA_ROW_HEIGHT)
             end
             row.name:ClearAllPoints();row.name:SetPoint("TOPLEFT",3,-2)
-            row.detail:ClearAllPoints();row.detail:SetPoint("TOPLEFT",3,-21)
+            row.detail:ClearAllPoints();row.detail:SetPoint("TOPLEFT",3,-21);row.detail:Show()
             row.preview:SetSize(76,20)
             if row.preview.bg then row.preview.bg:SetColorTexture(.11,.12,.13,1) end
             if row.recordedMapObject then
@@ -26491,7 +26423,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     -- and counts, and the tooltip exposes exact component
                     -- amounts with coverage and archived-data caveats.
                     row.zoneCard:Paint(item,ordinal,refRank,count,reported,estimated,unknown,catalog,level)
-                    row.compareRule:Hide();row.preview:Show();row.browse:Hide()
+                    row.compareRule:Hide();row.preview:Hide();row.browse:Hide()
                 elseif areaPicker.frontierMode then
                     row.name:SetText("|cffe6ba70Locked:|r "..item.name)
                     row.name:SetWidth(math.max(200,canvas:GetWidth()-56))
