@@ -1,0 +1,7 @@
+PASS OVERLAY LABEL	initial-native-chart-switch	3	2	63
+PASS OVERLAY LABEL	initial-native-host-switch	2	2	109
+PASS OVERLAY LABEL	initial-native-disable-transitions	2	1	62
+PASS OVERLAY LABEL	initial-native-show-chart-reentry	3	2	63
+PASS OVERLAY LABEL	retry-native-show-chart-reentry	4	2	63
+PASS OVERLAY LABEL	nested-refresh-bounded-latest-geometry	4	1	63
+PASS OVERLAY LABEL	retry-native-opacity-change	3	1	58

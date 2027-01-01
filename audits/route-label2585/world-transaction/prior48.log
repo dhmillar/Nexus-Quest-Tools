@@ -1,0 +1,113 @@
+initial	routed	routed	12	2
+NATIVE DRAFT CHANGE	SetStartPoint	1002	668
+RECOVERED EXACT	0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	audit-world-draft-rescale-leading
+initial	routed	routed	12	2
+NATIVE DRAFT CHANGE	SetStartPoint	1002	668
+RECOVERED EXACT	0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	audit-world-draft-rescale-leading
+initial	routed	routed	12	2
+NATIVE DRAFT CHANGE	SetStartPoint	1102.2	734.8
+RECOVERED EXACT	0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	audit-world-draft-resize-leading
+initial	routed	routed	12	2
+NATIVE DRAFT CHANGE	SetStartPoint	1102.2	734.8
+RECOVERED EXACT	0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	audit-world-draft-resize-leading
+initial	routed	routed	12	2
+NATIVE DRAFT CHANGE	SetThickness	1102.2	734.8
+RECOVERED EXACT	0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	audit-world-draft-resize-zoom
+initial	routed	routed	12	2
+NATIVE DRAFT CHANGE	SetThickness	1102.2	734.8
+RECOVERED EXACT	0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	audit-world-draft-resize-zoom
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	audit-world-no-postpublish-body
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	audit-world-no-postpublish-body
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	audit-world-offscreen-camera-movement
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	audit-world-offscreen-camera-movement
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	audit-world-offscreen-foreign-layer
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	audit-world-offscreen-foreign-layer
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	audit-world-offscreen-independent-alternate-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	audit-world-offscreen-independent-alternate-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	audit-world-offscreen-independent-close-reopen
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	audit-world-offscreen-independent-close-reopen
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	audit-world-offscreen-independent-native-root-new-view
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	audit-world-offscreen-independent-native-root-new-view
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	audit-world-offscreen-independent-repeat-out-in
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	audit-world-offscreen-independent-repeat-out-in
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	audit-world-offscreen-independent-root-mini-turn
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	audit-world-offscreen-independent-root-mini-turn
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	audit-world-offscreen-independent-scale-recovery
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	audit-world-offscreen-independent-scale-recovery
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	audit-world-offscreen-partial-then-outside
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	audit-world-offscreen-partial-then-outside
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	audit-world-offscreen-provider-replacement
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	audit-world-offscreen-provider-replacement
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	audit-world-offscreen-stationary
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	audit-world-offscreen-stationary
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	audit-world-offscreen-unknown-then-positive
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	audit-world-offscreen-unknown-then-positive
+initial	routed	routed	12	2
+SIGNED PATH Y	0.17991600586714	0.20701455660973
+OUTSIDE VIEW	0.17035667957037	old pixel mTOTAL 48 GREEN 0 RED
+ax	138.2857238153	new pixel min	154.72776504574
+PASS INDEPENDENT NATIVE PROVIDER47	stock	audit-world-positive-offscreen
+initial	routed	routed	12	2
+SIGNED PATH Y	0.17991600586714	0.20701455660973
+OUTSIDE VIEW	0.17035667957037	old pixel max	138.2857238153	new pixel min	154.72776504574
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	audit-world-positive-offscreen
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	audit-world-positive-viewport-resize-during-mini-retire
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	audit-world-positive-viewport-resize-during-mini-retire
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh54-native-art-unavailable
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh54-native-art-unavailable
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh54-native-world-hidden
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh54-native-world-hidden
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh54-reentrant-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh54-reentrant-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh54-repeat-map-size-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh54-repeat-map-size-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh54-repeat-rectangle-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh54-repeat-rectangle-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh54-route-disabled
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh54-route-disabled

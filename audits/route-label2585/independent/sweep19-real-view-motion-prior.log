@@ -1,0 +1,117 @@
+RUN FAIL nqt-routing-10h/sweep17-sealed stable-path-motion-churn stock [string "<python>"]:267: movement <10 yd on initial route churned world route bodies
+stack traceback:
+	[string "<python>"]:267: in main chunk
+	[C]: in function 'assert'
+RUN FAIL nqt-routing-10h/sweep17-sealed stable-path-motion-churn openmap-own [string "<python>"]:267: movement <10 yd on initial route churned world route bodies
+stack traceback:
+	[string "<python>"]:267: in main chunk
+	[C]: in function 'assert'
+RUN FAIL nqt-routing-10h/sweep17-sealed native-mapchange-pending-motion stock [string "<python>"]:252: <10 yard native motion replaced old world line
+stack traceback:
+	[string "<python>"]:252: in main chunk
+	[C]: in function 'assert'
+RUN FAIL nqt-routing-10h/sweep17-sealed native-mapchange-pending-motion openmap-own [string "<python>"]:252: <10 yard native motion replaced old world line
+stack traceback:
+	[string "<python>"]:252: in main chunk
+	[C]: in function 'assert'
+RUN PASS nqt-routing-independent-10h/exact-sweep05-sweep19 stable-path-motion-churn stock
+RUN PASS nqt-routing-independent-10h/exact-sweep05-sweep19 stable-path-motion-churn openmap-own
+RUN PASS nqt-routing-independent-10h/exact-sweep05-sweep19 native-mapchange-pending-motion stock
+RUN PASS nqt-routing-independent-10h/exact-sweep05-sweep19 native-mapchange-pending-motion openmap-own
+initial	routed	routed	3	3
+initial	routed	routed	3	3
+initial	routed	routed	3	3
+initial	routed	routed	3	3
+initial	routed	routed	3	3
+PASS INDEPENDENT FRESH04	stock	stable-path-motion-churn
+initial	routed	routed	3	3
+PASS INDEPENDENT FRESH04	openmap-own	stable-path-motion-churn
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH10	stock	native-mapchange-pending-motion
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH10	openmap-own	native-mapchange-pending-motion
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	different-view-positive-art-camera
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	different-view-positive-chart-camera
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	different-view-positive-chart-camera
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh57-incompatible-foreign-old-layer
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh57-incompatible-foreign-old-layer
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh57-incompatible-new-mini-root
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh57-incompatible-new-mini-root
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh57-incompatible-other-native-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh57-incompatible-other-native-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh57-incompatible-stationary-no-write
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh57-incompatible-stationary-no-write
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh57-incompatible-then-opaque
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh57-incompatible-then-opaque
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh57-incompatible-then-ordinary-unknown
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh57-incompatible-then-ordinary-unknown
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh58-incompatible-layout-ordinary-unavailable
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh58-incompatible-layout-ordinary-unavailable
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh58-incompatible-ordinary-objective-credit
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh58-incompatible-ordinary-objective-credit
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh58-incompatible-rotation-and-radius
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh58-incompatible-rotation-and-radius
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh58-incompatible-world-hide-refusal-recovery
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh58-incompatible-world-hide-refusal-recovery
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh58-incompatible-world-own-layer-externally-reshown
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh58-incompatible-world-own-layer-externally-reshown
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh58-positive-art-succession
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh58-repeated-compatible-chart-returns
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh58-repeated-compatible-chart-returns
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh59-foreign-reshown-layer-no-write
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh59-foreign-reshown-layer-no-write
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh59-native-map-reopen-reshows-local-layer
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh59-native-map-reopen-reshows-local-layer
+initial	routed	roTOTAL VIEW 41 0
+MODES []
+TOTAL VIEW+ROLLBACK 41 0
+uted	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh59-opaque-chart-reshown-layer-no-write
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh59-opaque-chart-reshown-layer-no-write
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh59-repeated-local-reshow
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh59-repeated-local-reshow
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh59-reshown-layer-hide-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh59-reshown-layer-hide-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh59-reshown-layer-positive-art
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh59-world-double-phase-rollback-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh59-world-double-phase-rollback-refusal

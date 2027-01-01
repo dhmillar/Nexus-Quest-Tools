@@ -1,0 +1,94 @@
+TOTAL NOID missing 20 0
+TOTAL NOID+WORLD rollback 28 0
+RUN FAIL nqt-route2585-worldtxn-v3-view2 stock [string "<python>"]:545: same-owned parked world layer incorrectly remained visible on positively different chart
+stack traceback:
+	[string "<python>"]:545: in main chunk
+	[C]: in function 'assert'
+RUN FAIL nqt-route2585-worldtxn-v3-view2 openmap-own [string "<python>"]:545: same-owned parked world layer incorrectly remained visible on positively different chart
+stack traceback:
+	[string "<python>"]:545: in main chunk
+	[C]: in function 'assert'
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh55-changed-literal-target
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh55-changed-literal-target
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh55-counter-reset
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh55-counter-reset
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh55-duplicate-count-mismatch
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh55-duplicate-count-mismatch
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh55-duplicate-normalized-display
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh55-duplicate-normalized-display
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh55-opaque-display
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh55-opaque-display
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh55-overlapping-progress-chain
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh55-overlapping-progress-chain
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh55-required-count-changed
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh55-required-count-changed
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh55-structured-count-disagreement
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh55-structured-count-disagreement
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh55-two-progress-pairs
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh55-two-progress-pairs
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh55-unique-literal-progress-spaces
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh55-unique-literal-progress-spaces
+initial	routed	routed	12	2
+INPLACE MUTATION	SetStartPoint	455.50388305669	-138.2857238153	455.5943922193	-138.19521465582
+PASS INDEPENDENT NATIVE PROVIDER47	stock	audit-world-inplace-leading-resize
+initial	routed	routed	12	2
+INPLACE MUTATION	SetStartPoint	455.50388305669	-138.2857238153	455.5943922193	-138.19521465582
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	audit-world-inplace-leading-resize
+initial	routed	routed	12	2
+INPLACE MUTATION	SetStartPoint	455.50388305669	-138.2857238153	455.5943922193	-138.19521465582
+PASS INDEPENDENT NATIVE PROVIDER47	stock	audit-world-inplace-leading-refuse
+initial	routed	routed	12	2
+INPLACE MUTATION	SetStartPoint	455.50388305669	-138.2857238153	455.5943922193	-138.19521465582
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	audit-world-inplace-leading-refuse
+initial	routed	routed	12	2
+INPLACE MUTATION	SetStartPoint	455.50388305669	-138.2857238153	455.5943922193	-138.19521465582
+PASS INDEPENDENT NATIVE PROVIDER47	stock	audit-world-inplace-leading-same-view
+initial	routed	routed	12	2
+INPLACE MUTATION	SetStartPoint	455.50388305669	-138.2857238153	455.5943922193	-138.19521465582
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	audit-world-inplace-leading-same-view
+initial	routed	routed	12	2
+WIDTH SETTER	true	true	1.65
+INPLACE MUTATION	SetThickness	1.65	nil	1.4732142857143	nil
+WIDTH SETTER	true	true	1.4732142857143
+WIDTH SETTER	false	false	1
+WIDTH SETTER	false	false	1
+WIDTH SETTER	false	false	1
+WIDTH SETTER	false	false	1
+PASS INDEPENDENT NATIVE PROVIDER47	stock	audit-world-inplace-width-resize
+initial	routed	routed	12	2
+WIDTH SETTER	true	true	1.65
+INPLACE MUTATION	SetThickness	1.65	nil	1.4732142857143	nil
+WIDTH SETTER	true	true	1.4732142857143
+WIDTH SETTER	true	true	1.65
+WIDTH SETTER	true	true	4
+WIDTH SETTER	true	true	1.65
+WIDTH SETTER	true	true	4
+PASS INDEPENDENT NATIVE PROVIDER47	stock	audit-world-inplace-width-refuse
+initial	routed	routed	12	2
+initial	routed	routed	12	2
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh58-incompatible-world-own-layer-exterRUN PASS nqt-routing-independent-10h/exact-sweep05-sweep19 stock
+RUN PASS nqt-routing-independent-10h/exact-sweep05-sweep19 openmap-own
+nally-reshown
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh58-incompatible-world-own-layer-externally-reshown

@@ -2461,12 +2461,46 @@ function watchedSwitch.ink.canMove(a,r,g,lit)
     a.move=true
     return true
 end
-function watchedSwitch.ink.slide(plan,count,valid)
+function watchedSwitch.ink.slide(plan,count,valid,paired)
     local ink=watchedSwitch.ink
     local pool,host=lines,frame
     if ink.sliding or ink.plan~=plan or not ink.bankCurrent() then return false end
     ink.sliding=true
     local moved=0
+    local oldPath=ink.livePath
+    local function restore(ticket)
+        local function owns()
+            if pool~=lines or host~=frame or ink.retiring or ink.livePath~=oldPath then return false end
+            if ticket then
+                return AT.routeInkPair==ticket and not ticket.revoked and not ticket.published
+                    and ticket.prior==pool and ticket.host==host
+            end
+            return ink.plan==plan and ink.bankCurrent()
+        end
+        if not owns() then return false end
+        for i=moved,1,-1 do
+            local a,r=plan[i],pool[i]
+            if a.move and owns() and ink.movable(r,host) then
+                r.nqtX,r.nqtEndX=nil,nil
+                pcall(anchorStroke,r,a.ox,a.oy,a.ou,a.ov)
+                local g=r.autoTrackGlow
+                if a.toggle and owns() then
+                    local ok,owned=pcall(ink.readHidden,g,host,true)
+                    if ok and owned and owns() then
+                        if a.wasLit then
+                            g.nqtX,g.nqtEndX=nil,nil
+                            if pcall(anchorStroke,g,a.px,a.py,a.pu,a.pv) and owns() then pcall(g.Show,g) end
+                        else pcall(g.Hide,g) end
+                        g.nqtShown=ink.receipt(g.IsShown,g,true)
+                    end
+                elseif owns() and g.nqtShown and ink.movable(g,host) then
+                    g.nqtX,g.nqtEndX=nil,nil
+                    pcall(anchorStroke,g,a.px,a.py,a.pu,a.pv)
+                end
+            end
+        end
+        return owns()
+    end
     for i=1,count do
         local a,r=plan[i],pool[i]
         if a.move then
@@ -2481,36 +2515,10 @@ function watchedSwitch.ink.slide(plan,count,valid)
             and (ink.receipt(host.IsVisible,host,true) or ink.hiddenParent and ink.receipt(host.IsShown,host,true)
                 and rawequal(host.nqtHost,Minimap) and ink.receipt(Minimap.IsVisible,Minimap,false)) then
             ink.sliding=nil
-            return true
+            return true,paired and restore or nil
         end
     end
-    if ink.plan==plan and pool==lines and host==frame and not ink.retiring then
-        for i=moved,1,-1 do
-            local a,r=plan[i],pool[i]
-            if a.move and ink.plan==plan and ink.bankCurrent() and ink.movable(r,host) then
-                r.nqtX,r.nqtEndX=nil,nil
-                pcall(anchorStroke,r,a.ox,a.oy,a.ou,a.ov)
-                local g=r.autoTrackGlow
-                if a.toggle and ink.plan==plan and ink.bankCurrent() then
-                    local ok,owned=pcall(ink.readHidden,g,host,true)
-                    if ok and owned and ink.plan==plan and ink.bankCurrent() then
-                        if a.wasLit then
-                            g.nqtX,g.nqtEndX=nil,nil
-                            if pcall(anchorStroke,g,a.px,a.py,a.pu,a.pv) and ink.plan==plan and ink.bankCurrent() then
-                                pcall(g.Show,g)
-                            end
-                        else
-                            pcall(g.Hide,g)
-                        end
-                        g.nqtShown=ink.receipt(g.IsShown,g,true)
-                    end
-                elseif ink.plan==plan and ink.bankCurrent() and g.nqtShown and ink.movable(g,host) then
-                    g.nqtX,g.nqtEndX=nil,nil
-                    pcall(anchorStroke,g,a.px,a.py,a.pu,a.pv)
-                end
-            end
-        end
-    end
+    restore()
     ink.sliding=nil
     return false
 end
@@ -2556,10 +2564,12 @@ end
 function watchedSwitch.ink.settlePair()
     local ink=watchedSwitch.ink
     local t=AT.routeInkPair
-    if not t then return end
-    AT.routeInkPair=nil
+    if not t or t.settling then return end
+    t.settling=true
     if t.rollback then pcall(t.rollback) end
     if not t.published and t.surfaceRollback then pcall(t.surfaceRollback) end
+    if not t.published and t.slideRollback then pcall(t.slideRollback,t) end
+    t.slideRollback=nil
     if t.staged and not t.published then
         for _,r in ipairs(t.staged) do
             local glow=r.autoTrackGlow
@@ -2569,6 +2579,14 @@ function watchedSwitch.ink.settlePair()
                 if frame==t.host and ink.spare==t.free then t.free[#t.free+1]=r end
             end
         end
+    end
+    -- Keep the exact transaction visible to the reentrancy guards until
+    -- native rollback has ended. Only a completed pair changes the fast
+    -- projection timestamp, pose and trim receipt.
+    if AT.routeInkPair==t then AT.routeInkPair=nil end
+    if t.fastFinish then
+        local finish=t.fastFinish;t.fastFinish=nil
+        pcall(finish,t.published==true and not t.revoked)
     end
     -- A failed two-surface handoff is not a committed generation.
     if not t.published and not t.revoked and ink.presentation and ink.presentationCurrent
@@ -2692,7 +2710,7 @@ function watchedSwitch.ink.preparePair(path,pool,count)
     return ticket
 end
 
-function watchedSwitch.ink.commit(count,valid,repeatDry)
+function watchedSwitch.ink.commit(count,valid,repeatDry,notifyPair)
     local ink=watchedSwitch.ink
     local plan=ink.plan
     if not plan then return true end
@@ -2762,11 +2780,20 @@ function watchedSwitch.ink.commit(count,valid,repeatDry)
     -- A Show failure cannot retire the previous frame. Do this before
     -- hiding any obsolete stroke, even if the frame is already shown.
     if plan.refused==plan.batch or type(valid)~="function" or call(valid)~=true then return false end
-    if motion and not nextLines and not ink.slide(plan,count,valid) then return false end
+    local slideUndo
+    if motion and not nextLines then
+        local moved,undo=ink.slide(plan,count,valid,pair)
+        if not moved then return false end
+        slideUndo=undo
+    end
     -- No replacement was staged. The fresh full validation above
     -- already proved this very same dry path and shown host after
     -- projection. Avoid a no-op Show and its post-mutation work.
-    if pair and not nextLines then ink.preparePair(plan.routePath,lines,count) end
+    if pair and not nextLines then
+        local ticket=ink.preparePair(plan.routePath,lines,count)
+        ticket.slideRollback=slideUndo
+        if notifyPair then notifyPair(ticket) end
+    end
     if repeatDry and not nextLines and ink.plan==plan and not ink.retiring and call(frame.IsShown,frame)==true then
         ink.idleStage=ink.staged
         ink.plan,ink.staged,ink.idlePlan=nil,nil,plan
@@ -2789,7 +2816,11 @@ function watchedSwitch.ink.commit(count,valid,repeatDry)
         if not finite(alpha) or alpha<=0 or ink.plan~=plan or ink.retiring
             or ink.visibleHost and call(body.IsVisible,body)~=true then return false end
     end
-    if motion and not ink.slide(plan,count,valid) then return false end
+    if motion then
+        local moved,undo=ink.slide(plan,count,valid,pair)
+        if not moved then return false end
+        slideUndo=undo
+    end
     -- Native Hide can invoke a nested provider callback. Keep ownership
     -- and old-body receipts until every retirement is confirmed, and
     -- restore only same-owned hidden old art if the new pair loses proof.
@@ -2848,6 +2879,8 @@ function watchedSwitch.ink.commit(count,valid,repeatDry)
     end
     if pair then
         local t=ink.preparePair(plan.routePath,nextLines,count)
+        t.slideRollback=slideUndo
+        if notifyPair then notifyPair(t) end
         t.publish,t.staged=publish,ink.staged
         ink.plan,ink.staged,ink.idlePlan=nil,nil,plan
         return true
@@ -5066,6 +5099,12 @@ function watchedSwitch.ink.incomplete(allowCold,completeReader,q,ok,...)
     local complete=call(completeReader,q)
     return ordinary(complete) and complete==false,ready==nil
 end
+function watchedSwitch.ink.objectiveIdentity(row)
+    local a,b=rawget(row,"objectiveID"),rawget(row,"objectiveId")
+    if not ordinary(a) or not ordinary(b) or a~=nil and (not finite(a) or a<=0 or a%1~=0)
+        or b~=nil and (not finite(b) or b<=0 or b%1~=0) or a~=nil and b~=nil and a~=b then return nil,false end
+    return a or b,true
+end
 function watchedSwitch.ink.objectiveRows(log,q,prior)
     if not ordinary(log) or type(log)~="table" then return end
     local reader,readyReader,completeReader=log.GetQuestObjectives,log.ReadyForTurnIn,log.IsComplete
@@ -5095,12 +5134,86 @@ function watchedSwitch.ink.objectiveRows(log,q,prior)
         if prior then
             local r=prior[i]
             if kind~=r[1] or text~=r[2] or done~=r[3] or got~=r[4] or need~=r[5] or objectiveType~=r[6] then return end
-        else snapshot[i]={kind,text,done,got,need,objectiveType} end
+            if r[8]~=nil then
+                local nativeID,identityReadable=watchedSwitch.ink.objectiveIdentity(row)
+                if not identityReadable or r[8]~=true or nativeID~=r[7] then return end
+            end
+        else
+            local nativeID,identityReadable=watchedSwitch.ink.objectiveIdentity(row)
+            snapshot[i]={kind,text,done,got,need,objectiveType,nativeID,identityReadable}
+        end
     end
     if unfinished then return prior or snapshot end
 end
 
-function watchedSwitch.ink.markerCurrent(t,goal,permitGap)
+-- Partial credit with both exact native marker APIs ordinarily empty can
+-- keep the immediately previous presentation ONLY. A changed/completed
+-- objective, role, counter reset, ambiguous row or opaque identity cannot
+-- use this receipt to retain pixels, and it never grants trim/route/ETA.
+-- An ordinary 71619 objective row need not expose an ID. Its display
+-- text may incorporate the structured progress numbers. Recognize only
+-- a single actual ASCII numerator/denominator pair, with both numbers
+-- matching the row and otherwise byte-identical text. No guessed locale,
+-- objective ID or location; this is an old-presentation-only witness.
+function watchedSwitch.ink.progressLiteral(row,ambiguityCheck)
+    local text=row and row[2]
+    if not ordinary(text) or type(text)~="string" then return end
+    local first,last,n,separator,d=text:find("(%d+)(%s*/%s*)(%d+)")
+    if not first or text:find("%d+%s*/%s*%d+",last+1)
+        or text:sub(last+1):match("^%s*/%s*%d")
+        or not ambiguityCheck and (tonumber(n)~=row[4] or tonumber(d)~=row[5]) then return end
+    return text:sub(1,first-1),separator,text:sub(last+1)
+end
+function watchedSwitch.ink.sameProgressLiteral(a,b,ambiguityCheck)
+    local x,s,y=watchedSwitch.ink.progressLiteral(a,ambiguityCheck)
+    local X,S,Y=watchedSwitch.ink.progressLiteral(b,ambiguityCheck)
+    return x~=nil and X~=nil and x==X and s==S and y==Y
+end
+function watchedSwitch.ink.partialObjectiveCredit(log,quest,prior)
+    local rows=watchedSwitch.ink.objectiveRows(log,quest)
+    if not rows then return false end
+    if #rows~=#prior then return false,"changed" end
+    -- The native array has no documented stable order. Only when BOTH
+    -- observations actually expose complete, unique positive objective
+    -- identities may we match by identity rather than their array slots.
+    -- Missing/opaque/duplicate IDs keep the existing positional proof.
+    local indexed,seen={},{}
+    for i,r in ipairs(rows) do
+        local old=prior[i]
+        if not (r[8]==true and old[8]==true and finite(r[7]) and r[7]>0
+            and finite(old[7]) and old[7]>0 and not indexed[old[7]] and not seen[r[7]]) then
+            indexed=nil;break
+        end
+        indexed[old[7]],seen[r[7]]=i,true
+    end
+    local progressed,reordered=false,false
+    for i,r in ipairs(rows) do
+        local slot=indexed and indexed[r[7]] or i
+        if indexed and not indexed[r[7]] then return false,"changed" end
+        local old=prior[slot]
+        if slot~=i then reordered=true end
+        if old and old[8]==true and r[8]==true and (old[7]~=r[7] or r[1]~=old[1]
+            or r[3]~=old[3] or r[5]~=old[5] or r[6]~=old[6] or r[4]<old[4]
+            or not r[3] and r[4]>=r[5]) then return false,"changed" end
+        if not (old and old[8]==true and r[8]==true and old[7]==r[7]
+            and r[1]==old[1] and r[3]==old[3] and r[5]==old[5] and r[6]==old[6]
+            and (r[2]==old[2] or r[7]~=nil and r[4]>old[4]
+                or r[7]==nil and r[4]>old[4] and watchedSwitch.ink.sameProgressLiteral(old,r))
+            and r[4]>=old[4] and (r[3] or r[4]<r[5])) then return false end
+        if r[4]~=old[4] then
+            if r[3] then return false end
+            for j,other in ipairs(prior) do
+                if j~=slot and (old[7]~=nil and old[7]==other[7]
+                    or old[7]==nil and other[7]==nil and old[1]==other[1]
+                        and (old[2]==other[2] or watchedSwitch.ink.sameProgressLiteral(old,other,true))
+                        and old[5]==other[5] and old[6]==other[6]) then return false end
+            end
+            progressed=true
+        end
+    end
+    return progressed or reordered
+end
+function watchedSwitch.ink.markerCurrent(t,goal,permitGap,displayCreditGap)
     if not (t and t.log and ordinary(t.next) and type(t.next)=="function" and ordinary(t.scoped) and type(t.scoped)=="function"
         and rawequal(C_QuestLog,t.log) and ordinary(t.log.GetNextWaypoint) and rawequal(t.next,t.log.GetNextWaypoint)
         and ordinary(t.log.GetNextWaypointForMap) and rawequal(t.scoped,t.log.GetNextWaypointForMap)
@@ -5120,6 +5233,13 @@ function watchedSwitch.ink.markerCurrent(t,goal,permitGap)
         and t.log.GetQuestObjectives==receipt.reader and t.log.ReadyForTurnIn==receipt.ready
         and t.log.IsComplete==receipt.complete) then return end
     if call(watchedSwitch.ink.objectiveRows,t.log,t.quest,receipt.rows)==receipt.rows then watchedSwitch.diag.targetNative("ordinary-empty");return "gap" end
+    if displayCreditGap then
+        local partial,proof=call(watchedSwitch.ink.partialObjectiveCredit,t.log,t.quest,receipt.rows)
+        if partial==true and call(AT.IsCompletedNativeQuestObjectivePoint,t.quest,goal.map,goal.x,goal.y)==false then
+            watchedSwitch.diag.targetNative("ordinary-empty-partial-credit");return "credit-gap"
+        end
+        if proof=="changed" then return "credit-conflict" end
+    end
 end
 
 -- A town micro chart can stay active throughout a local dry replan.
@@ -6038,7 +6158,19 @@ end
 -- privately ranked owner during a short, independently proved raw chart
 -- gap. It never paints, changes rank, or authorizes a walking solve.
 function AT.CanHoldCurrentMinimapQuestInk(quest,map)
-    local committed=watchedSwitch.ink.committed
+    local ink=watchedSwitch.ink
+    local r=ink.presentation
+    if r and r.quest==quest and r.map==map and r.nearbyGapHeld==true then
+        if call(ink.presentationCurrent,r)==true then return true end
+        -- An ordinary native census may run before the route observer
+        -- can move its exact old minimap frame to a compatible new host.
+        -- Keep this *private rank* only with the actual prior local bank,
+        -- native incomplete owner/marker and signed current corridor;
+        -- this does not certify new-host visibility or a target/ETA.
+        if call(ink.presentationCurrent,r,true,true)==true
+            and call(ink.privateLocalBodies,r.frame,r.bank,r.bank.used)==true then return true end
+    end
+    local committed=ink.committed
     local p=painted or committed
     -- A camera gap can publish a same-path world sample without a
     -- minimap receipt. Do not let it mask the still-visible bank during
@@ -6457,6 +6589,60 @@ function AT.ReadCommittedPaintOwner(path,quest,goal)
     return s.quest,p.atomicInk.source
 end
 
+function watchedSwitch.ink.creditCorridor(p,from)
+    local t,d=p and p.atomicInk,p and p.minimapData
+    local snap=p and p.snapshot
+    if not (t and d and snap and snap.path and snap.path.current71542Graph==true and snap.path.roadAware==false
+        and from and from.map==p.map and frac(from.x,from.y) and finite(d.w) and d.w>0 and finite(d.h) and d.h>0
+        and t.body==UnitPosition and t.reader==AT.GetCaveWorldReaders and t.atlas==AT.NQTDB and t.maps==C_Map
+        and t.forward==C_Map.GetWorldPosFromMapPos and t.position==C_Map.GetPlayerMapPosition) then return false end
+    local ok,x,y,z,w=pcall(t.body,"player")
+    if not (ok and finite(x) and finite(y) and finite(z) and z~=0 and finite(w) and w==t.world) then return false end
+    local world,pos=call(t.forward,from.map,call(CreateVector2D,from.x,from.y))
+    if not (finite(world) and world==w and ordinary(pos) and pos) then return false end
+    local u,v=call(pos.GetXY,pos)
+    if not (finite(u) and finite(v) and (u-x)^2+(v-y)^2<=.10^2
+        and call(AT.IsRecoveredWaypointOriginGround,from,w,x,y,z)==true) then return false end
+    local points=snap.path.waypoints
+    local center=p.minimapSegment or snap.segment
+    if not (ordinary(points) and type(points)=="table" and finite(center) and center>=1) then return false end
+    for i=math.max(1,center-32),math.min(#points-1,center+48) do
+        local a,b=points[i],points[i+1]
+        if a.map==from.map and b.map==from.map and frac(a.x,a.y) and frac(b.x,b.y) then
+            local px,py=(from.x-a.x)*d.w,(from.y-a.y)*d.h
+            local dx,dy=(b.x-a.x)*d.w,(b.y-a.y)*d.h
+            local len=dx*dx+dy*dy
+            if len>0 then
+                local f=math.max(0,math.min(1,(px*dx+py*dy)/len))
+                if (px-f*dx)^2+(py-f*dy)^2<=offPathYards^2+.000001 then return true end
+            end
+        end
+    end
+    return false
+end
+-- Walking may leave its exact already-solved job private during an
+-- ordinary native objective marker gap. This read-only receipt never
+-- returns a path or authorizes a new route, trim, distance or arrival.
+function AT.GetOrdinaryCreditWalkMarkerState(path,quest,from,goal)
+    local ink=watchedSwitch.ink
+    local r,p=ink.presentation,ink.committed
+    local t=p and p.atomicInk
+    local prior=p and p.snapshot and p.snapshot.selected
+    if not (r and p and t and t.markerReceipt and path and path.current71542Graph==true and not path.caveLayered
+        and not (scopeWaypoint or scopeGuide or scopeTurnIn) and r.path==path and p.snapshot.path==path
+        and r.quest==quest and t.quest==quest and t.source==selectionSource and r.map==from.map
+        and frac(from.x,from.y) and prior and goal and goal.map==from.map
+        and prior.map==goal.map and prior.x==goal.x and prior.y==goal.y and call(AT.HasPriorityWaypoint)==false
+        and call(AT.IsCompletedNativeQuestObjectivePoint,quest,goal.map,goal.x,goal.y)==false
+        and ink.presentationCurrent(r,true,call(AT.RequiresWorldRouteReplacement,quest)==true)) then return end
+    local kind=ink.markerCurrent(t,prior,true,true)
+    if ink.presentation~=r or ink.committed~=p or p.atomicInk~=t or r.path~=path
+        or not ink.presentationCurrent(r,true,call(AT.RequiresWorldRouteReplacement,quest)==true) then return end
+    if kind=="gap" or kind=="credit-gap" then
+        return ink.creditCorridor(p,from) and "gap" or "gap-off-corridor"
+    end
+    if kind=="current" or kind=="changed" or kind=="credit-conflict" then return kind end
+end
 function watchedSwitch.ink.nativeGap(d,quest)
     local ink=watchedSwitch.ink
     local blocked=ink.withdrawn
@@ -6477,10 +6663,18 @@ function watchedSwitch.ink.nativeGap(d,quest)
             return false
         end
     else
-        local marker=ink.markerCurrent(t,p.snapshot.selected,true)
+        local marker=ink.markerCurrent(t,p.snapshot.selected,true,true)
         if marker=="current" then return false end
         if marker=="gap" and ink.dryCommittedPaint(p,quest,false,false) then return true end
         if marker=="gap" then return false end
+        if marker=="credit-conflict" then call(AT.WithdrawNativeCreditPath,d.path,quest,p.snapshot.selected) end
+        local r=ink.presentation
+        if marker=="credit-gap" and not blocked and r and r.path==d.path and r.quest==quest
+            and r.map==d.origin.map and r.paint and r.paint.snapshot
+            and r.paint.snapshot.selected and p.snapshot.selected
+            and r.paint.snapshot.selected.map==p.snapshot.selected.map
+            and r.paint.snapshot.selected.x==p.snapshot.selected.x and r.paint.snapshot.selected.y==p.snapshot.selected.y and ink.creditCorridor(p,d.origin)
+            and call(ink.holdPresentation,"objective-credit-marker-gap","unproved")==true then return true end
     end
     ink.withdrawn=blocked or {path=d.path,quest=quest,goal=p.snapshot.selected}
     if t and p and ink.holdFront and ink.holdFront(p,d,quest) then
@@ -7393,6 +7587,227 @@ function swNotice.bind(host)
         return true
     end
 end
+function watchedSwitch.ink.privateMiniCamera(host)
+    local ink=watchedSwitch.ink
+    if host~=Minimap or not padOpenWake.miniReadable(host) or not ink.pairVisible(host)
+        or call(host.IsVisible,host)~=true then return end
+    local w,h=call(host.GetWidth,host),call(host.GetHeight,host)
+    local radius=call(C_Minimap and C_Minimap.GetViewRadius)
+    local shape=GetMinimapShape==nil and "ROUND" or call(GetMinimapShape)
+    local rotating,uncertain=rotateEnabled()
+    if not (finite(w) and finite(h) and math.min(w,h)>=42 and finite(radius) and radius>0
+        and ordinary(shape) and type(shape)=="string" and (shape=="ROUND" or shape=="SQUARE" or masks[shape])
+        and ordinary(rotating) and type(rotating)=="boolean" and not uncertain) then return end
+    local angle=0
+    if rotating then angle=call(GetPlayerFacing) end
+    if not finite(angle) then return end
+    local scale,xlim,ylim,mask,round=minimapBounds(w,h,radius)
+    if finite(scale) and finite(xlim) then return w,h,radius,shape,rotating,angle,scale,xlim,ylim,mask,round end
+end
+
+-- A moved private front may need new camera projection, not a route
+-- solve. Reuse the exact signed local path and its last trim. The old
+-- minimap bank is not retired until its new physical bank AND the
+-- unchanged native world front have both been re-observed.
+function watchedSwitch.ink.reprojectPrivateMinimap(r)
+    local ink=watchedSwitch.ink
+    local p=ink.committed
+    local t=p and p.atomicInk
+    local snap=p and p.snapshot
+    local data=p and p.minimapData
+    local host=Minimap
+    if not (r and r.nearbyGapHeld and p and t and snap and data
+        and snap.path==r.path and snap.quest==r.quest and r.host==host and frame==r.frame and frame.nqtHost==host
+        and ink.presentation==r and lines==r.bank and not AT.routeInkPair and not ink.plan
+        and padOpenWake.miniReady() and ink.pairVisible(frame)) then return false end
+    local segment,fraction=p.minimapSegment or snap.segment,p.minimapFraction or snap.fraction
+    if not (finite(segment) and segment>=1 and segment<#r.path.waypoints and finite(fraction) and fraction>=0 and fraction<=1) then return false end
+    local function camera()
+        if not padOpenWake.miniReady() then return end
+        return ink.privateMiniCamera(host)
+    end
+    local w,h,R,shape,rotating,angle,scale,xlim,ylim,mask,round=camera()
+    if not finite(w) then return false end
+    local function readPosition()
+        local ok,pos=pcall(t.position,r.map,"player")
+        local u,v
+        if ok and ordinary(pos) and pos then u,v=call(pos.GetXY,pos) end
+        if frac(u,v) then return u,v end
+    end
+    local x,y=readPosition()
+    if not (frac(x,y) and finite(data.w) and data.w>0 and finite(data.h) and data.h>0) then return false end
+    -- Compare with the last *rendered* camera/pose. A sub-eighth-pixel
+    -- native jitter never reallocates/rewrites ink; cumulative movement
+    -- or a real turn/zoom/shape change still produces a fresh projection.
+    local priorOrigin=p.minimapOrigin or data.origin
+    local ec,es=math.cos(angle),math.sin(angle)
+    if not r.privateMiniProjectionPending and priorOrigin and priorOrigin.map==r.map
+        and frac(priorOrigin.x,priorOrigin.y) and finite(p.minimapCosine) and finite(p.minimapSine)
+        and p.minimapScale==scale and p.xLimit==xlim and p.yLimit==ylim and p.minimapMask==mask
+        and (p.defaultRound==true)==(round==true) and p.minimapRotating==rotating
+        and ((x-priorOrigin.x)*data.w*scale)^2+((y-priorOrigin.y)*data.h*scale)^2<=.125^2
+        and ((ec-p.minimapCosine)*math.min(w,h)*.5)^2+((es-p.minimapSine)*math.min(w,h)*.5)^2<=.125^2 then return true end
+    if not ink.nearbyCreditPresentation(r) or not ink.creditCorridor(p,{map=r.map,x=x,y=y})
+        or call(ink.visibleBodies,lines,lines.used,ink.pairVisible)~=true then return false end
+    for _,pt in ipairs(r.path.waypoints) do if pt.map~=r.map or not frac(pt.x,pt.y) then return false end end
+    local function position()
+        local u,v=readPosition()
+        if frac(u,v) and ink.creditCorridor(p,{map=r.map,x=u,y=v}) then return u,v end
+    end
+    local miniTicket
+    local function worldOwner()
+        if miniTicket then
+            -- During the actual mini retirement the candidate native
+            -- bank, not the deliberately disappearing prior bodies,
+            -- supplies the mini half of the same signed-path pair.
+            return AT.routeInkPair==miniTicket and not miniTicket.revoked and miniTicket.path==r.path
+                and miniTicket.quest==r.quest and ink.nearbyCreditPresentation(r)
+                and miniTicket.ready()==true and miniTicket.frontVisible()==true
+        end
+        return not AT.routeInkPair and ink.presentationCurrent(r)==true
+    end
+    local function world()
+        local map=WorldMapFrame
+        if map and call(map.IsVisible,map)==false and call(AT.RequiresWorldRouteReplacement,r.quest)~=true then return true end
+        -- A positively clipped-out world path is not a visible partner;
+        -- its wrong prior pixels must already be parked under the exact
+        -- native layout and owner receipt. Keep the current mini camera.
+        if call(AT.IsPrivateQuestWorldRouteOutsideView,r.quest,r.path,worldOwner)==true
+            or call(AT.IsPrivateQuestWorldRouteDifferentView,r.quest,r.path,worldOwner)==true then return true end
+        return call(AT.HasCommittedWorldPaint,snap,r.quest,nil,true,worldOwner)==true
+    end
+    local prior=lines
+    local function valid()
+        if ink.presentation~=r or ink.committed~=p or p.atomicInk~=t or frame~=r.frame or lines~=prior
+            or r.host~=host or not ink.nearbyCreditPresentation(r) or not world() then return false end
+        local a,b,c,m,rot,facing,s,X,Y,M,D=camera()
+        local u,v=position()
+        return a==w and b==h and c==R and m==shape and rot==rotating and facing==angle and s==scale
+            and X==xlim and Y==ylim and M==mask and D==round and u==x and v==y
+            and ink.presentation==r and lines==prior and ink.nearbyCreditPresentation(r)
+    end
+    if not valid() then return false end
+    local d={quest=r.quest,path=r.path,selected=snap.selected,origin={map=r.map,x=x,y=y},w=data.w,h=data.h,
+        cosine=ec,sine=es,rotating=rotating,minimapProjection=true,rawPlayerChart=r.map,
+        minimapRecovering=true,committedProjectionCache=t.committedProjectionCache or {}}
+    ink.begin(r.path)
+    local ok,count=pcall(paintMinimap,d,scale,xlim,ylim,segment,fraction,mask)
+    local done,accepted
+    if ok and finite(count) and count>0 then
+        done,accepted=pcall(ink.commit,count,valid,false,function(ticket) miniTicket=ticket end)
+    end
+    if not done or not accepted then
+        if miniTicket and AT.routeInkPair==miniTicket then ink.settlePair() end
+        if ink.plan then ink.abort() end
+        return false
+    end
+    local ticket=miniTicket
+    if ticket and AT.routeInkPair==ticket then
+        local function both()
+            return valid() and ticket.ready()==true and world() and valid()
+        end
+        if both() then
+            if ticket.publish then
+                local finish,restore=ticket.publish(both,both,true)
+                if type(finish)=="function" and finish()==true then ticket.published,ticket.rollback=true,nil
+                elseif type(restore)=="function" then restore() end
+            else ticket.published,ticket.rollback=true,nil end
+        end
+        local published=ticket.published
+        ink.settlePair()
+        miniTicket=nil
+        if not published then return false end
+    end
+    if not (ink.presentation==r and ink.committed==p and ink.livePath==r.path and frame==r.frame
+        and frame.nqtHost==host and ink.nearbyCreditPresentation(r)
+        and call(ink.visibleBodies,lines,lines.used,ink.pairVisible)==true) then return false end
+    -- commit/publish already jointly rechecked world and candidate mini
+    -- before every old retirement. Bind the just-committed physical bank
+    -- now, before asking the world verifier that itself requires this
+    -- presentation's current bank. A failed later check cannot point the
+    -- owner receipt back at a retired pool.
+    r.bank=lines;r.privateMiniProjectionPending=nil
+    p.minimapData=d;p.minimapOrigin=d.origin
+    p.minimapSegment,p.minimapFraction=segment,fraction
+    p.minimapScale,p.xLimit,p.yLimit,p.minimapMask,p.defaultRound=scale,xlim,ylim,mask,round
+    p.minimapRotating,p.minimapCosine,p.minimapSine=rotating,d.cosine,d.sine
+    p.minimapAt=call(GetTime)
+    ink.rememberPresentationBody(r,d)
+    if not world() then r.privateMiniProjectionPending=true end
+    return true
+end
+
+-- A genuinely closed/faded old native host cannot certify effective
+-- visibility. Its exact already owned and locally shown bank can still
+-- be re-presented on a positive replacement host without erasing it.
+function watchedSwitch.ink.privateLocalBodies(art,bank,count,allowLayerHidden)
+    local ink=watchedSwitch.ink
+    if not (art==frame and bank==lines and finite(count) and count>0) then return false end
+    local shown,alpha=call(art.IsShown,art),call(art.GetAlpha,art)
+    if not (ordinary(shown) and type(shown)=="boolean" and finite(alpha) and alpha>=0
+        and (allowLayerHidden or shown==true and alpha>0)) then return false end
+    for i=1,count do
+        local r=bank[i]
+        if not (r and r.nqtShown and call(ink.readHidden,r,art,true)==true
+            and ink.receipt(r.IsShown,r,true) and finite(r.nqtX) and finite(r.nqtY) and finite(r.nqtEndX) and finite(r.nqtEndY)
+            and (r.nqtX~=r.nqtEndX or r.nqtY~=r.nqtEndY) and type(r.GetStartPoint)=="function" and type(r.GetEndPoint)=="function") then return false end
+        local alpha,width=call(r.GetAlpha,r),call(r.GetThickness,r)
+        local known,vertex=AT.ReadRouteLineVertexAlpha(r)
+        if not (finite(alpha) and alpha>0 and finite(width) and math.abs(width-1.65)<=.0001
+            and known and vertex~=0
+            and pcall(ink.endpoint,r,r.GetStartPoint,"CENTER",art,r.nqtX,r.nqtY)
+            and pcall(ink.endpoint,r,r.GetEndPoint,"CENTER",art,r.nqtEndX,r.nqtEndY)) then return false end
+    end
+    return true
+end
+
+-- Re-present the same captured local mini bank when only our owned
+-- layer/body was natively hidden/faded. Never change the native parent,
+-- cure an ancestor fade, or turn an opaque/foreign body into evidence.
+function watchedSwitch.ink.restorePrivateMiniFront(r)
+    local ink=watchedSwitch.ink
+    local art,bank,host=frame,lines,Minimap
+    local function current()
+        return r and r.nearbyGapHeld and ink.presentation==r and r.frame==art and r.bank==bank
+            and r.host==host and host==Minimap and art==frame and bank==lines and art.nqtHost==host
+            and padOpenWake.miniReady() and call(host.IsVisible,host)==true and ink.pairVisible(host)
+            and ink.presentationCurrent(r,true,true)==true
+    end
+    if not current() then return false end
+    local function owns(body,i)
+        return current() and bank[i]==body and body.nqtShown and call(ink.readHidden,body,art,true)==true
+    end
+    local function repair(body,i,kind,x,y)
+        if not owns(body,i) then return false end
+        local setter=kind=="start" and body.SetStartPoint or body.SetEndPoint
+        local ok,result=pcall(setter,body,"CENTER",art,x,y)
+        return ok and ordinary(result) and result~=false and owns(body,i)
+    end
+    local layerAlpha,layerShown=call(art.GetAlpha,art),call(art.IsShown,art)
+    if not (finite(layerAlpha) and layerAlpha>=0 and ordinary(layerShown) and type(layerShown)=="boolean") then return false end
+    for i=1,bank.used or 0 do
+        local body=bank[i]
+        if not (body and owns(body,i) and finite(body.nqtX) and finite(body.nqtY) and finite(body.nqtEndX)
+            and finite(body.nqtEndY) and (body.nqtX~=body.nqtEndX or body.nqtY~=body.nqtEndY)
+            and type(body.GetStartPoint)=="function" and type(body.GetEndPoint)=="function") then return false end
+        if not pcall(ink.endpoint,body,body.GetStartPoint,"CENTER",art,body.nqtX,body.nqtY,repair,i,"start")
+            or not pcall(ink.endpoint,body,body.GetEndPoint,"CENTER",art,body.nqtEndX,body.nqtEndY,repair,i,"end") then return false end
+        local alpha,shown,width=call(body.GetAlpha,body),call(body.IsShown,body),call(body.GetThickness,body)
+        local known,vertex=AT.ReadRouteLineVertexAlpha(body)
+        if not (finite(alpha) and alpha>=0 and ordinary(shown) and type(shown)=="boolean"
+            and finite(width) and width>=0 and known) then return false end
+        if alpha==0 then if not owns(body,i) then return false end;call(body.SetAlpha,body,1) end
+        if vertex==0 then if not owns(body,i) then return false end;call(body.SetVertexColor,body,1,1,1,1) end
+        if math.abs(width-1.65)>.0001 then if not owns(body,i) then return false end;call(body.SetThickness,body,1.65) end
+        if shown==false then if not owns(body,i) then return false end;call(body.Show,body) end
+    end
+    if not current() or not ink.privateLocalBodies(art,bank,bank.used,true) then return false end
+    if layerAlpha==0 then if not current() then return false end;call(art.SetAlpha,art,1) end
+    if layerShown==false then if not current() then return false end;call(art.Show,art) end
+    return current() and call(art.IsVisible,art)==true and ink.pairVisible(art)
+        and call(ink.visibleBodies,bank,bank.used,ink.pairVisible)==true
+end
+
 -- Native Minimap can be replaced while the ordinary route remains
 -- owned. For an equivalent visible host, move the same positively
 -- verified private frame intact rather than first erasing its front.
@@ -7405,19 +7820,31 @@ function swNotice.moveOrdinaryFront(host)
         and AT.char==r.character and AT.db==r.settings and scopeQuest==r.quest and scopeTurnIn==r.turnIn
         and r.maps==C_Map and r.best==C_Map.GetBestMapForUnit
         and r.log==C_QuestLog and r.nav==AT.GetWalkingNavigationID and routeFaction()==r.side
-        and old and call(old.IsVisible,old)==true and ink.pairVisible(old)
-        and call(AT.GetWalkingTravelSuspension)==nil and call(r.log.IsOnQuest,r.quest)==true) then return false end
-    if not ink.presentationCurrent(r,true,true) then return false end
+        and old and call(AT.GetWalkingTravelSuspension)==nil and call(r.log.IsOnQuest,r.quest)==true) then return false end
+    local function privateCurrent()
+        return r.nearbyGapHeld==true and ink.nearbyCreditPresentation(r)==true
+    end
+    local privateGap=privateCurrent()
+    if not ink.presentationCurrent(r,true,true) then return privateGap and "held" or false end
     local q,source=call(r.nav)
-    if q~=r.quest or source~=selectionSource or not ink.questSource(source)
-        or call(AT.IsQuestTurnInNavigation,q)~=r.turnIn
-        or not ink.pairVisible(frame) or call(ink.visibleBodies,lines,lines.used,ink.pairVisible)~=true then return false end
+    if not privateGap and (q~=r.quest or source~=selectionSource or not ink.questSource(source)
+        or call(AT.IsQuestTurnInNavigation,q)~=r.turnIn) then return false end
+    local function priorBodies()
+        if not ordinary(old) or old.IsForbidden and not ink.receipt(old.IsForbidden,old,false)
+            or old.CanBeAccessedInContext and not ink.receipt(old.CanBeAccessedInContext,old,true) then return false end
+        if call(old.IsVisible,old)==true and ink.pairVisible(old) then
+            return ink.pairVisible(frame) and call(ink.visibleBodies,lines,lines.used,ink.pairVisible)==true
+        end
+        return privateGap and call(ink.privateLocalBodies,frame,lines,lines.used)==true
+    end
+    if not priorBodies() then return privateGap and "held" or false end
     local valid,blank=ink.presentationChart(r,true)
     if not valid then return false end
     if blank or not (watchedSwitch.miniReadable(host) and call(host.GetObjectType,host)=="Minimap"
         and call(InCombatLockdown)==false and call(host.IsVisible,host)==true and ink.pairVisible(host)
         and finite(call(host.GetWidth,host)) and call(host.GetWidth,host)>0
         and finite(call(host.GetHeight,host)) and call(host.GetHeight,host)>0) then return "held" end
+    if privateGap and not finite(call(ink.privateMiniCamera,host)) then return "held" end
     local art,bank=frame,lines
     local function private(owner)
         return frame==art and bank==lines and (not art.IsForbidden or ink.receipt(art.IsForbidden,art,false))
@@ -7425,6 +7852,7 @@ function swNotice.moveOrdinaryFront(host)
             and ink.receipt(art.IsProtected,art,false) and ink.receipt(art.GetParent,art,owner)
     end
     local function write(fn,...)
+        if privateGap and not privateCurrent() then return false end
         local ok,v=pcall(fn,art,...);return ok and ordinary(v) and v~=false
     end
     local function anchor(to)
@@ -7446,36 +7874,52 @@ function swNotice.moveOrdinaryFront(host)
     end
     local _,oldAnchorReadable=anchor(old)
     if not oldAnchorReadable then return "held" end
-    local function move(to,from)
+    local function move(to,from,rollback)
         local level=call(to.GetFrameLevel,to)
+        local function put(fn,...)
+            if not rollback then return write(fn,...) end
+            local ok,v=pcall(fn,art,...);return ok and ordinary(v) and v~=false
+        end
         return private(from) and finite(level) and call(InCombatLockdown)==false
-            and write(art.ClearAllPoints) and write(art.SetParent,to)
-            and private(to) and write(art.SetAllPoints,to) and anchor(to) and write(art.SetFrameLevel,level+1) and private(to)
+            and put(art.ClearAllPoints) and private(from) and put(art.SetParent,to)
+            and private(to) and put(art.SetAllPoints,to) and private(to) and anchor(to)
+            and put(art.SetFrameLevel,level+1) and private(to)
     end
     if not move(host,old) then
-        if private(host) then move(old,host) end
+        if private(host) then move(old,host,true) end
         if private(old) then
-            write(art.SetAllPoints,old)
-            if anchor(old) and ink.pairVisible(art) and call(ink.visibleBodies,bank,bank.used,ink.pairVisible)==true then return "held" end
+            if not privateGap or privateCurrent() then write(art.SetAllPoints,old) end
+            if anchor(old) and priorBodies() then if privateGap and not privateCurrent() then return false end;return "held" end
         end
-        return false
+        return privateGap and privateCurrent() and "held" or false
     end
     if host~=Minimap or not private(host) or call(art.IsVisible,art)~=true
-        or not ink.pairVisible(art) or call(ink.visibleBodies,bank,bank.used,ink.pairVisible)~=true then
-        if private(host) then move(old,host) end
+        or not ink.pairVisible(art) or call(ink.visibleBodies,bank,bank.used,ink.pairVisible)~=true
+        or privateGap and not privateCurrent() then
+        if private(host) then move(old,host,true) end
         if private(old) then
-            write(art.SetAllPoints,old)
-            if anchor(old) and ink.pairVisible(art) and call(ink.visibleBodies,bank,bank.used,ink.pairVisible)==true then return "held" end
+            if not privateGap or privateCurrent() then write(art.SetAllPoints,old) end
+            if anchor(old) and priorBodies() then if privateGap and not privateCurrent() then return false end;return "held" end
         end
-        return false
+        return privateGap and privateCurrent() and "held" or false
     end
     art.nqtHost=host;r.host=host
+    if privateGap then
+        r.privateMiniProjectionPending=true
+        call(ink.reprojectPrivateMinimap,r)
+    end
     if meter then
         -- The distance meter is independent of route pixels.
         local level=call(host.GetFrameLevel,host)
-        if finite(level) and call(meter.IsProtected,meter)==false then
+        if finite(level) and call(meter.IsProtected,meter)==false
+            and (not privateGap or privateCurrent() and ink.receipt(meter.GetParent,meter,old)) then
             pcall(function()
-                meter:ClearAllPoints();meter:SetParent(host);meter:SetPoint("BOTTOM",host,"BOTTOM",0,5)
+                meter:ClearAllPoints()
+                if privateGap and (not privateCurrent() or not ink.receipt(meter.GetParent,meter,old)) then return end
+                meter:SetParent(host)
+                if privateGap and (not privateCurrent() or not ink.receipt(meter.GetParent,meter,host)) then return end
+                meter:SetPoint("BOTTOM",host,"BOTTOM",0,5)
+                if privateGap and (not privateCurrent() or not ink.receipt(meter.GetParent,meter,host)) then return end
                 meter:SetFrameLevel(level+12);meter.atOffset=5;meter.coordLift,meter.collisionHost,meter.collisionAt=0,nil,nil
             end)
         end
@@ -7982,6 +8426,44 @@ function watchedSwitch.ink.presentationChart(r,allowBlank)
         and w==r.bodyWorld and finite(r.bodyX) and finite(r.bodyY) and finite(r.bodyZ)
         and (x-r.bodyX)^2+(y-r.bodyY)^2<=100 and math.abs(z-r.bodyZ)<=4,true
 end
+-- A nearby census may privately hold the exact same measured rank while
+-- withholding its public navigation ID because native marker/distance
+-- are temporarily empty. Keep only actual prior pixels, with the same
+-- native quest, owner, ordinary marker/credit and current signed corridor.
+function watchedSwitch.ink.nearbyCreditPresentation(r)
+    local ink=watchedSwitch.ink
+    local p=ink.committed
+    local t=p and p.atomicInk
+    local goal=p and p.snapshot and p.snapshot.selected
+    if not (r and ink.presentation==r and p and r.paint and t and goal and t.markerReceipt
+        and r.paint.snapshot and r.paint.snapshot.path==r.path and r.paint.snapshot.quest==r.quest
+        and p.snapshot.path==r.path and p.snapshot.quest==r.quest and t.quest==r.quest
+        and r.nav==AT.GetWalkingNavigationID and t.nav==r.nav and t.source=="nearby" and selectionSource=="nearby" and scopeQuest==r.quest
+        and not (scopeTurnIn or scopeWaypoint or scopeGuide or exteriorWake)
+        and type(t.nearbyUnmeasuredLease)=="function" and call(t.ownerLease)==true
+        and call(t.nearbyUnmeasuredLease)==true and t.maps==C_Map and t.best==C_Map.GetBestMapForUnit
+        and t.position==C_Map.GetPlayerMapPosition and call(t.best,"player")==r.map
+        and call(AT.HasPriorityWaypoint)==false
+        and call(AT.IsCompletedNativeQuestObjectivePoint,r.quest,goal.map,goal.x,goal.y)==false) then return false end
+    local function nativeEmpty()
+        local ok,q,source=pcall(r.nav)
+        return ok and ordinary(q) and ordinary(source) and q==nil and source==nil
+    end
+    if not nativeEmpty() then return false end
+    local ok,pos=pcall(t.position,r.map,"player")
+    local u,v
+    if ok and ordinary(pos) and pos then u,v=call(pos.GetXY,pos) end
+    if not frac(u,v) or not ink.creditCorridor(p,{map=r.map,x=u,y=v}) then return false end
+    local marker=ink.markerCurrent(t,goal,true,true)
+    -- Marker data can recover before the next ordinary auto census
+    -- republishes navigation. The exact same objective remains display-
+    -- only until that owner settles; a different marker or progress
+    -- conflict cannot be admitted by this receipt.
+    local sameRecovered=marker=="current" and (call(ink.objectiveRows,t.log,t.quest,t.markerReceipt.rows)==t.markerReceipt.rows
+        or call(ink.partialObjectiveCredit,t.log,t.quest,t.markerReceipt.rows)==true)
+    return (marker=="gap" or marker=="credit-gap" or sameRecovered) and ink.presentation==r and ink.committed==p
+        and p.atomicInk==t and call(t.ownerLease)==true and call(t.nearbyUnmeasuredLease)==true and nativeEmpty()
+end
 function watchedSwitch.ink.presentationCurrent(record,allowBlank,logicalNativeGap)
     local ink=watchedSwitch.ink
     local r=record
@@ -7994,7 +8476,9 @@ function watchedSwitch.ink.presentationCurrent(record,allowBlank,logicalNativeGa
         and (logicalNativeGap or call(frame.IsShown,frame)==true and call(frame.IsVisible,frame)==true) and (lines.used or 0)>0
         and routeFaction()==r.side) then return false end
     local q,source=call(r.nav)
-    if not (finite(q) and q==r.quest and ordinary(source) and ink.questSource(source)
+    local nearbyGap=q==nil and source==nil and r.nearbyGapHeld==true
+        and ink.nearbyCreditPresentation(r)
+    if not nearbyGap and not (finite(q) and q==r.quest and ordinary(source) and ink.questSource(source)
         and scopeTurnIn==r.turnIn and call(r.log.IsOnQuest,q)==true
         and call(AT.IsQuestTurnInNavigation,q)==r.turnIn) then return false end
     -- Do not extend a route across transport, a different chart, an
@@ -8018,6 +8502,7 @@ function watchedSwitch.ink.presentationCurrent(record,allowBlank,logicalNativeGa
             or frame.CanBeAccessedInContext and not ink.receipt(frame.CanBeAccessedInContext,frame,true) then return false end
     elseif not (ink.pairVisible(frame) and call(ink.visibleBodies,lines,lines.used,ink.pairVisible)==true) then return false end
     return ink.presentation==r and frame==r.frame and lines==r.bank and AT.char==r.character and AT.db==r.settings
+        and (not nearbyGap or ink.nearbyCreditPresentation(r))
 end
 function watchedSwitch.ink.capturePresentation()
     local ink=watchedSwitch.ink
@@ -8044,7 +8529,7 @@ function watchedSwitch.ink.capturePresentation()
     if r and r.frame==frame and r.bank==lines and r.path==path and r.quest==s.quest and r.map==p.map
         and r.turnIn==scopeTurnIn and r.character==AT.char and r.settings==AT.db and r.maps==C_Map
         and r.log==C_QuestLog and r.nav==AT.GetWalkingNavigationID and r.best==C_Map.GetBestMapForUnit then
-        r.paint=p;ink.rememberPresentationBody(r,d);r.blankChartHeld=nil;ink.presentationHeld=nil;return
+        r.paint=p;ink.rememberPresentationBody(r,d);r.blankChartHeld=nil;r.nearbyGapHeld=nil;r.privateMiniProjectionPending=nil;ink.presentationHeld=nil;return
     end
     ink.livePath=path
     ink.presentation={paint=p,path=path,quest=s.quest,map=p.map,turnIn=scopeTurnIn,side=routeFaction(),
@@ -8090,13 +8575,22 @@ function watchedSwitch.ink.holdPresentation(reason,authority)
     local transient=reason=="provider-no-path" or reason=="provider-no-data" or reason=="walk-projection-wait"
         or reason=="no-route-snapshot-after-walk" or reason=="no-minimap-projection"
         or reason=="published-route-receipt-failed" or reason=="atomic-commit-and-recovery-failed"
-        or reason=="draw-exception"
+        or reason=="draw-exception" or reason=="objective-credit-marker-gap"
     if not transient or authority~="unproved" and authority~="native or source failure" then return false end
     if routeStatus=="position_conflict" or routeStatus=="no_quest" or routeStatus=="disabled"
         or routeStatus=="arrival" or routeStatus=="not_walking" or routeStatus=="interior" then return false end
     local r=ink.presentation
-    if not ink.presentationCurrent(r) then
-        if reason~="provider-no-data" or not ink.presentationCurrent(r,true) then return false end
+    local current=ink.presentationCurrent(r)
+    if not current and r and r.nearbyGapHeld then
+        call(ink.restorePrivateMiniFront,r)
+        current=ink.presentationCurrent(r)
+    end
+    if not current then
+        local credit=reason=="objective-credit-marker-gap"
+        local privateLocal=credit and r and r.nearbyGapHeld
+            and call(ink.privateLocalBodies,r.frame,r.bank,r.bank.used,true)==true
+        local logical=credit and r and (call(AT.RequiresWorldRouteReplacement,r.quest)==true or privateLocal)
+        if not ((reason=="provider-no-data" or credit) and ink.presentationCurrent(r,true,logical)) then return false end
         r.blankChartHeld=true
     else r.blankChartHeld=nil end
     if ink.plan and not ink.abort() then return false end
@@ -8106,7 +8600,29 @@ function watchedSwitch.ink.holdPresentation(reason,authority)
     mapRoute,travelDetail,distanceSource=nil,nil,nil
     watchedSwitch.frozenInk=true;ink.presentationHeld=true
     routeStatus="loading"
+    if r.nearbyGapHeld and call(AT.RepresentParkedQuestWorldInk,r.quest,r.path)~=true then
+        local witness,host=call(AT.GetParkedQuestWorldReprojectReceipt,r.quest,r.path)
+        local snap=r.paint and r.paint.snapshot
+        if witness and snap and snap.path==r.path and not AT.routeInkPair and ink.presentationCurrent(r) then
+            local ticket=ink.preparePair(r.path,lines,lines.used)
+            ticket.privateWorldWitness,ticket.privateWorldHost=witness,host
+            local ready,visible=ticket.ready,ticket.frontVisible
+            ticket.ready=function()return call(witness)==true and ready() and call(witness)==true end
+            ticket.frontVisible=function()return call(witness)==true and visible() and call(witness)==true end
+            local visual={quest=r.quest,path=r.path,selected=snap.selected,segment=snap.segment,fraction=snap.fraction,
+                privateWorldWitness=witness,metricWitness=witness}
+            call(AT.RenderWorldQuestRoute,"routed",r.quest,visual)
+            ink.settlePair()
+        end
+    end
+    if r.nearbyGapHeld then call(ink.reprojectPrivateMinimap,r) end
     return true
+end
+function AT.ShouldKeepParkedQuestWorldInk(quest,path)
+    local ink=watchedSwitch.ink
+    local r=ink.presentation
+    return r and r.nearbyGapHeld==true and ink.presentationHeld==true and r.quest==quest and r.path==path
+        and ink.presentationCurrent(r)==true or false
 end
 function AT.ShouldKeepQuestWorldInk(quest,path,nativeChartGap)
     local ink=watchedSwitch.ink
@@ -8199,7 +8715,10 @@ local function draw(diagnostic)
                 call(swNotice.bind,Minimap)
             end
         end
-        if painted then painted.minimapAt=nil end
+        local presentation=watchedSwitch.ink.presentation
+        if painted and not (moved==true and presentation and presentation.nearbyGapHeld
+            and presentation.paint==painted and presentation.host==Minimap
+            and not presentation.privateMiniProjectionPending and finite(painted.minimapAt)) then painted.minimapAt=nil end
     end
     local source=AT.GetWalkingNavigationID or AT.GetQuestNavigationID or AT.GetFocusedQuestID
     local navOK,quest,origin=pcall(source)
@@ -8209,6 +8728,15 @@ local function draw(diagnostic)
     if not navOK then quest,origin=nil,nil end
     local old,oldSource,oldPaint,oldPose=scopeQuest,selectionSource,painted,newFocusPose
     local retainedData
+    if navOK and quest==nil and origin==nil and oldSource=="nearby" then
+        local ink=watchedSwitch.ink
+        local r=ink.presentation
+        if r and r.quest==old and ink.nearbyCreditPresentation(r) then
+            r.nearbyGapHeld=true
+            if ink.holdPresentation("objective-credit-marker-gap","unproved") then return end
+            r.nearbyGapHeld=nil
+        end
+    end
     if navOK and oldPaint and oldPaint.atomicInk and oldPaint.atomicInk.layeredNearbyGap
         and old==quest and oldSource=="selected" and origin=="watched"
         and watchedSwitch.ink.pendingPaint(oldPaint,quest,"tracking") then return nil,nil,nil,nil,nil,true end
@@ -8557,6 +9085,12 @@ local function draw(diagnostic)
                 if recovered and recovered.dualGap then d=recovered;d.atomicPending=true end
             end
         end
+    end
+    if not d.path and d.reason=="objective_credit_changed" then
+        painted,mapRoute,travelDetail,currentPath=nil,nil,nil,nil
+        routeStatus="objective_missing"
+        hide("native-objective-changed","positive target change")
+        return
     end
     -- A successful ordinary unavailable provider result is not itself
     -- a reason to erase committed display ink. No planner adoption or
@@ -10002,24 +10536,38 @@ local function fastMinimap()
         local ok,done=pcall(bank.commit,count,valid,true)
         if not ok or not done then bank.abort();return false end
     end
-    p.shortVisible=p.shortProven~=nil
-    p.bodyX,p.bodyY=d.bodyPainted and bodyX or nil,d.bodyPainted and bodyY or nil
-    p.cornerX,p.cornerY=d.cornerPainted and bodyX or nil,d.cornerPainted and bodyY or nil
-    if earlier then p.minimapRecovering=true end
-    if not p.minimapRecovering then trimSegment,trimFraction=segment,pct end
-    p.minimapSegment,p.minimapFraction=segment,pct
-    if not staged then clearLines(count+1) end
-    watchedSwitch.diag.show(count,d.path,"trim",map,p.snapshot.selected,now)
-    p.minimapAt,p.minimapScale,p.xLimit,p.yLimit,p.minimapMask,p.defaultRound=now,scale,xLimit,yLimit,mask,defaultRound==true or nil
-    p.minimapOrigin,p.minimapCosine,p.minimapSine,p.minimapRotating=d.origin,cosine,sine,rotating
-    p.latestHeadingPose=nil
-    if finite(headingX) and rotating then
-        watchedSwitch.ink.acceptHeadingPose(p,d,headingX,headingY,headingZ,headingWorld,headingRead)
+    local nextPending,nextProven=p.shortPending,p.shortProven
+    local function finish(committed)
+        if painted~=p or currentPath~=d.path or p.snapshot.path~=d.path or scopeQuest~=p.snapshot.quest then return end
+        if not committed then
+            p.shortPending,p.shortProven=pending,accepted
+            return
+        end
+        p.shortPending,p.shortProven=nextPending,nextProven
+        p.shortVisible=p.shortProven~=nil
+        p.bodyX,p.bodyY=d.bodyPainted and bodyX or nil,d.bodyPainted and bodyY or nil
+        p.cornerX,p.cornerY=d.cornerPainted and bodyX or nil,d.cornerPainted and bodyY or nil
+        if earlier then p.minimapRecovering=true end
+        if not p.minimapRecovering then trimSegment,trimFraction=segment,pct end
+        p.minimapSegment,p.minimapFraction=segment,pct
+        if not staged then clearLines(count+1) end
+        watchedSwitch.diag.show(count,d.path,"trim",map,p.snapshot.selected,now)
+        p.minimapAt,p.minimapScale,p.xLimit,p.yLimit,p.minimapMask,p.defaultRound=now,scale,xLimit,yLimit,mask,defaultRound==true or nil
+        p.minimapOrigin,p.minimapCosine,p.minimapSine,p.minimapRotating=d.origin,cosine,sine,rotating
+        p.latestHeadingPose=nil
+        if finite(headingX) and rotating then
+            watchedSwitch.ink.acceptHeadingPose(p,d,headingX,headingY,headingZ,headingWorld,headingRead)
+        end
+        if p.turn then
+            if d.minimapRecovering or p.bodyX or recovered or coldGround or best>4^2 then p.turn=nil end
+            showTurnCue(p.turn,segment,pct,true)
+        end
     end
-    if p.turn then
-        if d.minimapRecovering or p.bodyX or recovered or coldGround or best>4^2 then p.turn=nil end
-        showTurnCue(p.turn,segment,pct,true)
-    end
+    local ticket=AT.routeInkPair
+    if staged and ticket then
+        p.shortPending,p.shortProven=pending,accepted
+        ticket.fastFinish=finish
+    else finish(true) end
     return true
 end
 
@@ -10069,6 +10617,7 @@ function padOpenWake.chartHookChanged(map)
 end
 
 local function pulseRoute()
+    if AT.routeInkPair then return end
     if padOpenWake.pauseTaxiRoute() then return end
     if painted then painted.recheckProjection=nil end
     if padOpenWake.taxiIdleCurrent() then return end
@@ -10096,10 +10645,17 @@ local function pulseRoute()
         local priorBank,priorPaint=lines,painted
         local ok,cached=pcall(fastMinimap)
         if AT.routeInkPair then
-            if ok and cached and mapRoute and mapRoute.path==AT.routeInkPair.path then
+            local ticket=AT.routeInkPair
+            if ok and cached and mapRoute and mapRoute.path==ticket.path then
                 pcall(AT.RenderWorldQuestRoute,routeStatus,statusQuest,mapRoute)
             end
             watchedSwitch.ink.settlePair()
+            if not ticket.published or ticket.revoked then
+                if watchedSwitch.ink.plan then watchedSwitch.ink.abort() end
+                -- Prior physical/clock receipt remains current; the next
+                -- ordinary pulse retries instead of treating this as paint.
+                return
+            end
         end
         if not ok and watchedSwitch.ink.plan then watchedSwitch.ink.abort() end
         if ok and cached then
@@ -11687,6 +12243,11 @@ function AT.InitQuestRoute()
         selectedTaxiEvents.watch.readyItemPending,selectedTaxiEvents.watch.pinClear=nil,nil
     end
     local function onEvent(_,event,questID,nextMap)
+        -- An actual native event delivered during the narrow selected /
+        -- sole-watched planner reuse proof revokes that source handoff.
+        -- Normal route events touch no new native reader or allocation.
+        local manualHandoff=AT.nativeSelectedWatchedHandoff
+        if type(manualHandoff)=="table" then manualHandoff.revoked=true end
         local paused,landed=selectedTaxiEvents.pauseTaxi()
         if paused then return end
         if landed then AT.RefreshQuestRoute();return end

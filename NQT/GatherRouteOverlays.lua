@@ -2,6 +2,8 @@
 -- source geometry. No object feed, quest route bank, or routing solver used.
 local _, AT = ...
 local driver, world, mini
+local overlayEpoch=0
+local updating,refreshPending=false,false
 local worldBanks=setmetatable({}, {__mode="k"})
 local miniBanks=setmetatable({}, {__mode="k"})
 local period, dash, gap = .15, 9, 6
@@ -270,27 +272,71 @@ local function projectWorld(bank,kind,api,id,chart)
     bank.projectForward,bank.projectInverse,bank.projectData=forward,inverse,data
     return data
 end
-local function worldLabel(bank,i,text,x,y)
+local function worldLabel(bank,i,text,x,y,current)
     if not bank.labels then bank.labels={} end
     local label=bank.labels[i]
-    local ok=pcall(function()
+    local ok,painted=pcall(function()
+        local function step(fn,...)
+            if current and not current() then return false end
+            fn(...)
+            return not current or current()
+        end
         if not label then
-            if type(member(bank.frame,"CreateFontString"))~="function" then return end
+            if current and not current() or type(member(bank.frame,"CreateFontString"))~="function" then return end
             label=bank.frame:CreateFontString(nil,"OVERLAY","GameFontNormalSmall")
             bank.labels[i]=label
+            if not label or current and not current() then return false end
         end
-        label:SetTextColor(.79,1,.66,1)
-        label:SetShadowColor(0,0,0,1)
-        label:SetShadowOffset(1,-1)
-        label:ClearAllPoints()
-        label:SetPoint("BOTTOMLEFT",bank.frame,"TOPLEFT",x+4,y+4)
-        label:SetText("Herbalism "..text)
-        label:Show()
+        if not step(label.SetTextColor,label,.79,1,.66,1)
+            or not step(label.SetShadowColor,label,0,0,0,1)
+            or not step(label.SetShadowOffset,label,1,-1)
+            or not step(label.ClearAllPoints,label)
+            or not step(label.SetPoint,label,"BOTTOMLEFT",bank.frame,"TOPLEFT",x+4,y+4)
+            or not step(label.SetText,label,"Herbalism "..text)
+            or not step(label.Show,label) then return false end
+        return true
     end)
     -- An optional label failing native placement must not withdraw the
     -- route stroke the user already confirmed working in OpenMap.
-    if not ok and label then pcall(label.Hide,label) end
-    return ok and label~=nil
+    if (not ok or not painted) and label then pcall(label.Hide,label) end
+    return ok and painted==true and label~=nil
+end
+-- Retry only failed optional labels on the same verified surface and
+-- geometry. Do not rebuild the already committed route dashes.
+local function labelReceipt(bank,m,id,host,port,kind,api,chart,data,w,h,l,b,r,t)
+    return {bank=bank,map=m,id=id,host=host,port=port,kind=kind,api=api,chart=chart,data=data,
+        forward=member(api,"WorldFromMap"),inverse=member(api,"MapFromWorld"),w=w,h=h,l=l,b=b,r=r,t=t,epoch=overlayEpoch}
+end
+local function currentLabelSurface(q)
+    local m=WorldMapFrame
+    if not allowed() or world~=q.bank or overlayEpoch~=q.epoch or m~=q.map or not usable(m)
+        or get(m,"IsVisible")~=true or get(m,"GetMapID")~=q.id then return false end
+    local host,port,kind,api,_,_,chart=worldSurface(m,q.id)
+    if host~=q.host or port~=q.port or kind~=q.kind or api~=q.api or chart~=q.chart
+        or get(host,"GetWidth")~=q.w or get(host,"GetHeight")~=q.h then return false end
+    if kind=="stock" then
+        if routes(q.id)~=q.data then return false end
+    elseif q.bank.projectData~=q.data or q.forward~=member(api,"WorldFromMap")
+        or q.inverse~=member(api,"MapFromWorld") then return false end
+    local l,b,r,t=viewport(host,port,q.w,q.h,kind)
+    return l==q.l and b==q.b and r==q.r and t==q.t
+end
+local function retryWorldLabels(bank)
+    local pending=bank.pendingLabels
+    if not pending then return end
+    bank.labelRetryTicks=(bank.labelRetryTicks or 0)+1
+    if bank.labelRetryTicks<4 then return end
+    bank.labelRetryTicks=0
+    local map=bank.labelMap
+    local receipt=labelReceipt(bank,map,bank.id,bank.host,bank.labelPort,bank.kind,bank.labelAPI,bank.labelChart,bank.data,bank.w,bank.h,bank.l,bank.b,bank.r,bank.t)
+    receipt.forward,receipt.inverse=bank.labelForward,bank.labelInverse
+    for i,row in pairs(pending) do
+        local function current()return bank.pendingLabels==pending and pending[i]==row and currentLabelSurface(receipt) end
+        if not current() then break end
+        row.attempts=row.attempts+1
+        if worldLabel(bank,i,row.text,row.x,row.y,current) or row.attempts>=4 then pending[i]=nil end
+    end
+    if bank.pendingLabels==pending and not next(pending) then bank.pendingLabels=nil end
 end
 local function worldUpdate()
     local m=WorldMapFrame
@@ -328,11 +374,13 @@ local function worldUpdate()
     if strata and type(member(world.frame,"SetFrameStrata"))=="function"
         and get(world.frame,"GetFrameStrata")~=strata then world.frame:SetFrameStrata(strata) end
     if world.id==id and world.kind==kind and world.data==data and world.w==w and world.h==h
-        and world.l==l and world.b==b and world.r==r and world.t==t then
+        and world.l==l and world.b==b and world.r==r and world.t==t
+        and world.labelMap==m and world.labelPort==port and world.labelAPI==api and world.labelChart==chart then
         if world.used>0 then
             -- A real Show receipt, not a cached Lua boolean only.
             if get(world.frame,"IsShown")==false then world.visible=false end
             show(world)
+            retryWorldLabels(world)
         end
         return
     end
@@ -340,6 +388,18 @@ local function worldUpdate()
     world.dashUnit=max(1,w/1002,h/668)
     local used,labelCount=0,0
     local labelPlaced={}
+    local receipt=labelReceipt(world,m,id,host,port,kind,api,chart,data,w,h,l,b,r,t)
+    local function current()return currentLabelSurface(receipt) end
+    local function interrupted()
+        world.used=max(world.used,used);world.data=nil;world.pendingLabels=nil
+        local nowMap=WorldMapFrame
+        if not allowed() or nowMap~=m or not usable(nowMap) or get(nowMap,"IsVisible")~=true then hide(world);return end
+        local nowID=get(nowMap,"GetMapID")
+        if nowID~=id then hide(world);return end
+        local nowHost,_,nowKind=worldSurface(nowMap,nowID)
+        if nowHost~=host or nowKind~=kind then hide(world) end
+    end
+    world.pendingLabels=nil;world.labelRetryTicks=0
     for pathIndex,path in ipairs(data) do
         local phase=0
         local candidateX,candidateY,candidateScore
@@ -362,13 +422,22 @@ local function worldUpdate()
             end
             phase=phase+length
         end
-        if candidateX and worldLabel(world,labelCount+1,range,candidateX,candidateY) then
+        if candidateX then
             labelCount=labelCount+1;labelPlaced[labelCount]={candidateX,candidateY}
+            if not worldLabel(world,labelCount,range,candidateX,candidateY,current) then
+                if not current() then interrupted();return end
+                world.pendingLabels=world.pendingLabels or {}
+                world.pendingLabels[labelCount]={text=range,x=candidateX,y=candidateY,attempts=0}
+            end
+            if not current() then interrupted();return end
         end
     end
     for i=labelCount+1,#(world.labels or {}) do pcall(world.labels[i].Hide,world.labels[i]) end
+    if not current() then interrupted();return end
     world.id,world.kind,world.data,world.w,world.h=id,kind,data,w,h
     world.l,world.b,world.r,world.t=l,b,r,t
+    world.labelMap,world.labelPort,world.labelAPI,world.labelChart=m,port,api,chart
+    world.labelForward,world.labelInverse=receipt.forward,receipt.inverse
     finish(world,used)
 end
 -- When native size is ordinarily absent, verify a cardinal outdoor chart
@@ -493,22 +562,41 @@ local function safeWorldUpdate()
         pcall(hide,world)
     end
 end
+-- A native label write may synchronously wake the option or map owner.
+-- Coalesce a new positive refresh rather than letting a nested paint reuse
+-- the very same line bank or font region while its outer write is active.
+local function paintBoth()
+    if updating then refreshPending=true;return end
+    updating=true
+    local ok,err=pcall(function()
+        for _=1,2 do
+            refreshPending=false
+            if not allowed() then break end
+            safeWorldUpdate()
+            if allowed() and not refreshPending then minimapUpdate() end
+            if not refreshPending then break end
+        end
+    end)
+    updating=false
+    if not ok then error(err) end
+end
 local elapsed=0
 local function update(_,dt)
     if not allowed() then AT.RefreshGathererRouteOverlays();return end
     elapsed=elapsed+dt
     if elapsed<period then return end
     elapsed=0
-    safeWorldUpdate()
-    minimapUpdate()
+    paintBoth()
 end
 function AT.RefreshGathererRouteOverlays()
     if not driver then return end
+    overlayEpoch=overlayEpoch+1
     if allowed() then
         elapsed=0
         driver:SetScript("OnUpdate",update)
-        safeWorldUpdate();minimapUpdate()
+        paintBoth()
     else
+        refreshPending=false
         driver:SetScript("OnUpdate",nil)
         hide(world);hide(mini)
     end

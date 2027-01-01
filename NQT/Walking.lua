@@ -9182,6 +9182,124 @@ function explicit71427.route(quest,from,X,Y,Z,W)
 end
 end
 
+-- Stock can transiently drop/reaffirm its supertracked selection while
+-- its sole manual watch still owns the identical local native objective.
+-- Do not cancel/relaunch a complete ordinary dry job for that exact
+-- selected<->watched ownership handoff. Re-read both native markers
+-- and the new source's real target list; all other source/role changes
+-- retain the existing strict retirement path below.
+function AT.WithdrawNativeCreditPath(path,quest,goal)
+    local saved=lastPublished
+    if not (saved and saved.path==path and saved.quest==quest and not saved.turnIn and saved.road==false
+        and goodPlace(goal) and exactDryRetryGoal(saved.target,goal)) then return false end
+    if candidateCache and candidateCache.quest==quest and candidateCache.map==saved.map
+        and (candidateCache.key==saved.key or candidateCache.stale or #candidateCache.points==0) then candidateCache=nil end
+    if lastGoodTargets and lastGoodTargets.quest==quest and lastGoodTargets.map==saved.map
+        and lastGoodTargets.key==saved.key then lastGoodTargets=nil end
+    lastPublished,lastRouteProgress=nil,nil
+    if state and state.path==path then clear() end
+    return true
+end
+
+function AT.TryRetainNativeSelectedWatchedWalk(saved,quest,from,source)
+    if not clean(source) or type(source)~="string" then return end
+    local prior=saved and saved.source
+    local job,path=saved and state,saved and saved.path
+    local target=saved and saved.target
+    if ((prior=="selected" and source=="watched") or (prior=="watched" and source=="selected"))
+        and saved.quest==quest and saved.map==from.map and not saved.turnIn and saved.road==false
+        and not saved.remoteChart and not saved.autoAuthority and saved.faction==walkingFaction(saved.api)
+        and goodPlace(target) and target.map==from.map and target.destinationEvidence=="native-objective"
+        and job and job.path==path and job.quest==quest and job.source==prior and job.key==saved.key
+        and not (job.cancel or job.waitingPath or job.turnIn or job.road or job.autoAuthority)
+        and path and path.current71542Graph==true and path.roadAware==false
+        and not (path.caveLayered or path.caveStaging or path.transitLeg or path.genericApproach
+            or path.freewindApproach or path.gromgolApproach or path.surveyedNarrowOrigin or path.measuredFloorOrigin
+            or path.signedAlternative or path.observedApproach or path.nearbyApproach or path.continentProjectionCarrier
+            or path.verifiedDryFeeder or path.coldForwardWaypoint or path.sw71542 or path.explicit71427
+            or path.durotarFloorArc or path.teldrassilFloorArc) then
+        local character,settings,maps,log,stock=AT.char,AT.db,C_Map,C_QuestLog,C_SuperTrack
+        if not (clean(maps) and type(maps)=="table" and clean(log) and type(log)=="table"
+            and clean(stock) and type(stock)=="table") then return end
+        if AT.nativeSelectedWatchedHandoff then return end
+        local token={}
+        AT.nativeSelectedWatchedHandoff=token
+        local epoch=nativePinPlacementRevision
+        local navRead,questRead=AT.GetWalkingNavigationID,AT.GetQuestNavigationID
+        local goalRead,scopedRead=log and log.GetNextWaypoint,log and log.GetNextWaypointForMap
+        local selectedRead=stock and stock.GetSuperTrackedQuestID
+        local function expect(fn,want,...)
+            if type(fn)~="function" then return false end
+            local ok,value=pcall(fn,...)
+            return ok and clean(value) and value==want
+        end
+        local function markersCurrent()
+            local m,x,y=safe(goalRead,quest)
+            local u,v=safe(scopedRead,quest,target.map)
+            return finite(m) and m==target.map and finite(x) and x==target.x and finite(y) and y==target.y
+                and finite(u) and u==x and finite(v) and v==y
+        end
+        local function nativeCurrent(confirmMarkers)
+            if token.revoked or AT.nativeSelectedWatchedHandoff~=token then return false end
+            local q,kind=safe(navRead)
+            local id,nativeKind=safe(questRead)
+            if not (finite(q) and q==quest and clean(kind) and kind==source and finite(id) and id==quest and clean(nativeKind) and nativeKind==source
+                and character==AT.char and settings==AT.db and settings and settings.enabled~=false and settings.showQuestRoute~=false
+                and maps==C_Map and log==C_QuestLog and stock==C_SuperTrack and log and stock
+                and navRead==AT.GetWalkingNavigationID and questRead==AT.GetQuestNavigationID
+                and goalRead==log.GetNextWaypoint and scopedRead==log.GetNextWaypointForMap
+                and selectedRead==stock.GetSuperTrackedQuestID and epoch==nativePinPlacementRevision
+                and lastPublished==saved and state==job and job.path==path and job.source==prior
+                and expect(maps.GetBestMapForUnit,from.map,"player") and expect(maps.HasUserWaypoint,false)
+                and expect(AT.HasPriorityWaypoint,false) and expect(log.IsOnQuest,true,quest)
+                and expect(AT.IsQuestTurnInNavigation,false,quest) and expect(log.ReadyForTurnIn,false,quest)
+                and expect(AT.IsCompletedNativeQuestObjectivePoint,false,quest,target.map,target.x,target.y)
+                and verifiedOutdoors() and not travelSuspension() and expect(UnitOnTaxi,false,"player")
+                and expect(UnitInVehicle,false,"player") and expect(UnitIsDeadOrGhost,false,"player")
+                and expect(IsSwimming,false) and expect(IsFlying,false) and expect(IsFalling,false)) then return false end
+            local selectedOK,selected=pcall(selectedRead)
+            if not selectedOK or not clean(selected) or (source=="selected" and selected~=quest)
+                or (source=="watched" and ((selected~=nil and selected~=0) or not expect(log.GetNumQuestWatches,1)
+                    or not expect(log.GetQuestIDForQuestWatchIndex,quest,1))) then return false end
+            if not (markersCurrent() and (not confirmMarkers or markersCurrent()) and expect(log.IsOnQuest,true,quest)
+                and expect(AT.IsQuestTurnInNavigation,false,quest) and expect(log.ReadyForTurnIn,false,quest)) then return false end
+            -- Native marker reads can synchronously retire or change the
+            -- actual quest owner. Confirm the final owner after those reads,
+            -- not just before requesting the markers and new target list.
+            local final,finalKind=safe(navRead)
+            local finalQuest,finalNativeKind=safe(questRead)
+            return finite(final) and final==quest and clean(finalKind) and finalKind==source
+                and finite(finalQuest) and finalQuest==quest and clean(finalNativeKind) and finalNativeKind==source
+                and state==job and job.path==path and job.source==prior and saved.source==prior and lastPublished==saved
+                and epoch==nativePinPlacementRevision and character==AT.char and settings==AT.db
+                and settings.enabled~=false and settings.showQuestRoute~=false and maps==C_Map and log==C_QuestLog and stock==C_SuperTrack
+                and navRead==AT.GetWalkingNavigationID and questRead==AT.GetQuestNavigationID
+                and goalRead==log.GetNextWaypoint and scopedRead==log.GetNextWaypointForMap and selectedRead==stock.GetSuperTrackedQuestID
+                and not token.revoked and AT.nativeSelectedWatchedHandoff==token
+        end
+        local resolved,accepted
+        pcall(function()
+        if nativeCurrent() then
+            resolved=currentTargets(quest,from.map,true)
+            local point=resolved and #resolved.points==1 and resolved.points[1]
+            if resolved and resolved==candidateCache and resolved.source==source and not (resolved.turnIn or resolved.stale or resolved.liveUnit or resolved.autoAuthority)
+                and #resolved.backups==0 and resolved.key==saved.key and point and point.destinationEvidence=="native-objective"
+                and exactDryRetryGoal(point,target) and expect(AT.CheckPublishedDryWalk,true,path,quest,from)
+                and nativeCurrent(true) and resolved==candidateCache then
+                saved.source,job.source=source,source
+                accepted=true
+            end
+        end
+        end)
+        if AT.nativeSelectedWatchedHandoff==token then AT.nativeSelectedWatchedHandoff=nil end
+        if not accepted and resolved and resolved==candidateCache then
+            -- A reentrant native event/marker/owner change invalidates this
+            -- just-read cache. Ordinary planning must freshly resolve it.
+            candidateCache=nil
+        end
+    end
+end
+
 function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic,X,Y,Z,W)
     if not active(quest) or not goodPlace(from) or not (finite(width) and width > 0 and finite(height) and height > 0)
         or (quest~=WAYPOINT_ID and not AT.GetFocusedQuestRouteTargets) then
@@ -9214,6 +9332,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic,X,
     end
     local saved=lastPublished
     local _,source=safe(AT.GetWalkingNavigationID)
+    AT.TryRetainNativeSelectedWatchedWalk(saved,quest,from,source)
     -- An explicit owner can select the same quest ID during a queued
     -- solve. Its admissible candidates can differ even on the same chart.
     -- Revoke prior owner geometry before fetching the fresh candidates.
@@ -9245,6 +9364,31 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic,X,
         and saved.road==false and saved.nav=="NQTDB-dry-multiworld-faction-1" and not saved.turnIn
         and saved.target and saved.target.dunemaulSelected and saved.target or nil
     local cache, freshBackup = currentTargets(quest, from.map,nil,nil,priorDunemaul)
+    -- A current ordinary quest marker can briefly disappear while credit
+    -- changes. Do not launch a new terrain job or return the old path as
+    -- current on the stale-cache gap: keep its solved job private until
+    -- the native marker and ordinary target resolver positively recover.
+    if saved and state and state.path==saved.path and not (state.cancel or state.waitingPath or saved.turnIn)
+        and saved.quest==quest and saved.map==from.map and saved.source==source and saved.road==false
+        and saved.target and saved.target.destinationEvidence=="native-objective" and not saved.remoteChart
+        and (cache.stale or #cache.points==0) then
+        local marker=safe(AT.GetOrdinaryCreditWalkMarkerState,saved.path,quest,from,saved.target)
+        if clean(marker) and marker=="gap" and lastPublished==saved and state and state.path==saved.path then
+            return nil,nil,"loading"
+        end
+        if clean(marker) and marker=="credit-conflict" and lastPublished==saved then
+            AT.WithdrawNativeCreditPath(saved.path,quest,saved.target)
+            return nil,nil,"objective_credit_changed"
+        end
+        if clean(marker) and marker=="gap-off-corridor" and lastPublished==saved and state and state.path==saved.path then
+            clear()
+            lastPublished,lastRouteProgress=nil,nil
+            return nil,nil,"loading"
+        end
+        if clean(marker) and (marker=="current" or marker=="changed") then
+            cache,freshBackup=currentTargets(quest,from.map,true,nil,priorDunemaul)
+        end
+    end
     local ready=from.selectedReadyPaint
     if ready and (cache.stale or not cache.turnIn or #cache.points~=1 or cache.liveUnit
         or not exactDryRetryGoal(cache.points[1],ready.goal) or safe(ready.current)~=true) then return nil,nil,"position" end
@@ -9987,7 +10131,7 @@ end
 do
     local solve=AT.GetFocusedQuestWalkingPath
     local last,sequence=nil,0
-    local codes={objective_missing="NO_TARGET",turnin_missing="NO_TARGET",no_quest="NO_TARGET",
+    local codes={objective_missing="NO_TARGET",objective_credit_changed="NO_TARGET",turnin_missing="NO_TARGET",no_quest="NO_TARGET",
         offmesh="OFF_MESH",unreachable="UNREACHABLE",budget="BUDGET_EXCEEDED",
         projection="PROJECTION_UNAVAILABLE",position="POSITION_UNAVAILABLE",
         position_conflict="POSITION_CONFLICT",layer_mismatch="LAYER_MISMATCH",

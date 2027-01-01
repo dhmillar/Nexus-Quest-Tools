@@ -1,7 +1,6 @@
-## Nexus Quest Tools 1.5.2584
-- Gatherer V14 native object feed and marker lifecycle correction, including temporary unavailable native reads, direct identity evidence, and loading-world transitions.
-- Reduce redundant DungeonPosition native checks during unrelated combat events while preserving positive boss evidence.
-- Ignore unrelated foreign addon message traffic in PartyProgress while retaining NQT-party and ordinary quest event notices.
-- Reduce useless combat cursor timer work in VendorIcons while retaining genuine vendor handling.
-- Existing route modules unchanged. Route flashing remains a separate investigation, not asserted fixed in this release.
-- Exact offline gates and three-folder ZIP manifest verified; real game visuals and performance require owner testing.
+## Nexus Quest Tools 1.5.2585
+- Quest routing: retain compatible prior physical map/minimap line banks across pending routes; verify real owner and both replacement projections before joint retirement.
+- Stable path motion retains existing world stroke; genuine geometry changes, zoom, native canvas replacement, close/reopen and objective-credit uncertainty use validated transaction/rollback. Positively different or truly offscreen native world views park only owned stale world art and allow independently valid minimap motion.
+- Walking route planning retains eligible same-target work across ordinary native source changes, avoiding redundant replan/heap workload.
+- Herbalism route overlay skill-range labels survive native layout/refusal/reentrant events without redundant stationary redraw; independent gathering marker and CPU changes from .2584 remain unchanged.
+- Actual packaged offline fixtures and exact archive verification included. Live game flash, performance and appearance require owner confirmation.

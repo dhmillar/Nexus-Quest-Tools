@@ -1,0 +1,33 @@
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL AUTO33	stock	auto-private-third-held-added
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL AUTO33	openmap-own	auto-private-third-held-added
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL AUTO33	stock	auto-private-alternate-abandoned
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL AUTO33	openmap-own	auto-private-alternate-abandoned
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL AUTO33	stock	auto-private-alt-nearer-before-old-measured
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL AUTO33	openmap-own	auto-private-alt-nearer-before-old-measured
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL AUTO33	stock	auto-private-marker-before-distance
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL AUTO33	openmap-own	auto-private-marker-before-distance
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL AUTO33	stock	auto-private-distance-before-marker
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL AUTO33	openmap-own	auto-private-distance-before-marker
+initial	routed	routed	12	2
+MODE RECOVERY	999991	selected	999991	routed	12	12	2	13	0
+PASS INDEPENDENT REAL AUTO33	stock	auto-private-explicit-same-owner-mode-change
+initial	routed	routed	12	2
+MODE RECOVERY	999991	selected	999991	routed	12	12	2	13	0
+PASS INDEPENDENT REAL AUTO33	openmap-own	auto-private-explicit-same-owner-mode-change
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL AUTO33	stock	auto-private-close-open-before-recovery
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL AUTO33	openmap-own	auto-private-close-open-before-recovery
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL AUTO33	stock	auto-private-world-canvas-recreated-pending
+initial	routed	routed	12	2

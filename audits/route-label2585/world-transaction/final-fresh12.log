@@ -1,0 +1,44 @@
+initial	routed	routed	12	2
+INPLACE MUTATION	SetStartPoint	455.50388305669	-138.2857238153	455.5943922193	-138.19521465582
+PASS INDEPENDENT NATIVE PROVIDER47	stock	audit-world-inplace-leading-resize
+initial	routed	routed	12	2
+INPLACE MUTATION	SetStartPoint	455.50388305669	-138.2857238153	455.5943922193	-138.19521465582
+PASS INDEPENDENT NATIVE PROVIDER47	stock	audit-world-inplace-leading-refuse
+initial	routed	routed	12	2
+INPLACE MUTATION	SetStartPoint	455.50388305669	-138.2857238153	455.5943922193	-138.19521465582
+PASS INDEPENDENT NATIVE PROVIDER47	stock	audit-world-inplace-leading-same-view
+initial	routed	routed	12	2
+WIDTH SETTER	true	true	1.65
+INPLACE MUTATION	SetThickness	1.65	nil	1.4732142857143	nil
+WIDTH SETTER	true	true	1.4732142857143
+WIDTH SETTER	false	false	1
+WIDTH SETTER	false	false	1
+WIDTH SETTER	false	false	1
+WIDTH SETTER	false	false	1
+PASS INDEPENDENT NATIVE PROVIDER47	stock	audit-world-inplace-width-resize
+initial	routed	routed	12	2
+WIDTH SETTER	true	true	1.65
+INPLACE MUTATION	SetThickness	1.65	nil	1.4732142857143	nil
+WIDTH SETTER	true	true	1.4732142857143
+WIDTH SETTER	true	true	1.65
+WIDTH SETTER	true	true	4
+WIDTH SETTER	true	true	1.65
+WIDTH SETTER	true	true	4
+PASS INDEPENDENT NATIVE PROVIDER47	stock	audit-world-inplace-width-refuse
+initial	routed	routed	12	2
+INPLACE MUTATION	SetStartPoint	455.50388305669	-138.2857238153	455.5943922193	-138.19521465582
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	audit-world-inplace-leading-resize
+initial	routed	routed	12	2
+INPLACE MUTATION	SetStartPoint	455.50388305669	-138.2857238153	455.5943922193	-138.19521465582
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	audit-world-inplace-leading-refuse
+initial	routed	routed	12	2
+INPLACE MUTATION	SetStartPoint	455.50388305669	-138.2857238153	455.5943922193	-138.19521465582
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	audit-world-inplace-leading-same-view
+initial	routed	routed	3	3
+PASS INDEPENDENT FRESH04	stock	stable-path-motion-churn
+initial	routed	routed	3	3
+PASS INDEPENDENT FRESH04	openmap-own	stable-path-motion-churn
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH10	stock	native-mapchange-pending-motion
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH10	openmap-own	native-mapchange-pending-motion

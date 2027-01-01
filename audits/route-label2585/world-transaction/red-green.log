@@ -1,0 +1,16 @@
+RED nqt-route2585-worldtxn-v3-view2 stock [string "<python>"]:490: same-owned parked world layer incorrectly remained visible on positively different chart
+stack traceback:
+	[string "<python>"]:490: in main chunk
+	[C]: in function 'assert'
+GREEN nqt-route2585-worldtxn-v3-view3 stock
+RED nqt-route2585-worldtxn-v3-view2 openmap-own [string "<python>"]:490: same-owned parked world layer incorrectly remained visible on positively different chart
+stack traceback:
+	[string "<python>"]:490: in main chunk
+	[C]: in function 'assert'
+GREEN nqt-route2585-worldtxn-v3-view3 openmap-own
+initial	routed	routed	12	2
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh58-incompatible-world-own-layer-externally-reshown
+initial	routed	routed	12	2
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh58-incompatible-world-own-layer-externally-reshown
