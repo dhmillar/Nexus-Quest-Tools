@@ -1,0 +1,25 @@
+SOURCE 24f9b533bbadf5ddf882d429f8070a1d12799808ed65d3b9ca6ebc08a1b2f8fc
+PASS native-member-error-and-recovery {'censusReads': 1, 'estimateCalls': 2, 'objectiveReads': 8, 'trace': 'false:2|2000|816|16|0|2816|2,816\ntrue:2|2000|816|16|0|2816|2,816', 'levelReads': 33}
+PASS native-whole-row-opaque {'censusReads': 2, 'estimateCalls': 3, 'objectiveReads': 12, 'trace': 'false:2|2000|816|16|1|2816|2,816+\nfalse:2|2000|816|16|0|2816|2,816\ntrue:2|2000|816|16|0|2816|2,816', 'levelReads': 58}
+PASS native-list-opaque {'censusReads': 2, 'estimateCalls': 3, 'objectiveReads': 10, 'trace': 'false:2|2000|816|16|1|2816|2,816+\nfalse:2|2000|816|16|0|2816|2,816', 'levelReads': 52}
+PASS native-objective-label-without-entity {'censusReads': 3, 'estimateCalls': 4, 'objectiveReads': 15, 'trace': 'false:2|2000|816|16|0|2816|2,816\nfalse:2|2000|816|16|1|2816|2,816+\nfalse:2|2000|816|16|0|2816|2,816', 'levelReads': 78}
+PASS native-objective-add-remove {'censusReads': 2, 'estimateCalls': 3, 'objectiveReads': 11, 'trace': 'false:2|2000|1377|27|0|3377|3,377\ntrue:2|2000|1377|27|0|3377|3,377\nfalse:2|2000|816|16|0|2816|2,816', 'levelReads': 58}
+PASS native-quest-turnin-removal {'censusReads': 1, 'estimateCalls': 2, 'objectiveReads': 3, 'trace': 'false:1|1000|816|16|0|1816|1,816\ntrue:1|1000|816|16|0|1816|1,816', 'levelReads': 37}
+PASS native-key-alias-conflict {'censusReads': 3, 'estimateCalls': 4, 'objectiveReads': 15, 'trace': 'false:2|2000|816|16|1|2816|2,816+\nfalse:2|2000|816|16|1|2816|2,816+\nfalse:2|2000|816|16|0|2816|2,816', 'levelReads': 78}
+PASS native-required-finished-mismatch {'censusReads': 3, 'estimateCalls': 4, 'objectiveReads': 15, 'trace': 'false:2|2000|816|16|1|2816|2,816+\nfalse:2|2000|816|16|1|2816|2,816+\nfalse:2|2000|816|16|0|2816|2,816', 'levelReads': 78}
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513

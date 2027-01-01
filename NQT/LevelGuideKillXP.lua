@@ -9,9 +9,12 @@ local function read(f,...)
     if not plain(f) or type(f)~="function" then return end
     local ok,v=pcall(f,...);if ok and plain(v) then return v end
 end
+-- Reuse the protected accessor, never a native value. Each call retains
+-- the same current table/member read, error handling and ordinary check.
+local function member(t,k)return t[k]end
 local function field(t,k)
     if not plain(t) or type(t)~="table" then return end
-    local ok,v=pcall(function()return t[k]end);if ok and plain(v) then return v end
+    local ok,v=pcall(member,t,k);if ok and plain(v) then return v end
 end
 local function whole(n)return plain(n) and type(n)=="number" and n>=0 and n<2147483648 and n%1==0 end
 local function id(n)return whole(n) and n>0 end
@@ -70,13 +73,14 @@ function AT.EstimateTop10CreatureXP(ctx,npc)
 end
 -- Bounded fingerprint of exactly the ordinary held objective rows used
 -- by a visible rank census. No polling on subzone/location events.
+local progressFields={"type","objectiveID","objectiveId","npcID","creatureID","monsterID","itemID","text","numRequired","numFulfilled","finished"}
 local function progressKey(rows)
     if type(rows)~="table" then return "?" end
     local keys={}
     for i,r in ipairs(rows) do
         if i>36 then return "?" end
         local vals={}
-        for _,k in ipairs({"type","objectiveID","objectiveId","npcID","creatureID","monsterID","itemID","text","numRequired","numFulfilled","finished"}) do
+        for _,k in ipairs(progressFields) do
             local v=field(r,k)
             local t=type(v)
             vals[#vals+1]=(t=="number" or t=="string" or t=="boolean") and tostring(v) or "-"

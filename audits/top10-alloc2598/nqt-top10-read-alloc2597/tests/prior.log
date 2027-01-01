@@ -1,0 +1,27 @@
+PASS independent held-progress-events.lua
+PASS independent party-level-event.lua
+PASS independent exact-group-rate.lua
+PASS independent gray-zero-group.lua
+PASS independent alternate-exact-loot-source.lua
+PASS independent ready-revoke.lua
+PASS independent roster-terrain.lua
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+actual partial	816	16	2,816	false
+actual both completed work	0	0	2,000
+PASS held objectives actual log/item update recalculation
+initial	580	0	1,580	true
+after party level event	1,000+	expected	0	2
+PASS party member level transition updates visible card
+exact group rate	0.32083333333333	38	38	0	4057
+own gray in party	10	1	0	0
+Rascally Rodents	0.3438	24	1	0	1140
+PASS alternate exact source plus wrong chart, actor removal, conflicting points, duplicate matching objective and incorrect count; true kill+collection overlap
+ready change	0	0	0	2,000
+ready change	1	14	714	2,714
+ready change	0	0	0	2,000
+PASS ready-to-incomplete-to-ready native objective item events
+roster	false	false	1160	0	2,160
+roster	true	false	580	0	1,580
+roster	true	true	0	2	1,000+
+roster	false	false	1160	0	2,160
+PASS roster size/raid transitions, no zone flicker or Terrain demand
