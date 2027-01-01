@@ -1,0 +1,10 @@
+SOURCE 5f1d0c0d051c17962dbe0e94405f50f5bf27c57218eaa736fc145f704a1f157d
+PASS portable exact source figures developer-fresh 8
+PASS fresh missing-template
+PASS fresh cold-slot
+PASS fresh filter-refusal
+PASS fresh provider-owner
+PASS fresh setunit-refusal
+PASS fresh target-replacement
+PASS fresh native-enable-refusal
+PASS fresh native-no-repeated

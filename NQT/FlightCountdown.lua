@@ -728,7 +728,8 @@ local function lookup(tr)
 end
 
 local function store(tr, elapsed)
-    if not (tr.key and tr.confirmed and not tr.cancelled and not tr.earlyHookChanged and minutes(elapsed))
+    if not (tr.key and tr.confirmed and not tr.cancelled and not tr.earlyHookChanged
+        and not tr.lateUnverified and minutes(elapsed))
         or minutes(tr.suppliedBase) then return end
     -- A positive taxi sample establishes a ride, not its precise start.
     -- A missed control-loss/boarding receipt must never shorten a learned
@@ -957,6 +958,13 @@ tick=function(_, elapsed, departing)
         end
         if taxi ~= true then return end
         -- The clock is monotonic. Confirmation comes only from a true taxi state.
+        -- One optional exact same-booking native route disclosure can
+        -- arrive just after the secure request/control-loss boundary.
+        if pending.lateModern then
+            local request=pending
+            nativeSelection.departureModern(request,t,source,taxiReader)
+            if pending~=request or trip then return end
+        end
         trip = pending
         unidentifiedAt=nil
         local lostAt = trip.lostAt
@@ -985,9 +993,9 @@ tick=function(_, elapsed, departing)
                         trip.suppliedEndpointOnly=chain==nil and kind=="endpoint"
                     end
                 end
-                trip.key = trip.side and factor and chain and id(tonumber(build))
+                trip.key = not trip.lateUnverified and trip.side and factor and chain and id(tonumber(build))
                     and table.concat({build, trip.side, boost, chain}, ":") or nil
-                if not trip.key and build=="71619" and trip.suppliedEndpoints==true and trip.booking
+                if not trip.key and not trip.lateUnverified and build=="71619" and trip.suppliedEndpoints==true and trip.booking
                     and sameBookingOwner(trip.booking) and (not trip.modernDisplayOnly or trip.endpointKeyPart) and factor and id(trip.from) and id(trip.to)
                     and trip.from~=trip.to and not chain then
                     trip.endpointOnly=true
@@ -1900,7 +1908,8 @@ local function snapshot(opening,expected)
         end
     end
     local observedAt,observedClock=clock()
-    local observed = { origin = origin, originName = originName, slots = slots, at = observedAt }
+    local observed = { origin = origin, originName = originName, slots = slots, at = observedAt,
+        generation=nativeSelection.generation }
     -- The stock FlightMap is loaded on demand. Its normal pins book
     -- through TakeTaxiNode even when the legacy TaxiFrame is absent.
     local shownMap=FlightMapFrame and safe(FlightMapFrame.IsShown,FlightMapFrame)==true
@@ -2302,9 +2311,13 @@ end
 -- endpoint database, not an exact path. Recheck all ordinary surviving
 -- route ordinals together; a contradiction must retire timing even when
 -- the selected label remains readable.
-function nativeSelection.confirmModernEndpoint(board,slot,dst)
+function nativeSelection.confirmModernEndpoint(board,slot,dst,earlier)
     local proof=board.booking
-    if not proof or not sameBookingOwner(proof)
+    local generation,revision=nativeSelection.generation,statusBookingRevision
+    if not proof or board.generation~=generation
+        or earlier and (earlier.generation~=generation or earlier.revision~=revision
+            or earlier.proof~=proof or earlier.slot~=slot)
+        or not sameBookingOwner(proof)
         or not nativeSelection.modernRow(board.slots,proof.masterSlot)
         or not nativeSelection.modernRow(board.slots,slot) then return false end
     local chart,ok=ordinaryRead(proof.fallbackReader)
@@ -2315,12 +2328,31 @@ function nativeSelection.confirmModernEndpoint(board,slot,dst)
     end
     local n,read=ordinaryRead(proof.routeCount,slot)
     if not read then return false end
-    if n==nil or n==0 then return true end
-    if n~=dst.modernRouteCount then return false end
-    local old=dst.modernRouteOrder
-    if not old then return false end
-    local order={}
-    for i,v in pairs(old) do order[i]=v end
+    if n==nil or n==0 then
+        -- Closing a native board can withdraw route ordinals while a
+        -- positively readable old slot still contradicts its cached
+        -- node label/state. Missing ordinals alone do not erase the
+        -- ordinary prior proof; a contradiction on ANY retained row does.
+        local old=earlier and earlier.order or dst.modernRouteOrder
+        for _,v in pairs(old or {}) do
+            if not id(v) or not nativeSelection.modernRow(board.slots,v) then return false end
+        end
+        if generation~=nativeSelection.generation or revision~=statusBookingRevision or not sameBookingOwner(proof) then return false end
+        return true,earlier
+    end
+    local expected=earlier and earlier.count or dst.modernRouteCount
+    if not id(n) or n>32 or expected and n~=expected then return false end
+    -- The initial native modern board may disclose no route count until
+    -- the actual booking, or may disclose only some interior slots. A
+    -- new positive count is not a contradiction to earlier nil/zero.
+    -- Its known native endpoint slots are still immutable facts.
+    local old=earlier and earlier.order or dst.modernRouteOrder
+    if expected and not old then return false end
+    local order={[1]=proof.masterSlot,[n+1]=slot}
+    for i,v in pairs(old or {}) do
+        if not id(i) or i>n+1 or order[i] and order[i]~=v then return false end
+        order[i]=v
+    end
     local function bind(i,v,ok)
         if not ok then return false end
         if v==nil or v==0 then return true end
@@ -2334,12 +2366,26 @@ function nativeSelection.confirmModernEndpoint(board,slot,dst)
         if not bind(i,ordinaryRead(proof.nodeSlot,slot,i,true))
             or not bind(i+1,ordinaryRead(proof.nodeSlot,slot,i,false)) then return false end
     end
-    local seen={}
-    for _,v in pairs(order) do
-        if seen[v] then return false end
-        seen[v]=true
+    local seen,complete={},true
+    for i=1,n+1 do
+        local v=order[i]
+        if not v then complete=false
+        else
+            local row=board.slots[v]
+            if not row or not id(row.id) or seen[row.id] or not nativeSelection.modernRow(board.slots,v) then return false end
+            seen[row.id]=true
+        end
     end
-    return true
+    local checked,read=ordinaryRead(proof.routeCount,slot)
+    if not read or checked~=nil and checked~=0 and checked~=n or generation~=nativeSelection.generation
+        or revision~=statusBookingRevision or not sameBookingOwner(proof) then return false end
+    local chain,estimate
+    if complete then chain,estimate=nativeSelection.routeEstimate(order,board.slots,proof.side) end
+    if complete and not chain then return false end
+    -- This receipt belongs only to this actual selected-slot posthook.
+    -- Do not modify the prior open-board snapshot or infer a missing leg.
+    return true,{count=n,order=order,chain=chain,estimate=estimate,
+        generation=generation,revision=revision,proof=proof,slot=slot,confirmedCount=checked}
 end
 local function selectedBoard(prior,slot,t,source,status)
     local proof=prior and prior.booking
@@ -2389,7 +2435,12 @@ local function selectedBoard(prior,slot,t,source,status)
     if not endpoint(proof.masterSlot,master,"CURRENT") or not endpoint(slot,dst,"REACHABLE") then return end
     -- A cached exact itinerary remains useful through unavailable leg
     -- queries, but any positively contradictory hop retires the receipt.
-    if dst.modernDisplayOnly and not nativeSelection.confirmModernEndpoint(prior,slot,dst) then return end
+    local lateEndpoint
+    if dst.modernDisplayOnly then
+        local valid
+        valid,lateEndpoint=nativeSelection.confirmModernEndpoint(prior,slot,dst)
+        if not valid then return end
+    end
     if dst.chain then
         local byID,seq={},{}
         for index,row in pairs(prior.slots) do byID[row.id]=index end
@@ -2408,12 +2459,12 @@ local function selectedBoard(prior,slot,t,source,status)
     end
     local checked,clockReader=clock()
     if not checked or checked<t or clockReader~=source or not sameBookingOwner(proof) then return end
-    if status and boardOpen==false then prior.closed=status.closed;return prior end
+    if status and boardOpen==false then prior.closed=status.closed;return prior,nil,nil,lateEndpoint end
     if onTaxi()==true and unidentifiedAt and unidentifiedAt>=prior.at and checked-unidentifiedAt<=.25
-        and unidentifiedReader==source and unidentifiedTaxi==UnitOnTaxi then return prior,unidentifiedAt end
+        and unidentifiedReader==source and unidentifiedTaxi==UnitOnTaxi then return prior,unidentifiedAt,nil,lateEndpoint end
     -- Native close must corroborate this request before any timer is
     -- displayed. A manual close alone never creates a selected route.
-    return prior,nil,{at=t,proof=proof,chart=proof.map}
+    return prior,nil,{at=t,proof=proof,chart=proof.map},lateEndpoint
 end
 
 function nativeSelection.endpointKeyPart(dst,slots)
@@ -2439,6 +2490,57 @@ function nativeSelection.bindSuppliedAtSelection(tr)
         tr.suppliedBase,tr.suppliedKind,tr.suppliedRow=base,kind,row
         tr.suppliedEndpointOnly=tr.chain==nil and kind=="endpoint"
     end
+end
+-- Do not poll after boarding. Only the first ordinary positive native
+-- taxi sample may consume this exact just-closed selected-board receipt.
+-- No old frame/slot is consulted across a different board, owner, clock,
+-- provider, or loading boundary. Partial/no new disclosure remains unknown.
+function nativeSelection.departureModern(request,t,reader,taxiReader)
+    local late=request.lateModern
+    request.lateModern=nil
+    local map,proof,dst=late.board,late.proof,late.dst
+    if not (currentBuild and build=="71619" and pending==request and not request.cancelled and not request.early
+        and not request.controlReturned and boardOpen==false and map.booking==proof and request.booking==proof
+        and map.generation==late.generation and nativeSelection.generation==late.generation
+        and statusBookingRevision==late.revision and type(map.closed)=="number" and t>=map.closed
+        and t-map.closed<=.250001 and t>=late.at and t-late.at<=.250001
+        and reader==late.clock and request.requestClock==reader and taxiReader==late.taxi
+        and request.requestTaxi==taxiReader and safe(taxiReader,"player")==true
+        and request.from==map.origin and request.to==dst.id and sameBookingOwner(proof)) then return end
+    local count,ordinaryCount=ordinaryRead(proof.routeCount,late.slot)
+    if not ordinaryCount then request.lateUnverified=true;return end
+    local missing=count==nil or count==0
+    if not missing and (not id(count) or count>32 or dst.modernRouteCount and dst.modernRouteCount~=count) then
+        request.lateUnverified=true;return
+    end
+    -- Even an ordinarily withdrawn count cannot conceal a positive
+    -- endpoint or retained interior row contradiction at first boarding.
+    local valid,receipt=nativeSelection.confirmModernEndpoint(map,late.slot,dst)
+    if not (valid and pending==request and nativeSelection.generation==late.generation
+        and statusBookingRevision==late.revision and sameBookingOwner(proof)
+        and safe(taxiReader,"player")==true) then request.lateUnverified=true;return end
+    if missing and not receipt then return end
+    if not (receipt and (missing or receipt.count==count) and receipt.confirmedCount==receipt.count) then
+        -- A positive late count that is withdrawn or conflicts before
+        -- confirmation must not leave any prior generic/partial write key.
+        request.lateUnverified=true;return
+    end
+    if not receipt.chain then
+        -- Preserve the exact positive partial ordinal receipt, including
+        -- its observed count. The underscore is an unknown native hop,
+        -- never a guessed node or the generic original endpoint identity.
+        local key=nativeSelection.endpointKeyPart({
+            modernDisplayOnly=true,modernRouteCount=receipt.count,modernRouteOrder=receipt.order,
+        },map.slots)
+        if not key then request.lateUnverified=true;return end
+        request.endpointKeyPart=key
+        return
+    end
+    request.chain,request.legEstimate=receipt.chain,receipt.estimate
+    request.profiles=observedProfiles(request.side,request.from,request.to)
+    request.modernDisplayOnly,request.endpointKeyPart,request.endpointOnly=nil,nil,nil
+    request.suppliedBase,request.suppliedKind,request.suppliedRow,request.suppliedEndpointOnly,request.namedLegs=nil,nil,nil,nil,nil
+    nativeSelection.bindSuppliedAtSelection(request)
 end
 local function take(slot)
     loadingRide=nil
@@ -2527,7 +2629,7 @@ local function take(slot)
         _,phase,boardMap,boardMaster,boardMasterSlot,boardMasterName=snapshot()
     end
     local map = current
-    local boardingAt,closing
+    local boardingAt,closing,lateEndpoint
     if not map and phase=="cold"
         and (not boardMaster or prior and prior.booking and prior.origin==boardMaster
             and prior.booking.masterSlot==boardMasterSlot and prior.originName==boardMasterName) then
@@ -2549,11 +2651,11 @@ local function take(slot)
         end
     end
     if not map and prior and (phase=="cold" or phase==nil) then
-        map,boardingAt,closing=selectedBoard(prior,slot,t,source,statusUsed)
+        map,boardingAt,closing,lateEndpoint=selectedBoard(prior,slot,t,source,statusUsed)
         if map then statusUsed=nil end
     end
     if not map and status and boardOpen==false then
-        map,boardingAt,closing=selectedBoard(status.board,slot,t,source,status)
+        map,boardingAt,closing,lateEndpoint=selectedBoard(status.board,slot,t,source,status)
         if map then statusUsed=nil end
     end
     if not map or not map.at or t < map.at or (map.closed and (t < map.closed or t - map.closed > 1.5)) then return fallback() end
@@ -2564,12 +2666,24 @@ local function take(slot)
         if not dst and partialSingleUsable() then return fallback() end
         return waitForRide(t)
     end
-    if dst.modernDisplayOnly and not nativeSelection.confirmModernEndpoint(map,slot,dst) then
-        fallbackOrder=nil
-        -- A conflicting later ordinary/opaque route cannot inherit timing
-        -- from a partial board, but its actual selected station still is
-        -- the destination. This detached row carries no learned identity.
-        dst={id=dst.id,name=dst.name,reachable=true}
+    if dst.modernDisplayOnly then
+        local valid,receipt=nativeSelection.confirmModernEndpoint(map,slot,dst,lateEndpoint)
+        if not valid then
+            fallbackOrder=nil
+            -- A conflicting later ordinary/opaque route cannot inherit timing
+            -- from a partial board, but its actual selected station still is
+            -- the destination. This detached row carries no learned identity.
+            dst={id=dst.id,name=dst.name,reachable=true}
+        elseif receipt then
+            local resolved={}
+            for k,v in pairs(dst) do resolved[k]=v end
+            resolved.modernRouteCount,resolved.modernRouteOrder=receipt.count,receipt.order
+            if receipt.chain then
+                resolved.chain,resolved.observedChain,resolved.legEstimate=receipt.chain,receipt.chain,receipt.estimate
+                resolved.modernDisplayOnly=nil
+            end
+            dst=resolved
+        end
     end
     local side = faction()
     local profiles = observedProfiles(side, map.origin, dst.id)
@@ -2611,6 +2725,13 @@ local function take(slot)
         elseif named~=nil then pending.suppliedBase,pending.namedLegs,pending.suppliedKind=named,true,kind end
     end
     nativeSelection.bindSuppliedAtSelection(pending)
+    if build=="71619" and pending.modernDisplayOnly and pending.suppliedEndpoints and not pending.chain
+        and not minutes(pending.suppliedBase) and map.booking and boardOpen==false
+        and type(map.closed)=="number" and t>=map.closed and t-map.closed<=.250001
+        and map.generation==nativeSelection.generation and sameBookingOwner(map.booking) then
+        pending.lateModern={board=map,dst=dst,proof=map.booking,slot=slot,at=t,
+            generation=nativeSelection.generation,revision=statusBookingRevision,clock=source,taxi=taxiReader}
+    end
     current, dormant, resumeProbe = nil, nil, nil
     nativeSelection.board=nil
     armTicks()

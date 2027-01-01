@@ -1,0 +1,39 @@
+SOURCE fac7a3b4ccc8cd5bc912d82ec0901a56721ba4f570ddbb259c99ac7a89e40f63
+SOURCE 5f1d0c0d051c17962dbe0e94405f50f5bf27c57218eaa736fc145f704a1f157d
+PASS portable exact source figures native 1
+baseline native absent combat no aura
+baseline native absent secret self first dispel appears
+baseline native absent secret self removal
+baseline native absent wrong fixed-action school
+baseline native absent living friendly target takes priority over self
+baseline native absent secret friendly out-of-group target
+baseline native absent target native removal
+baseline native absent hostile target falls back to self
+baseline native absent dead target falls back to self
+baseline native absent opaque recipient does not guess
+baseline native absent lost target returns self
+baseline native absent dead player cannot dispel
+baseline native absent alive with secret aura
+baseline native absent lost learned spell
+baseline native absent learned spell recovered
+baseline native absent combat end native overlay retires
+PASS native visual contract: no protected writes or combat aura reads; native coordinates and school filters only
+PASS combat no aura native=0
+PASS secret self first dispel appears native=4
+PASS secret self removal native=0
+PASS wrong fixed-action school native=0
+PASS living friendly target takes priority over self native=0
+PASS secret friendly out-of-group target native=4
+PASS target native removal native=0
+PASS hostile target falls back to self native=4
+PASS dead target falls back to self native=4
+PASS opaque recipient does not guess native=0
+PASS lost target returns self native=4
+PASS dead player cannot dispel native=0
+PASS alive with secret aura native=4
+PASS lost learned spell native=0
+PASS learned spell recovered native=4
+PASS combat end native overlay retires native=0
+PASS repositioned selected curse native=4
+PASS option off during combat native=0
+PASS native visual contract: no protected writes or combat aura reads; native coordinates and school filters only

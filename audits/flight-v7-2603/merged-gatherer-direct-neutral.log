@@ -1,0 +1,14 @@
+SHA 7cb4b98c91d320b242970a2f69e7538acbfb9a529228d1fa7040babed7eeaaeb
+GREEN direct-with-absent-secondary-style-resize
+GREEN direct-with-absent-secondary-cursor-late
+GREEN direct-with-unknown-secondary-exists-recovery
+GREEN direct-secondary-untrained-ore-then-learning
+GREEN direct-secondary-absent-native-geometry-refusal
+GREEN direct-secondary-absent-context-secret-transition
+TOTAL 6 0
+PASS DIRECT NEUTRAL	direct-with-absent-secondary-style-resize
+PASS DIRECT NEUTRAL	direct-with-absent-secondary-cursor-late
+PASS DIRECT NEUTRAL	direct-with-unknown-secondary-exists-recovery
+PASS DIRECT NEUTRAL	direct-secondary-untrained-ore-then-learning
+PASS DIRECT NEUTRAL	direct-secondary-absent-native-geometry-refusal
+PASS DIRECT NEUTRAL	direct-secondary-absent-context-secret-transition

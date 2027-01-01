@@ -1,0 +1,32 @@
+SOURCE f3bb97bddb6bac991ac28e5cbbe89bc352f457cbac5936ccfbebe2772ad4f95a
+GREEN boarding-nil-final Flying to Rog'mar, Riverglades | TBD · duration unknown | Elapsed 0:00 / saved 
+GREEN boarding-throw-final Flying to Rog'mar, Riverglades | TBD · duration unknown | Elapsed 0:00 / saved 
+GREEN boarding-ordinary-nil Flying to Rog'mar, Riverglades | TBD · recording flight | Elapsed 0:00 / saved 71619:Horde:0:endpoint:13>3203=80.2
+GREEN boarding-complete-final-zero Flying to Orgrimmar, Durotar | TBD · duration unknown | Elapsed 0:00 / saved 
+GREEN boarding-complete-final-nil Flying to Orgrimmar, Durotar | TBD · duration unknown | Elapsed 0:00 / saved 
+GREEN boarding-complete-final-control Flying to Orgrimmar, Durotar | Estimated time remaining | ~7:56 / saved 
+GREEN boarding-partial Flying to Rog'mar, Riverglades | TBD · recording flight | Elapsed 0:00 / saved 71619:Horde:0:endpoint-13>_>3203:13>3203=80.2
+GREEN boarding-count-withdrawn Flying to Rog'mar, Riverglades | TBD · duration unknown | Elapsed 0:00 / saved 
+GREEN boarding-stale-count Flying to Rog'mar, Riverglades | TBD · duration unknown | Elapsed 0:00 / saved 
+GREEN boarding-same-count Flying to Orgrimmar, Durotar | TBD · recording flight | Elapsed 0:00 / saved 71619:Horde:0:endpoint-42>_>23:42>23=80.2
+GREEN boarding-final-withdrawn Flying to Rog'mar, Riverglades | TBD · duration unknown | Elapsed 0:00 / saved 
+GREEN boarding-final-conflict Flying to Rog'mar, Riverglades | TBD · duration unknown | Elapsed 0:00 / saved 
+GREEN boarding-opaque-final Flying to Rog'mar, Riverglades | TBD · duration unknown | Elapsed 0:00 / saved 
+GREEN departure-multi Flying to Orgrimmar, Durotar | Estimated time remaining | ~7:56 / saved 
+GREEN departure-partial Flying to Orgrimmar, Durotar | TBD · recording flight | Elapsed 0:00 / saved 71619:Horde:0:endpoint-42>_>23:42>23=80.2
+GREEN departure-conflict Flying to Orgrimmar, Durotar | TBD · duration unknown | Elapsed 0:00 / saved 
+GREEN departure-secret Flying to Orgrimmar, Durotar | TBD · duration unknown | Elapsed 0:00 / saved 
+GREEN departure-provider Flying to Orgrimmar, Durotar | Duration unavailable | Elapsed 0:00 / saved 
+GREEN departure-old Flying to Orgrimmar, Durotar | TBD · recording flight | Elapsed 0:00 / saved 71619:Horde:0:endpoint:42>23=80.2
+GREEN departure-early Flight Path | Landing early | Elapsed 0:00 / saved 
+GREEN departure-owner  / saved 
+GREEN departure-opaque-count Flying to Orgrimmar, Durotar | TBD · duration unknown | Elapsed 0:00 / saved 
+GREEN departure-throw-count Flying to Orgrimmar, Durotar | TBD · duration unknown | Elapsed 0:00 / saved 
+GREEN departure-count-change Flying to Orgrimmar, Durotar | TBD · duration unknown | Elapsed 0:00 / saved 
+GREEN departure-ordinary-zero Flying to Orgrimmar, Durotar | TBD · recording flight | Elapsed 0:00 / saved 71619:Horde:0:endpoint:42>23=80.2
+GREEN departure-once Flying to Orgrimmar, Durotar | Estimated time remaining | ~7:50 / saved 
+GREEN departure-tbd Flying to Rog'mar, Riverglades | TBD · recording flight | Elapsed 0:00 / saved 71619:Horde:0:13>3203=80.2 / next Flying to Rog'mar, Riverglades | Time remaining | 1:20
+GREEN departure-reload Flying to Orgrimmar, Durotar | Estimated time remaining | ~7:26 / next Flying to Orgrimmar, Durotar | Estimated time remaining | ~7:16 / saved  / active false
+GREEN control-first Flying to Orgrimmar, Durotar | Estimated time remaining | ~7:56 / saved 
+GREEN close-first-control Flying to Orgrimmar, Durotar | Estimated time remaining | ~7:56 / saved 
+RESULT 30 / 30

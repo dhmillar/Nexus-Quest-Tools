@@ -1,151 +1,295 @@
-diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
---- a/NQT/Gatherer.lua
-+++ b/NQT/Gatherer.lua
-@@ -1651,6 +1651,46 @@
-     world.activeUnits[unit]=true;world.count=world.count+1
-     return true
+diff --git a/NQT/FlightCountdown.lua b/NQT/FlightCountdown.lua
+--- a/NQT/FlightCountdown.lua
++++ b/NQT/FlightCountdown.lua
+@@ -728,7 +728,8 @@
  end
-+function world.recordNonObjectRecovery(u)
-+    local pending=world.pendingDirect
-+    if pending and pending[u] then return pending[u]=="observed" end
-+    if (world.pendingDirectCount or 0)<128 then
-+        world.pendingDirect=pending or {}
-+        world.pendingDirect[u]="observed"
-+        world.pendingDirectCount=(world.pendingDirectCount or 0)+1
-+        return true
-+    end
-+    if not world.pendingDirectOverflow then
-+        world.pendingDirectOverflow=true;world.pendingDirectAdmitted={};world.pendingDirectAdmittedCount=0
-+        for established in pairs(world.activeUnits) do
-+            if world.pendingDirect[established]~="retired" then
-+                world.pendingDirectAdmitted[established]=true
-+                world.pendingDirectAdmittedCount=world.pendingDirectAdmittedCount+1
-+            end
+ 
+ local function store(tr, elapsed)
+-    if not (tr.key and tr.confirmed and not tr.cancelled and not tr.earlyHookChanged and minutes(elapsed))
++    if not (tr.key and tr.confirmed and not tr.cancelled and not tr.earlyHookChanged
++        and not tr.lateUnverified and minutes(elapsed))
+         or minutes(tr.suppliedBase) then return end
+     -- A positive taxi sample establishes a ride, not its precise start.
+     -- A missed control-loss/boarding receipt must never shorten a learned
+@@ -957,6 +958,13 @@
+         end
+         if taxi ~= true then return end
+         -- The clock is monotonic. Confirmation comes only from a true taxi state.
++        -- One optional exact same-booking native route disclosure can
++        -- arrive just after the secure request/control-loss boundary.
++        if pending.lateModern then
++            local request=pending
++            nativeSelection.departureModern(request,t,source,taxiReader)
++            if pending~=request or trip then return end
 +        end
-+    end
-+    return world.pendingDirectAdmitted and world.pendingDirectAdmitted[u]==true
-+end
-+function world.clearNativeNonObject(p,u)
-+    local rows=world.directNonObjects
-+    local prior=rows and rows[p]
-+    if not prior then return true end
-+    local epoch=world.epoch
-+    local api=C_NamePlate;local getter=skillField(api,"GetNamePlateForUnit")
-+    if type(u)~="string" or not u:match("^nameplate%d+$") or not world.validHost(p,u)
-+        or method(p,"IsVisible")~=true or method(p,"GetUnit")~=u
-+        or SafeCall(UnitIsGameObject,u)~=true or GetNamePlate(u)~=p or world.removalBlocks(p,u)
-+        or method(p,"GetUnit")~=u or GetNamePlate(u)~=p
-+        or world.epoch~=epoch or world.directNonObjects~=rows or rows[p]~=prior
-+        or not rawequal(C_NamePlate,api) or not rawequal(skillField(api,"GetNamePlateForUnit"),getter) then return false end
-+    -- Preserve the ordinary native observation until an actual owned
-+    -- marker takes over its removal receipt. A REMOVE while another
-+    -- object is selected can then retire it instead of resurrecting.
-+    if not world.remember(u,true) or world.epoch~=epoch or world.directNonObjects~=rows
-+        or rows[p]~=prior or not world.recordNonObjectRecovery(u) then return false end
-+    rows[p]={token=u,recovered=true}
-+    return true
-+end
- function world.seedVisibleObjects()
-     -- Completion is scoped to the ordinary provider/function that
-     -- produced its receipt. A fresh soft event can rearm an exhausted
-@@ -1705,6 +1745,7 @@
-                 -- This is a new positive native token-to-frame receipt,
-                 -- not a guess based on the frame's former object.
-                 if world.remember(u,true) and not world.removalBlocks(p,u) then
-+                    if world.directNonObjects and world.directNonObjects[p] then world.clearNativeNonObject(p,u) end
-                     world.censusDone,world.censusPositive=true,true
-                     local pending=world.pendingRebind
-                     if pending and pending.plate==p and pending.token==u then pending.added=true end
-@@ -1896,7 +1937,48 @@
+         trip = pending
+         unidentifiedAt=nil
+         local lostAt = trip.lostAt
+@@ -985,9 +993,9 @@
+                         trip.suppliedEndpointOnly=chain==nil and kind=="endpoint"
+                     end
+                 end
+-                trip.key = trip.side and factor and chain and id(tonumber(build))
++                trip.key = not trip.lateUnverified and trip.side and factor and chain and id(tonumber(build))
+                     and table.concat({build, trip.side, boost, chain}, ":") or nil
+-                if not trip.key and build=="71619" and trip.suppliedEndpoints==true and trip.booking
++                if not trip.key and not trip.lateUnverified and build=="71619" and trip.suppliedEndpoints==true and trip.booking
+                     and sameBookingOwner(trip.booking) and (not trip.modernDisplayOnly or trip.endpointKeyPart) and factor and id(trip.from) and id(trip.to)
+                     and trip.from~=trip.to and not chain then
+                     trip.endpointOnly=true
+@@ -1900,7 +1908,8 @@
+         end
      end
-     -- Lueur's positive direct lookup does not depend on token GUID-readiness.
-     -- Only a concrete, readable contradiction is a reason to reject it.
--    if token and token~=u and GetNamePlate(token)==p and SafeCall(UnitIsGameObject,token)==false then return false end
-+    local nonObjects=world.directNonObjects
-+    if world.directNonObjectOverflow and u==SOFT then
-+        -- The bounded ledger could not retain every contradicted host.
-+        -- Only a fresh exact ordinary positive native token can qualify
-+        -- the direct lane until a genuine world reset.
-+        if not token or GetNamePlate(token)~=p or SafeCall(UnitIsGameObject,token)~=true
-+            or plateToken(p)~=token or GetNamePlate(token)~=p then return false end
-+    end
-+    local priorNonObject=nonObjects and nonObjects[p]
-+    if priorNonObject then
-+        -- Keep the physical recovery receipt until an owned marker takes
-+        -- over its retirement. An absent secondary may use only the same
-+        -- positively observed token, with no intervening native REMOVE.
-+        local recovered=type(priorNonObject)=="table" and priorNonObject.recovered
-+            and token==priorNonObject.token and world.pendingDirect and world.pendingDirect[token]=="observed"
-+        if recovered and u==SOFT and GetNamePlate(token)==p then
-+            local object=SafeCall(UnitIsGameObject,token)
-+            if object==false then
-+                local exists=SafeCall(UnitExists,token)
-+                if exists==true then nonObjects[p]=token;return false end
-+                if exists~=false then return false end
-+            elseif object~=true or not world.clearNativeNonObject(p,token) then return false end
-+        elseif not world.clearNativeNonObject(p,token) then return false end
-+    end
-+    if token and token~=u and GetNamePlate(token)==p and SafeCall(UnitIsGameObject,token)==false then
-+        -- The positively identified exact soft object can precede the
-+        -- secondary unit token. An ordinary absent secondary is not an
-+        -- NPC; an existing nonobject or unreadable state remains denied.
-+        local exists=SafeCall(UnitExists,token)
-+        if exists==true then
-+            if not nonObjects then nonObjects={};world.directNonObjects=nonObjects;world.directNonObjectCount=0 end
-+            if not nonObjects[p] then
-+                if world.directNonObjectCount<128 then
-+                    nonObjects[p]=token;world.directNonObjectCount=world.directNonObjectCount+1
-+                else world.directNonObjectOverflow=true end
-+            end
-+            return false
-+        end
-+        if u~=SOFT or exists~=false or world.directNonObjectOverflow or not world.validHost(p,u)
-+            or plateToken(p)~=token or GetNamePlate(token)~=p or GetNamePlate(u)~=p
-+            or SafeCall(UnitIsGameObject,u)~=true then return false end
-+    end
-     local comparison,identity
-     if token and token~=u then comparison=compareOrdinaryUnits(u,token) end
-     if comparison==false then
-@@ -1985,11 +2067,13 @@
-     world.epoch=(world.epoch or 0)+1
-     Release()
-     world.activeUnits,world.count={},0
--    world.pendingDirect=nil;world.pendingDirectCount=0;world.pendingDirectOverflow=nil;world.pendingDirectAdmitted=nil;world.pendingDirectAdmittedCount=0
-+    if not keepConfirmedFallback then
-+        world.pendingDirect=nil;world.pendingDirectCount=0;world.pendingDirectOverflow=nil;world.pendingDirectAdmitted=nil;world.pendingDirectAdmittedCount=0
-+    end
-     world.loading=nil;world.transitionRemoved=nil;world.transitionRemovedCount=0
-     world.transitionOverflow=nil;world.transitionAdmitted=nil;world.transitionAdmittedCount=0
-     world.removed,world.retarget,world.censusDone=nil,nil,nil
--    if not keepConfirmedFallback then world.confirmedFallback=nil end
-+    if not keepConfirmedFallback then world.confirmedFallback=nil;world.directNonObjects=nil;world.directNonObjectCount=0;world.directNonObjectOverflow=nil end
-     world.pendingRebind=nil;world.pendingSoft=nil;world.rebindCheck=nil;world.directMismatch=nil;world.directCursorMismatch=nil;world.borrowed=nil
-     world.censusAttempts,world.censusAt=nil,nil
-     world.censusProvider,world.censusGetter,world.censusPositive,world.censusRearm,world.censusEpoch=nil,nil,nil,nil,nil
-@@ -2037,6 +2121,12 @@
-         local pending=world.pendingRebind
-         if pending and pending.token==unit then pending.added=true end
-         if world.removed and world.removed.unit==unit then world.removed=nil end
-+        -- An ordinary positive ADD can finish the prior NPC receipt even
-+        -- while another object is selected. Verify the current base only.
-+        if observed and (world.directNonObjectCount or 0)>0 and SafeCall(UnitIsGameObject,unit)==true then
-+            local p=GetNamePlate(unit)
-+            if p and world.directNonObjects[p] then world.clearNativeNonObject(p,unit) end
-+        end
-     else
-         if world.pendingDirect and world.pendingDirect[unit] then world.pendingDirect[unit]="retired" end
-         if world.pendingDirectAdmitted and world.pendingDirectAdmitted[unit] then
-@@ -2319,6 +2409,10 @@
-     world.pendingSoft=nil;world.rebindCheck=nil;world.directMismatch=nil;world.directCursorMismatch=nil
-     world.receipt={unit=unit,plate=plate,token=plateToken(plate),category=category}
-     local token=world.receipt.token
-+    local recovered=world.directNonObjects and world.directNonObjects[plate]
-+    if type(recovered)=="table" and recovered.recovered and token==recovered.token then
-+        world.directNonObjects[plate]=nil;world.directNonObjectCount=world.directNonObjectCount-1
-+    end
-     if token and world.pendingDirect and world.pendingDirect[token]=="observed" then
-         world.pendingDirect[token]=nil;world.pendingDirectCount=world.pendingDirectCount-1
+     local observedAt,observedClock=clock()
+-    local observed = { origin = origin, originName = originName, slots = slots, at = observedAt }
++    local observed = { origin = origin, originName = originName, slots = slots, at = observedAt,
++        generation=nativeSelection.generation }
+     -- The stock FlightMap is loaded on demand. Its normal pins book
+     -- through TakeTaxiNode even when the legacy TaxiFrame is absent.
+     local shownMap=FlightMapFrame and safe(FlightMapFrame.IsShown,FlightMapFrame)==true
+@@ -2302,9 +2311,13 @@
+ -- endpoint database, not an exact path. Recheck all ordinary surviving
+ -- route ordinals together; a contradiction must retire timing even when
+ -- the selected label remains readable.
+-function nativeSelection.confirmModernEndpoint(board,slot,dst)
++function nativeSelection.confirmModernEndpoint(board,slot,dst,earlier)
+     local proof=board.booking
+-    if not proof or not sameBookingOwner(proof)
++    local generation,revision=nativeSelection.generation,statusBookingRevision
++    if not proof or board.generation~=generation
++        or earlier and (earlier.generation~=generation or earlier.revision~=revision
++            or earlier.proof~=proof or earlier.slot~=slot)
++        or not sameBookingOwner(proof)
+         or not nativeSelection.modernRow(board.slots,proof.masterSlot)
+         or not nativeSelection.modernRow(board.slots,slot) then return false end
+     local chart,ok=ordinaryRead(proof.fallbackReader)
+@@ -2315,12 +2328,31 @@
      end
+     local n,read=ordinaryRead(proof.routeCount,slot)
+     if not read then return false end
+-    if n==nil or n==0 then return true end
+-    if n~=dst.modernRouteCount then return false end
+-    local old=dst.modernRouteOrder
+-    if not old then return false end
+-    local order={}
+-    for i,v in pairs(old) do order[i]=v end
++    if n==nil or n==0 then
++        -- Closing a native board can withdraw route ordinals while a
++        -- positively readable old slot still contradicts its cached
++        -- node label/state. Missing ordinals alone do not erase the
++        -- ordinary prior proof; a contradiction on ANY retained row does.
++        local old=earlier and earlier.order or dst.modernRouteOrder
++        for _,v in pairs(old or {}) do
++            if not id(v) or not nativeSelection.modernRow(board.slots,v) then return false end
++        end
++        if generation~=nativeSelection.generation or revision~=statusBookingRevision or not sameBookingOwner(proof) then return false end
++        return true,earlier
++    end
++    local expected=earlier and earlier.count or dst.modernRouteCount
++    if not id(n) or n>32 or expected and n~=expected then return false end
++    -- The initial native modern board may disclose no route count until
++    -- the actual booking, or may disclose only some interior slots. A
++    -- new positive count is not a contradiction to earlier nil/zero.
++    -- Its known native endpoint slots are still immutable facts.
++    local old=earlier and earlier.order or dst.modernRouteOrder
++    if expected and not old then return false end
++    local order={[1]=proof.masterSlot,[n+1]=slot}
++    for i,v in pairs(old or {}) do
++        if not id(i) or i>n+1 or order[i] and order[i]~=v then return false end
++        order[i]=v
++    end
+     local function bind(i,v,ok)
+         if not ok then return false end
+         if v==nil or v==0 then return true end
+@@ -2334,12 +2366,26 @@
+         if not bind(i,ordinaryRead(proof.nodeSlot,slot,i,true))
+             or not bind(i+1,ordinaryRead(proof.nodeSlot,slot,i,false)) then return false end
+     end
+-    local seen={}
+-    for _,v in pairs(order) do
+-        if seen[v] then return false end
+-        seen[v]=true
+-    end
+-    return true
++    local seen,complete={},true
++    for i=1,n+1 do
++        local v=order[i]
++        if not v then complete=false
++        else
++            local row=board.slots[v]
++            if not row or not id(row.id) or seen[row.id] or not nativeSelection.modernRow(board.slots,v) then return false end
++            seen[row.id]=true
++        end
++    end
++    local checked,read=ordinaryRead(proof.routeCount,slot)
++    if not read or checked~=nil and checked~=0 and checked~=n or generation~=nativeSelection.generation
++        or revision~=statusBookingRevision or not sameBookingOwner(proof) then return false end
++    local chain,estimate
++    if complete then chain,estimate=nativeSelection.routeEstimate(order,board.slots,proof.side) end
++    if complete and not chain then return false end
++    -- This receipt belongs only to this actual selected-slot posthook.
++    -- Do not modify the prior open-board snapshot or infer a missing leg.
++    return true,{count=n,order=order,chain=chain,estimate=estimate,
++        generation=generation,revision=revision,proof=proof,slot=slot,confirmedCount=checked}
+ end
+ local function selectedBoard(prior,slot,t,source,status)
+     local proof=prior and prior.booking
+@@ -2389,7 +2435,12 @@
+     if not endpoint(proof.masterSlot,master,"CURRENT") or not endpoint(slot,dst,"REACHABLE") then return end
+     -- A cached exact itinerary remains useful through unavailable leg
+     -- queries, but any positively contradictory hop retires the receipt.
+-    if dst.modernDisplayOnly and not nativeSelection.confirmModernEndpoint(prior,slot,dst) then return end
++    local lateEndpoint
++    if dst.modernDisplayOnly then
++        local valid
++        valid,lateEndpoint=nativeSelection.confirmModernEndpoint(prior,slot,dst)
++        if not valid then return end
++    end
+     if dst.chain then
+         local byID,seq={},{}
+         for index,row in pairs(prior.slots) do byID[row.id]=index end
+@@ -2408,12 +2459,12 @@
+     end
+     local checked,clockReader=clock()
+     if not checked or checked<t or clockReader~=source or not sameBookingOwner(proof) then return end
+-    if status and boardOpen==false then prior.closed=status.closed;return prior end
++    if status and boardOpen==false then prior.closed=status.closed;return prior,nil,nil,lateEndpoint end
+     if onTaxi()==true and unidentifiedAt and unidentifiedAt>=prior.at and checked-unidentifiedAt<=.25
+-        and unidentifiedReader==source and unidentifiedTaxi==UnitOnTaxi then return prior,unidentifiedAt end
++        and unidentifiedReader==source and unidentifiedTaxi==UnitOnTaxi then return prior,unidentifiedAt,nil,lateEndpoint end
+     -- Native close must corroborate this request before any timer is
+     -- displayed. A manual close alone never creates a selected route.
+-    return prior,nil,{at=t,proof=proof,chart=proof.map}
++    return prior,nil,{at=t,proof=proof,chart=proof.map},lateEndpoint
+ end
+ 
+ function nativeSelection.endpointKeyPart(dst,slots)
+@@ -2439,6 +2490,57 @@
+         tr.suppliedBase,tr.suppliedKind,tr.suppliedRow=base,kind,row
+         tr.suppliedEndpointOnly=tr.chain==nil and kind=="endpoint"
+     end
++end
++-- Do not poll after boarding. Only the first ordinary positive native
++-- taxi sample may consume this exact just-closed selected-board receipt.
++-- No old frame/slot is consulted across a different board, owner, clock,
++-- provider, or loading boundary. Partial/no new disclosure remains unknown.
++function nativeSelection.departureModern(request,t,reader,taxiReader)
++    local late=request.lateModern
++    request.lateModern=nil
++    local map,proof,dst=late.board,late.proof,late.dst
++    if not (currentBuild and build=="71619" and pending==request and not request.cancelled and not request.early
++        and not request.controlReturned and boardOpen==false and map.booking==proof and request.booking==proof
++        and map.generation==late.generation and nativeSelection.generation==late.generation
++        and statusBookingRevision==late.revision and type(map.closed)=="number" and t>=map.closed
++        and t-map.closed<=.250001 and t>=late.at and t-late.at<=.250001
++        and reader==late.clock and request.requestClock==reader and taxiReader==late.taxi
++        and request.requestTaxi==taxiReader and safe(taxiReader,"player")==true
++        and request.from==map.origin and request.to==dst.id and sameBookingOwner(proof)) then return end
++    local count,ordinaryCount=ordinaryRead(proof.routeCount,late.slot)
++    if not ordinaryCount then request.lateUnverified=true;return end
++    local missing=count==nil or count==0
++    if not missing and (not id(count) or count>32 or dst.modernRouteCount and dst.modernRouteCount~=count) then
++        request.lateUnverified=true;return
++    end
++    -- Even an ordinarily withdrawn count cannot conceal a positive
++    -- endpoint or retained interior row contradiction at first boarding.
++    local valid,receipt=nativeSelection.confirmModernEndpoint(map,late.slot,dst)
++    if not (valid and pending==request and nativeSelection.generation==late.generation
++        and statusBookingRevision==late.revision and sameBookingOwner(proof)
++        and safe(taxiReader,"player")==true) then request.lateUnverified=true;return end
++    if missing and not receipt then return end
++    if not (receipt and (missing or receipt.count==count) and receipt.confirmedCount==receipt.count) then
++        -- A positive late count that is withdrawn or conflicts before
++        -- confirmation must not leave any prior generic/partial write key.
++        request.lateUnverified=true;return
++    end
++    if not receipt.chain then
++        -- Preserve the exact positive partial ordinal receipt, including
++        -- its observed count. The underscore is an unknown native hop,
++        -- never a guessed node or the generic original endpoint identity.
++        local key=nativeSelection.endpointKeyPart({
++            modernDisplayOnly=true,modernRouteCount=receipt.count,modernRouteOrder=receipt.order,
++        },map.slots)
++        if not key then request.lateUnverified=true;return end
++        request.endpointKeyPart=key
++        return
++    end
++    request.chain,request.legEstimate=receipt.chain,receipt.estimate
++    request.profiles=observedProfiles(request.side,request.from,request.to)
++    request.modernDisplayOnly,request.endpointKeyPart,request.endpointOnly=nil,nil,nil
++    request.suppliedBase,request.suppliedKind,request.suppliedRow,request.suppliedEndpointOnly,request.namedLegs=nil,nil,nil,nil,nil
++    nativeSelection.bindSuppliedAtSelection(request)
+ end
+ local function take(slot)
+     loadingRide=nil
+@@ -2527,7 +2629,7 @@
+         _,phase,boardMap,boardMaster,boardMasterSlot,boardMasterName=snapshot()
+     end
+     local map = current
+-    local boardingAt,closing
++    local boardingAt,closing,lateEndpoint
+     if not map and phase=="cold"
+         and (not boardMaster or prior and prior.booking and prior.origin==boardMaster
+             and prior.booking.masterSlot==boardMasterSlot and prior.originName==boardMasterName) then
+@@ -2549,11 +2651,11 @@
+         end
+     end
+     if not map and prior and (phase=="cold" or phase==nil) then
+-        map,boardingAt,closing=selectedBoard(prior,slot,t,source,statusUsed)
++        map,boardingAt,closing,lateEndpoint=selectedBoard(prior,slot,t,source,statusUsed)
+         if map then statusUsed=nil end
+     end
+     if not map and status and boardOpen==false then
+-        map,boardingAt,closing=selectedBoard(status.board,slot,t,source,status)
++        map,boardingAt,closing,lateEndpoint=selectedBoard(status.board,slot,t,source,status)
+         if map then statusUsed=nil end
+     end
+     if not map or not map.at or t < map.at or (map.closed and (t < map.closed or t - map.closed > 1.5)) then return fallback() end
+@@ -2564,12 +2666,24 @@
+         if not dst and partialSingleUsable() then return fallback() end
+         return waitForRide(t)
+     end
+-    if dst.modernDisplayOnly and not nativeSelection.confirmModernEndpoint(map,slot,dst) then
+-        fallbackOrder=nil
+-        -- A conflicting later ordinary/opaque route cannot inherit timing
+-        -- from a partial board, but its actual selected station still is
+-        -- the destination. This detached row carries no learned identity.
+-        dst={id=dst.id,name=dst.name,reachable=true}
++    if dst.modernDisplayOnly then
++        local valid,receipt=nativeSelection.confirmModernEndpoint(map,slot,dst,lateEndpoint)
++        if not valid then
++            fallbackOrder=nil
++            -- A conflicting later ordinary/opaque route cannot inherit timing
++            -- from a partial board, but its actual selected station still is
++            -- the destination. This detached row carries no learned identity.
++            dst={id=dst.id,name=dst.name,reachable=true}
++        elseif receipt then
++            local resolved={}
++            for k,v in pairs(dst) do resolved[k]=v end
++            resolved.modernRouteCount,resolved.modernRouteOrder=receipt.count,receipt.order
++            if receipt.chain then
++                resolved.chain,resolved.observedChain,resolved.legEstimate=receipt.chain,receipt.chain,receipt.estimate
++                resolved.modernDisplayOnly=nil
++            end
++            dst=resolved
++        end
+     end
+     local side = faction()
+     local profiles = observedProfiles(side, map.origin, dst.id)
+@@ -2611,6 +2725,13 @@
+         elseif named~=nil then pending.suppliedBase,pending.namedLegs,pending.suppliedKind=named,true,kind end
+     end
+     nativeSelection.bindSuppliedAtSelection(pending)
++    if build=="71619" and pending.modernDisplayOnly and pending.suppliedEndpoints and not pending.chain
++        and not minutes(pending.suppliedBase) and map.booking and boardOpen==false
++        and type(map.closed)=="number" and t>=map.closed and t-map.closed<=.250001
++        and map.generation==nativeSelection.generation and sameBookingOwner(map.booking) then
++        pending.lateModern={board=map,dst=dst,proof=map.booking,slot=slot,at=t,
++            generation=nativeSelection.generation,revision=statusBookingRevision,clock=source,taxi=taxiReader}
++    end
+     current, dormant, resumeProbe = nil, nil, nil
+     nativeSelection.board=nil
+     armTicks()
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -153,8 +297,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2601
-+## Version: 1.5.2602
+-## Version: 1.5.2602
++## Version: 1.5.2603
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
@@ -165,8 +309,8 @@ diff --git a/NQT_Database/NQT_Database.toc b/NQT_Database/NQT_Database.toc
  ## Title: Nexus Quest Tools - Database
  ## Notes: Shared quest, item, creature and flight reference data for NQT.
  ## Author: Dennis
--## Version: 1.5.2601
-+## Version: 1.5.2602
+-## Version: 1.5.2602
++## Version: 1.5.2603
  ## DefaultState: enabled
  ## LoadOnDemand: 1
  EscortOfferData.lua
@@ -177,8 +321,8 @@ diff --git a/NQT_Terrain/NQT_Terrain.toc b/NQT_Terrain/NQT_Terrain.toc
  ## Title: Nexus Quest Tools - Terrain
  ## Notes: Native load-on-demand walking terrain and routing evidence.
  ## Author: Dennis
--## Version: 1.5.2601
-+## Version: 1.5.2602
+-## Version: 1.5.2602
++## Version: 1.5.2603
  ## RequiredDep: NQT
  ## DefaultState: enabled
  ## LoadOnDemand: 1

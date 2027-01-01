@@ -1,0 +1,10 @@
+SOURCE 5f1d0c0d051c17962dbe0e94405f50f5bf27c57218eaa736fc145f704a1f157d
+PASS portable exact source figures independent 8
+PASS INDEPENDENT NATIVE	first-entry-already-current-target	1	1	0
+PASS INDEPENDENT NATIVE	opaque-target-existence-then-faction	1	1	0
+PASS INDEPENDENT NATIVE	opaque-target-death-then-flags	1	1	0
+PASS INDEPENDENT NATIVE	ordinary-owner-absent-and-restored	1	1	0
+PASS INDEPENDENT NATIVE	spell-learned-notification-recovery	1	1	0
+PASS INDEPENDENT NATIVE	host-hide-refused-container-disable	1	1	0
+PASS INDEPENDENT NATIVE	container-disable-refused-host-hide	1	1	0
+PASS INDEPENDENT NATIVE	master-toggle-in-combat	1	1	0

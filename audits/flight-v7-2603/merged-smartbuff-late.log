@@ -1,0 +1,5 @@
+SOURCE 5f1d0c0d051c17962dbe0e94405f50f5bf27c57218eaa736fc145f704a1f157d
+PASS portable exact source figures late 3
+PASS INDEPENDENT LATE	late-template-first-combat	1	1	0
+PASS INDEPENDENT LATE	wrong-native-build	1	1	0
+PASS INDEPENDENT LATE	partial-registered-textures	2	2	0

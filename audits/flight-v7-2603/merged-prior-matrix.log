@@ -1,0 +1,35 @@
+SOURCE f3bb97bddb6bac991ac28e5cbbe89bc352f457cbac5936ccfbebe2772ad4f95a
+PASS modernOnlyMultiMissing Flying to Orgrimmar, Durotar | Estimated time remaining | ~7:56 / saved 
+PASS modernOnlyMultiMissingCountdown Flying to Orgrimmar, Durotar | Estimated time remaining | ~7:46 / saved 
+PASS modernOnlyMultiZeroRedundant Flying to Orgrimmar, Durotar | Estimated time remaining | ~7:56 / saved 
+PASS modernOnlyMultiOpaqueLeg Flying to Orgrimmar, Durotar | Duration unavailable | Elapsed 0:00 / saved 
+PASS modernOnlyMultiPartialLate Flying to Orgrimmar, Durotar | TBD · recording flight | Elapsed 0:00 / saved 71619:Horde:0:endpoint-42>_>23:42>23=80.2 / next Flying to Orgrimmar, Durotar | Estimated time remaining | ~1:20
+PASS modernOnlyMultiPartialConflict Flying to Orgrimmar, Durotar | Duration unavailable | Elapsed 0:00 / saved 
+PASS modernOnlyTBDLateChartConflict Flying to Rog'mar, Riverglades | Duration unavailable | Elapsed 0:00 / saved 
+PASS modernOnlyTBDLateLabelConflict Flying to Rog'mar, Riverglades | Duration unavailable | Elapsed 0:00 / saved 
+PASS modernOnlyTBD Flying to Rog'mar, Riverglades | TBD · recording flight | Elapsed 0:00 / saved 71619:Horde:0:endpoint:13>3203=80.2 / next Flying to Rog'mar, Riverglades | Estimated time remaining | ~1:20
+PASS modernOnlyTBDExactToCold Flying to Rog'mar, Riverglades | TBD · recording flight | Elapsed 0:00 / saved 71619:Horde:0:13>3203=80.2 / next Flying to Rog'mar, Riverglades | Estimated time remaining | ~1:20
+PASS modernOnlyTBDColdToExact Flying to Rog'mar, Riverglades | TBD · recording flight | Elapsed 0:00 / saved 71619:Horde:0:endpoint:13>3203=80.2 / next Flying to Rog'mar, Riverglades | Estimated time remaining | ~1:20
+PASS modernOnlyTBDAmbiguous Flying to Rog'mar, Riverglades | TBD · recording flight | Elapsed 0:00 / saved 71619:Horde:0:endpoint:13>3203=80.2,71619:Horde:0:13>3203=80,71619:Horde:0:13>17>3203=140
+PASS modernOnlyMultiSeedPriority Flying to Orgrimmar, Durotar | Estimated time remaining | ~7:56 / saved 71619:Horde:0:42>22>23=80
+PASS modernOnlyTBDEarly Flying to Rog'mar, Riverglades | TBD · recording flight | Elapsed 0:00 / saved 
+PASS modernOnlyTBDReloadMid Flying to Rog'mar, Riverglades | TBD · duration unknown | Elapsed 0:30 / next Flying to Rog'mar, Riverglades | TBD · duration unknown | Elapsed 0:40 / saved  / active false
+PASS modernOnlyTBDReverse Flying to Rog'mar, Riverglades | TBD · recording flight | Elapsed 0:00 / saved 71619:Horde:0:endpoint:13>3203=80.2 / next Flying to Tarren Mill, Hillsbrad | TBD · recording flight | Elapsed 0:00
+PASS modernOnlyTBDFaction Flying to Rog'mar, Riverglades | TBD · recording flight | Elapsed 0:00 / saved 71619:Horde:0:endpoint:13>3203=80.2 / next Flying to Rog'mar, Riverglades | TBD · recording flight | Elapsed 0:00
+PASS modernOnlyTBDBoost Flying to Rog'mar, Riverglades | TBD · recording flight | Elapsed 0:00 / saved 71619:Horde:0:endpoint:13>3203=80.2 / next Flying to Rog'mar, Riverglades | Estimated time remaining | ~1:07
+PASS modernOnlyMultiMissingWarmTerrain Flying to Orgrimmar, Durotar | Estimated time remaining | ~7:56 / saved 
+PASS modernOnlyMultiUnknownEarly Flying to Orgrimmar, Durotar | TBD · recording flight | Elapsed 0:00 / saved 
+PASS modernOnlyMultiHoverConflict Flying to Orgrimmar, Durotar | Duration unavailable | Elapsed 0:00 / saved 
+PASS modernOnlyConflict Flying to Thunder Bluff, Mulgore | Duration unavailable | Elapsed 0:00 / saved 
+PASS modernOnlyOpaque Flying to Thunder Bluff, Mulgore | Duration unavailable | Elapsed 0:00 / saved 
+PASS modernOnlyMultiUnknown Flying to Orgrimmar, Durotar | TBD · recording flight | Elapsed 0:00 / saved 71619:Horde:0:endpoint-42>_>23:42>23=80.2 / next Flying to Orgrimmar, Durotar | Estimated time remaining | ~1:20
+PASS modernOnlyTBDExact Flying to Rog'mar, Riverglades | TBD · recording flight | Elapsed 0:00 / saved 71619:Horde:0:13>3203=80.2 / next Flying to Rog'mar, Riverglades | Time remaining | 1:20
+PASS modernOnlyTBDExactEarly Flying to Rog'mar, Riverglades | TBD · recording flight | Elapsed 0:00 / saved 
+PASS modernOnlyMulti Flying to Orgrimmar, Durotar | Estimated time remaining | ~7:56 / saved 
+PASS modernOnlyMultiHover Flying to Orgrimmar, Durotar | Estimated time remaining | ~7:56 / saved 
+MATRIX 50 {'known': 49, 'TBD': 1}
+MATRIX 100 {'known': 95, 'TBD': 5}
+MATRIX 150 {'known': 136, 'TBD': 14}
+MATRIX 200 {'known': 185, 'TBD': 15}
+MATRIX 250 {'known': 232, 'TBD': 18}
+PASS 284 split DB bookings {'known': 256, 'TBD': 28}

@@ -1,0 +1,15 @@
+SOURCE f3bb97bddb6bac991ac28e5cbbe89bc352f457cbac5936ccfbebe2772ad4f95a
+GREEN cached-boarding-conflict Flying to Orgrimmar, Durotar | TBD · duration unknown | Elapsed 0:00 / saved 
+GREEN cached-boarding-nil-conflict Flying to Orgrimmar, Durotar | TBD · duration unknown | Elapsed 0:00 / saved 
+GREEN cached-boarding-positive-conflict Flying to Orgrimmar, Durotar | TBD · duration unknown | Elapsed 0:00 / saved 
+GREEN cached-boarding-opaque Flying to Orgrimmar, Durotar | TBD · duration unknown | Elapsed 0:00 / saved 
+GREEN cached-boarding-zero-control Flying to Orgrimmar, Durotar | TBD · recording flight | Elapsed 0:00 / saved 71619:Horde:0:endpoint-42>22>_>23:42>23=80.2
+GREEN cached-boarding-nil-control Flying to Orgrimmar, Durotar | TBD · recording flight | Elapsed 0:00 / saved 71619:Horde:0:endpoint-42>22>_>23:42>23=80.2
+GREEN cached-positive-count Flying to Orgrimmar, Durotar | Duration unavailable | Elapsed 0:00 / saved 
+GREEN cached-zero Flying to Orgrimmar, Durotar | Duration unavailable | Elapsed 0:00 / saved 
+GREEN cached-nil Flying to Orgrimmar, Durotar | Duration unavailable | Elapsed 0:00 / saved 
+GREEN cached-secret Flying to Orgrimmar, Durotar | Duration unavailable | Elapsed 0:00 / saved 
+GREEN cached-state Flying to Orgrimmar, Durotar | Duration unavailable | Elapsed 0:00 / saved 
+GREEN cached-control Flying to Orgrimmar, Durotar | TBD · recording flight | Elapsed 0:00 / saved 71619:Horde:0:endpoint-42>22>_>23:42>23=80.2
+GREEN cached-zero-control Flying to Orgrimmar, Durotar | TBD · recording flight | Elapsed 0:00 / saved 71619:Horde:0:endpoint-42>22>_>23:42>23=80.2
+RESULT 13 / 13
