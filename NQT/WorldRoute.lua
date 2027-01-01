@@ -976,6 +976,24 @@ function stockChartInk.scalar(fn,f)
     local ok,value=pcall(fn,f)
     if ok and clean(value) then return value end
 end
+-- Native SimpleLine inherits SimpleRegion.GetAlpha, not the Frame-only
+-- GetEffectiveAlpha. An explicitly supplied getter must still return an
+-- ordinary positive result; never substitute a value for a denied getter.
+-- On a documented native Line, combine its own alpha with the actual exact
+-- visible parent Frame effective alpha. No inferred transparency or writes.
+function stockChartInk.lineEffectiveAlpha(r,layer)
+    local alpha=stockChartInk.scalar(r.GetAlpha,r)
+    if not finite(alpha) or alpha<=0 or not stockChartInk.receipt(r.GetParent,r,layer) then return end
+    if not stockChartInk.receipt(layer.IsVisible,layer,true) then return end
+    local parentAlpha=stockChartInk.scalar(layer.GetEffectiveAlpha,layer)
+    if not finite(parentAlpha) or parentAlpha<=0 then return end
+    local getter=r.GetEffectiveAlpha
+    if not clean(getter) then return end
+    local effective=alpha*parentAlpha
+    if getter~=nil then effective=stockChartInk.scalar(getter,r) end
+    if finite(effective) and effective>0
+        and stockChartInk.receipt(r.GetParent,r,layer) then return effective end
+end
 function stockChartInk.movable(f,host)
     local scalar=stockChartInk.scalar
     if f.IsForbidden and scalar(f.IsForbidden,f)~=false then return false end
@@ -2745,13 +2763,20 @@ function AT.RepresentParkedQuestWorldInk(quest,path)
                 and r.nqtScale==bank.nativeClipScale and type(r.GetStartPoint)=="function" and type(r.GetEndPoint)=="function") then return end
             local a=call(r.GetAlpha,r)
             local width=call(r.GetThickness,r)
+            local getter=r.GetVertexColor
+            if not clean(getter) or type(getter)~="function" then return end
             local known,vertex=call(AT.ReadRouteLineVertexAlpha,r)
+            -- SimpleRegion.GetVertexColor documents MayReturnNothing. An
+            -- ordinary no-value from this actual reader does not contradict
+            -- our exact previously painted body. A known zero, denied or
+            -- opaque read still cannot authorize reopening; actual visible
+            -- parent and local alpha are checked after the layer reveal.
             if not (finite(a) and a>0 and finite(width) and math.abs(width*r.nqtScale-1.65)<=.0001
-                and known and finite(vertex) and vertex>0
+                and known and (vertex==nil or finite(vertex) and vertex>0)
                 and pcall(stockChartInk.endpoint,r,"GetStartPoint","TOPLEFT",host,r.nqtX,r.nqtY)
                 and pcall(stockChartInk.endpoint,r,"GetEndPoint","TOPLEFT",host,r.nqtEndX,r.nqtEndY)) then return end
             if visible then
-                local alpha,scale=call(r.GetEffectiveAlpha,r),call(r.GetEffectiveScale,r)
+                local alpha,scale=stockChartInk.lineEffectiveAlpha(r,layer),call(r.GetEffectiveScale,r)
                 if call(r.IsVisible,r)~=true or not finite(alpha) or alpha<=0 or not finite(scale) or scale<=0 then return end
             end
             n=n+1
@@ -6193,7 +6218,7 @@ function AT.HasCommittedWorldPaint(snapshot,quest,layoutPair,holdOnly,privatePai
                         and type(privatePair)=="function" and call(privatePair)==true
                 end
                 if not stockChartInk.restorePrivateBody(r,host,layer,current) then return false end
-                local effective,scale=call(r.GetEffectiveAlpha,r),call(r.GetEffectiveScale,r)
+                local effective,scale=stockChartInk.lineEffectiveAlpha(r,layer),call(r.GetEffectiveScale,r)
                 if not (finite(effective) and effective>0 and finite(scale) and scale>0) then return false end
             end
             if not stockChartInk.movable(r,layer) then return false end
@@ -6385,7 +6410,7 @@ function AT.HasVisibleRouteSwitchWorldBank(snapshot,quest,expected)
     local used=0
     for _,r in ipairs(bank) do
         if r.nqtShown then
-            local width,alpha,scale=call(r.GetThickness,r),call(r.GetEffectiveAlpha,r),call(r.GetEffectiveScale,r)
+            local width,alpha,scale=call(r.GetThickness,r),stockChartInk.lineEffectiveAlpha(r,layer),call(r.GetEffectiveScale,r)
             local known,vertex=call(AT.ReadRouteLineVertexAlpha,r)
             if not (stockChartInk.movable(r,layer) and finite(width) and finite(r.nqtScale)
                 and math.abs(width*r.nqtScale-1.65)<=.0001 and finite(alpha) and alpha>0

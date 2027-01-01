@@ -1,0 +1,10 @@
+rank-merged.log 2 distinct passing cases
+rank-empty-merged.log 2 distinct passing cases
+alpha-merged.log 24 distinct passing cases
+vertex-merged.log 8 distinct passing cases
+movement-merged.log 4 distinct passing cases
+integrated-route10.log 10 distinct passing cases
+successor-validated.log 20 distinct passing cases
+reverse-final.log 22 distinct passing cases
+native-fresh.log 20 distinct passing cases
+TOTAL EXACT MERGED NATIVE/SHARED/ROUTE 112/112 green, zero red

@@ -1,7 +1,7 @@
-# NQT 1.5.2605 — route ownership and native transition continuity
+# Nexus Quest Tools 1.5.2606 — native world-route rendering compatibility
 
-- Maintain a compatible physically drawn quest route through ordinary native quest-owner transitions and short incomplete marker changes only while the actual current signed path, owner, marker and body remain positively verified.
-- Correct rapid quest A→B→A or A→B→C selections while native map or body reads change. Recheck current actual owner before beginning replacement work; preserve an existing current scope instead of unnecessarily starting it twice.
-- Protect minimap continuity when the world map genuinely closes during native reads. Do not treat hidden, opaque or refused native world geometry as positive visibility, and do not draw stale cached geometry after the currently selected marker disappears.
-- Preserve the 50-yard ordinary outdoor route-retention threshold from 1.5.2604, strict changed-target/floor/taxi safety and existing WorldRoute and Walking modules.
-- Gatherer, Flight timer, Smart Debuff and all database/runtime modules other than Route and version TOCs remain unchanged. Offline native-adapter tests are not a claim of live flashing or FPS improvement.
+- WorldMap route lines now use their documented native Line alpha and their actual parent Frame's effective alpha where available, instead of requiring the Line to implement the Frame-only getter.
+- Restore a compatible previously parked private world-route bank after reopening the map when native vertex-color reading returns the documented ordinary no-value. Still reject zero, opaque, denied, missing, malformed, or mismatched ownership/geometry.
+- Route solver, movement threshold, Walking, QuestMenu, Gatherer, Flight, SmartBuff, database/terrain data and all other runtime modules are unchanged. This release does not include the pending camera, QuestMenu or gathering reminder changes.
+
+The offline actual-source native fixtures reproduce and correct concrete rendering failures. This is not an in-game confirmation that all reported flashing is gone. A separate pre-existing rapid autoFocus/manual same-ID toggle combined with movement and repeated map reopen has 2 stock/1 OpenMap world blank samples (no minimap blank), unchanged in baseline and alpha-only candidate. That case is not claimed fixed here.
