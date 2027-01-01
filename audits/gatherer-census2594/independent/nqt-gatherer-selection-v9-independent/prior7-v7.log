@@ -1,0 +1,8 @@
+RESULT 7 / 7
+PASS SELECTION V7	overcap-same-world-option-pause	4	127
+PASS SELECTION V7	overcap-native-unknown-then-complete	5	127
+PASS SELECTION V7	overcap-positive-comparator-direct	1	127
+PASS SELECTION V7	overcap-native-confirmed-new-add	2	254
+PASS SELECTION V7	overcap-stationary-no-census-storm	1	127
+PASS SELECTION V7	exact128-positive-complete	1	127
+PASS SELECTION V7	overcap-real-world-reset	2	127

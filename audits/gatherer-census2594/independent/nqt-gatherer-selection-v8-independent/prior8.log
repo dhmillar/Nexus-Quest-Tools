@@ -1,0 +1,9 @@
+RESULT 8 / 8
+PASS SELECTION V3	fallback-permission-provider-swap	0	5
+PASS SELECTION V3	fallback-permission-member-swap	0	5
+PASS SELECTION V3	fallback-permission-comparator-swap	0	5
+PASS SELECTION V3	direct-permission-provider-swap	0	0
+PASS SELECTION V3	direct-permission-member-swap	0	0
+PASS SELECTION V3	result-provider-swap-discards-positive	0	0
+PASS SELECTION V3	result-comparator-swap-discards-positive	0	0
+PASS SELECTION V3	ordinary-positive-negative-unknown-native-result	0	11

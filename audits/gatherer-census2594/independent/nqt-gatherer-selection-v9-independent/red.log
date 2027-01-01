@@ -1,0 +1,8 @@
+FAIL opaque-native-provider-identical-return-before-cooldown [string "<python>"]:276: removed/unadmitted object visible
+FAIL opaque-identical-provider-current-positive-direct [string "<python>"]:276: removed/unadmitted object visible
+FAIL opaque-native-provider-current-positive-comparator [string "<python>"]:276: removed/unadmitted object visible
+FAIL opaque-provider-pause-and-identical-restore [string "<python>"]:276: removed/unadmitted object visible
+RESULT 3 / 7
+PASS SELECTION V9	opaque-identical-provider-ordinary-event-delay	2	0
+PASS SELECTION V9	opaque-provider-true-world-reset	2	0
+PASS SELECTION V9	opaque-provider-same-census-member-replacement	2	0

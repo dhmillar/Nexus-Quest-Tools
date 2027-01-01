@@ -1657,9 +1657,23 @@ function world.seedVisibleObjects()
     -- nonpositive burst; no steady-state full census or burst without
     -- the existing cooldown.
     local api=C_NamePlate
+    -- An opaque whole provider invalidates its former ordinary table
+    -- proof even if that exact provider and getter later return.
+    if not ordinary(api) then
+        if world.censusProvider~=nil or world.censusGetter~=nil then
+            world.censusGenerationPending=true
+            world.censusProvider,world.censusGetter=nil,nil
+            world.censusDone,world.censusPositive,world.censusAttempts,world.censusRearm=nil,nil,nil,nil
+        end
+        return
+    end
     local getter=skillField(api,"GetNamePlates")
+    local epoch=world.epoch
     if ordinary(api) and ordinary(getter) and
         (not rawequal(world.censusProvider,api) or not rawequal(world.censusGetter,getter)) then
+        -- The former table proof cannot authorize a new getter while
+        -- its bounded current census waits for the normal cooldown.
+        if world.censusProvider~=nil or world.censusGetter~=nil then world.censusGenerationPending=true end
         world.censusProvider,world.censusGetter=api,getter
         world.censusDone,world.censusPositive,world.censusAttempts,world.censusRearm=nil,nil,nil,nil
     end
@@ -1673,10 +1687,16 @@ function world.seedVisibleObjects()
     world.censusAttempts=(world.censusAttempts or 0)+1
     if world.censusAttempts>=4 then world.censusDone=true end
     local plates=read(getter)
-    if not ordinary(plates) or type(plates)~="table" or not rawequal(api,C_NamePlate)
-        or not rawequal(getter,skillField(api,"GetNamePlates")) then return end
-    for i=1,math.min(#plates,128) do
-        local p=plates[i]
+    if not rawequal(api,C_NamePlate) or not rawequal(getter,skillField(api,"GetNamePlates")) then
+        world.censusGenerationPending=true;world.censusPositive=false;world.censusRearm=true;return
+    end
+    if not ordinary(plates) or type(plates)~="table" then return end
+    -- Native GetNamePlates returns a table, not a promised dense array.
+    -- The stock driver iterates its values. Keep our bounded observation.
+    local examined,truncated=0,false
+    for _,p in pairs(plates) do
+        examined=examined+1
+        if examined>128 then truncated=true;break end
         if world.validHost(p) and method(p,"IsVisible")==true then
             local u=method(p,"GetUnit")
             if type(u)=="string" and u:match("^nameplate%d+$") and SafeCall(UnitIsGameObject,u)==true
@@ -1691,6 +1711,16 @@ function world.seedVisibleObjects()
                 end
             end
         end
+    end
+    -- A partial native table cannot prove a unique independent object.
+    -- Keep the conservative receipt until a complete current census.
+    if truncated then
+        world.censusTruncated=true;world.censusPositive=false
+    elseif epoch==world.epoch and rawequal(api,C_NamePlate)
+        and rawequal(getter,skillField(api,"GetNamePlates")) then
+        world.censusTruncated=nil;world.censusGenerationPending=nil
+    else
+        world.censusGenerationPending=true;world.censusPositive=false;world.censusRearm=true
     end
 end
 local function resolveTarget()
@@ -1770,6 +1800,7 @@ local function resolveTarget()
     -- makes a candidate eligible or proves an identity if comparison
     -- becomes unavailable before another actual soft-target change.
     if aliasCount==0 and count==1 and unit then
+        if world.censusTruncated or world.censusGenerationPending then world.hostReason="fallback-census-incomplete";return nil end
         if world.confirmedFallback~=nil and world.confirmedFallback~=unit then
             world.hostReason="fallback-selection-pending";return nil
         end
@@ -1962,6 +1993,7 @@ function world.reset(keepConfirmedFallback)
     world.pendingRebind=nil;world.pendingSoft=nil;world.rebindCheck=nil;world.directMismatch=nil;world.directCursorMismatch=nil;world.borrowed=nil
     world.censusAttempts,world.censusAt=nil,nil
     world.censusProvider,world.censusGetter,world.censusPositive,world.censusRearm,world.censusEpoch=nil,nil,nil,nil,nil
+    if not keepConfirmedFallback then world.censusTruncated=nil;world.censusGenerationPending=nil end
 end
 function world.admitTransition(unit)
     local admitted=world.transitionAdmitted
@@ -1977,6 +2009,7 @@ function world.admitTransition(unit)
 end
 function world.change(unit,add)
     world.epoch=(world.epoch or 0)+1
+    if world.censusTruncated or world.censusGenerationPending then world.censusRearm=true end
     if world.confirmedFallback==unit then world.confirmedFallback=false end
     if add then
         if world.pendingDirect and world.pendingDirect[unit] then

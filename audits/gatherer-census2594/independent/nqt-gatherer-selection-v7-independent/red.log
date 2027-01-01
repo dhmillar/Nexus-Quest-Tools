@@ -1,0 +1,8 @@
+FAIL overcap-same-world-option-pause [string "<python>"]:276: removed/unadmitted object visible
+FAIL overcap-native-unknown-then-complete [string "<python>"]:276: removed/unadmitted object visible
+FAIL overcap-positive-comparator-direct [string "<python>"]:276: removed/unadmitted object visible
+FAIL overcap-native-confirmed-new-add [string "<python>"]:276: removed/unadmitted object visible
+FAIL overcap-stationary-no-census-storm [string "<python>"]:276: removed/unadmitted object visible
+FAIL overcap-real-world-reset [string "<python>"]:276: removed/unadmitted object visible
+RESULT 1 / 7
+PASS SELECTION V7	exact128-positive-complete	1	127

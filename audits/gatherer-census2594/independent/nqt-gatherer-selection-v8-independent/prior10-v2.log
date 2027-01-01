@@ -1,0 +1,11 @@
+FAIL direct-provider-replacement-stable [string "<python>"]:327: new selection native host not exactly marked
+RESULT 9 / 10
+PASS SELECTION V2	direct-then-fallback-new-token
+PASS SELECTION V2	borrowed-then-fallback-new-token
+PASS SELECTION V2	direct-retry-art-then-fallback
+PASS SELECTION V2	direct-hidden-before-success
+PASS SELECTION V2	direct-recycled-token-before-fallback
+PASS SELECTION V2	direct-old-ineligible-then-positive-other
+PASS SELECTION V2	direct-pause-and-real-retarget
+PASS SELECTION V2	direct-inaccessible-host-before-success
+PASS SELECTION V2	direct-soft-event-during-owned-show

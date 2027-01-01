@@ -1,0 +1,11 @@
+FAIL census-sparse-positive-only [string "<python>"]:193: no marker
+FAIL census-keyed-positive-only [string "<python>"]:193: no marker
+FAIL census-keyed-duplicates-one-marker [string "<python>"]:193: no marker
+FAIL census-keyed-hidden-host-later-visible [string "<python>"]:193: no marker
+FAIL census-keyed-native-token-late [string "<python>"]:193: no marker
+FAIL census-opaque-and-forbidden-hosts [string "<python>"]:193: no marker
+FAIL census-overcap-guard [string "<python>"]:329: native census exceeded max128 or skipped keyed values: 0
+FAIL census-keyed-remove-stale-readd [string "<python>"]:193: no marker
+FAIL census-keyed-two-eligible-ambiguous [string "<python>"]:193: no marker
+FAIL census-opaque-table-then-new-provider-keyed [string "<python>"]:193: no marker
+RESULT 0 / 10

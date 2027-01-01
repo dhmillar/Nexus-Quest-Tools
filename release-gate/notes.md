@@ -1,6 +1,5 @@
-## Nexus Quest Tools 1.5.2592
-- Cumulative route continuity update: retain eligible signed old map/minimap projection during ordinary dual and triple native observation gaps, including positive alternate quest selection.
-- Preserve compatible prior display without inventing new location/distance/ETA authority, and retire on positive contradictory authority, native restrictions, incompatible geometry or actual corridor departure.
-- Preserve lawful taxi and native route transition handling, without stale planner commits or unauthorized native writes.
-- All other prior .2590 runtime including WorldRoute, Walking, Gatherer, herbalism overlays and settings unchanged.
-- Exact offline route and integrated native fixtures verified; actual gameplay visuals/FPS remain for owner live testing.
+## Nexus Quest Tools 1.5.2594
+- Correct Gatherer native object feed census for sparse/keyed tables and bounded incomplete native enumeration; do not authorize an independent fallback marker from an incomplete or unavailable current provider census.
+- Preserve current positive direct-target behavior, identity validation and recovery when current native feed evidence becomes complete.
+- Preserve exact current route, herbalism overlays, role settings and every other prior runtime module.
+- Independent applicable188/188; raw188/189 including one explicitly retired original expectation which required an unproven fallback during unavailable provider census. Corrected recovery test passed. Offline checks do not establish actual in-game marker visibility or performance.

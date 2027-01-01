@@ -1,0 +1,123 @@
+PASS INDEPENDENT10H	direct-independent-opaque
+PASS INDEPENDENT10H	fallback-independent-opaque
+PASS INDEPENDENT10H	positive-guid-mismatch
+PASS INDEPENDENT10H	stale-negative-then-unavailable
+PASS INDEPENDENT10H	rebind-uncomparable-cursors
+PASS INDEPENDENT10H	fallback-ambiguous
+PASS INDEPENDENT10H	fallback-profession-denied
+PASS INDEPENDENT10H V3 FRESH	direct-known-mismatch-then-unavailable
+PASS INDEPENDENT10H V3 FRESH	retarget-sticky-duplicate-roster
+PASS INDEPENDENT10H V3 FRESH	path-refusal-primary
+PASS INDEPENDENT10H V3 FRESH	id-refusal-primary
+PASS INDEPENDENT10H V3 FRESH	opaque-optional-native-return
+PASS INDEPENDENT10H V3 FRESH	ordinary-conflicting-secondary
+PASS INDEPENDENT10H V3 FRESH	optional-refusal-nonordinary-probe-context
+PASS INDEPENDENT10H V3 FRESH	direct-rebind-forbidden-before-census
+PASS GATHERER V5 FRESH	deferred-disable-before-regen
+PASS GATHERER V5 FRESH	deferred-profile-switch
+PASS GATHERER V5 FRESH	old-saved-feed-lease-restore
+PASS GATHERER V5 FRESH	accepted-clamp-no-background-retry
+PASS GATHERER V5 FRESH	manual-change-during-deferred-rearm
+PASS GATHERER V5 FRESH	manual-change-during-deferred-restore
+PASS GATHERER V5 FRESH	deferred-opaque-original
+PASS GATHERER V5 FRESH	deferred-lueur-ownership
+PASS GATHERER V5 FRESH	deferred-getter-generation-swap
+PASS GATHERER V5 FRESH	deferred-provider-generation-swap
+PASS GATHERER V6 FRESH	borrowed-direct-census-cold
+PASS GATHERER V6 FRESH	borrowed-positive-ordinary-npc
+PASS GATHERER V6 FRESH	borrowed-protected-host-combat
+PASS GATHERER V6 FRESH	borrowed-forbidden-before-first-proof
+PASS GATHERER V6 FRESH	borrowed-known-identity-mismatch
+PASS GATHERER V6 FRESH	borrowed-lost-soft-receipt-during-cursor
+PASS GATHERER V6 FRESH	startup-getter-generation-swap
+PASS GATHERER V6 FRESH	full-disable-getter-generation-swap
+PASS GATHERER V6 FRESH	deferred-restore-getter-generation-swap
+PASS GATHERER V7 FRESH	explicit-feed-off-login-existing-plate
+PASS GATHERER V7 FRESH	explicit-feed-off-after-normal-startup
+PASS GATHERER V7 FRESH	borrowed-gamepad-switch
+PASS GATHERER V7 FRESH	borrowed-stable-hover
+PASS GATHERER V7 FRESH	world-transition-same-native-frame-reuse
+PASS GATHERER V7 FRESH	borrowed-quest-loot-settings
+PASS GATHERER V7 FRESH	explicit-feed-confirmed-combat-then-gamepad
+PASS GATHERER V8 FRESH	off-old-retired-npc-lease
+PASS GATHERER V8 FRESH	repeated-explicit-on-off-with-existing-plate
+PASS GATHERER V8 FRESH	off-cold-cvar-readiness-existing-host
+PASS GATHERER V8 FRESH	off-gamepad-and-mouse
+PASS GATHERER V8 FRESH	off-user-native-edits-rearm
+PASS GATHERER V8 FRESH	off-existing-native-status
+PASS GATHERER V8 FRESH	off-old-owner-with-lueur
+PASS GATHERER V8 FRESH	off-cancelled-enable-from-combat
+PASS GATHERER V9 FRESH	combat-migration
+PASS GATHERER V9 FRESH	gamepad-migration
+PASS GATHERER V9 FRESH	late-cvar-readiness-migration
+PASS GATHERER V9 FRESH	user-already-restored-npc
+PASS GATHERER V9 FRESH	unowned-native-npc
+PASS GATHERER V9 FRESH	native-host-recycled-off
+PASS GATHERER V9 FRESH	off-enable-gatherer-not-feed
+PASS GATHERER V9 FRESH	off-native-icon-unavailable-reappears
+PASS GATHERER V10 FRESH	ordinary-positive-both	86	13	99	12	4
+PASS GATHERER V10 FRESH	ordinary-cold-borrow-direct	124	53	125	14	4
+PASS GATHERER V10 FRESH	ordinary-unrelated-removal	23	3	25	3	4
+PASS GATHERER V10 FRESH	ordinary-current-removal	39	12	44	4	4
+PASS GATHERER V10 FRESH	ordinary-borrow-removal	46	20	47	5	4
+PASS GATHERER V10 FRESH	ordinary-unknown-provider	36	10	47	5	4
+PASS GATHERER V10 FRESH	ordinary-profession-relearn	16	2	18	2	4
+PASS GATHERER V10 FRESH	ordinary-movement-visibility	428	61	489	61	4
+PASS GATHERER V10 FRESH	npc-heavy-events	15	1203	1219	2	4
+PASS GATHERER V11 FRESH	loading-add-only-census-missing
+PASS GATHERER V11 FRESH	loading-add-remove-stale-census
+PASS GATHERER V11 FRESH	loading-duplicate-add-remove-add
+PASS GATHERER V11 FRESH	loading-remove-direct-then-native-readd
+PASS GATHERER V11 FRESH	loading-remove-old-token-recycled-host
+PASS GATHERER V11 FRESH	loading-disabled-before-enter
+PASS GATHERER V11 FRESH	loading-native-provider-delayed
+PASS GATHERER V11 FRESH	loading-npc-storm-theRESULT 111 / 111
+n-herb
+PASS GATHERER V11 FRESH	loading-tombstone-clears-next-world
+PASS GATHERER V11 FRESH	loading-two-objects-one-removed
+PASS GATHERER V12 FRESH	pending-cap-before-known-retire
+PASS GATHERER V12 FRESH	known-priority-repeated-pending-pressure
+PASS GATHERER V12 FRESH	all-known-overflow-direct-recovery
+PASS GATHERER V12 FRESH	overflow-fallback-fresh-loading-add
+PASS GATHERER V12 FRESH	overflow-next-world-reset
+PASS GATHERER V12 FRESH	overflow-two-eligible-ambiguity
+PASS GATHERER V12 FRESH	overflow-npc-lifecycle-then-actual-herb
+PASS GATHERER V12 FRESH	pending-pressure-not-blocking-unrelated-ordinary-object
+PASS GATHERER V13 FRESH	direct-observed-token-retained-no-add-census
+PASS GATHERER V13 FRESH	direct-observed-token-now-npc
+PASS GATHERER V13 FRESH	direct-unavailable-independent-token-proof
+PASS GATHERER V13 FRESH	direct-observed-retirement-no-census
+PASS GATHERER V13 FRESH	direct-observed-second-eligible-ambiguity
+PASS GATHERER V13 FRESH	direct-observed-recycled-host-without-add
+PASS GATHERER V13 FRESH	direct-observed-profession-lost-and-regained
+PASS GATHERER V13 FRESH	direct-observed-native-parent-fade-recover
+PASS GATHERER V14 FRESH	art-refusal-direct-host-then-alias-missing
+PASS GATHERER V14 FRESH	cursor-refusal-direct-host-then-alias-missing
+PASS GATHERER V14 FRESH	unlearned-herb-while-mining-known
+PASS GATHERER V14 FRESH	retired-pending-direct-stale-census
+PASS GATHERER V14 FRESH	pending-two-eligible-hosts-ambiguity
+PASS GATHERER V14 FRESH	pending-direct-parent-hide-and-restore
+PASS GATHERER V14 FRESH	pending-direct-overflow-add-remove
+PASS GATHERER V14 FRESH	pending-direct-world-reset
+STATIONARY	700	800	100	4
+PASS GATHERER V14 FRESH	stationary-direct-repeated-reads
+COUNTS	foreign-ready-event-storm	0	0	0	0	0	0	0	0	0	0	4
+PASS GATHERER IDLE CPU	foreign-ready-event-storm
+COUNTS	idle-explicit-off-stationary	0	0	5400	600	0	4200	600	4800	600	0	4
+PASS GATHERER IDLE CPU	idle-explicit-off-stationary
+COUNTS	explicit-off-empty-ledger-stationary	0	0	900	100	0	700	100	800	100	0	4
+PASS GATHERER IDLE CPU	explicit-off-empty-ledger-stationary
+COUNTS	enabled-owned-rollback-ready-on-foreign-wake	16	10	191	26	4	120	17	137	17	1	4
+PASS GATHERER IDLE CPU	enabled-owned-rollback-ready-on-foreign-wake
+COUNTS	disabled-owned-rollback-foreign-event	14	2	46	3	3	8	1	9	1	1	4
+PASS GATHERER IDLE CPU	disabled-owned-rollback-foreign-event
+COUNTS	ordinary-managed-key-mixed-case	76	21	371	54	84	220	31	251	31	9	4
+PASS GATHERER IDLE CPU	ordinary-managed-key-mixed-case
+COUNTS	unknown-and-opaque-notice-owned-lease	77	22	371	54	90	220	31	251	31	9	4
+PASS GATHERER IDLE CPU	unknown-and-opaque-notice-owned-lease
+COUNTS	explicit-enable-after-idle	201	114	3280	433	110	2432	347	2779	347	10	4
+PASS GATHERER IDLE CPU	explicit-enable-after-idle
+COUNTS	lueur-ownership-with-old-disabled-receipt	8	0	224	21	0	148	21	169	21	0	4
+PASS GATHERER IDLE CPU	lueur-ownership-with-old-disabled-receipt
+COUNTS	enabled-cold-native-recovery-foreign-then-ready	57	15	358	52	34	232	33	265	33	5	4
+PASS GATHERER IDLE CPU	enabled-cold-native-recovery-foreign-then-ready

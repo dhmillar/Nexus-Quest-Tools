@@ -1,0 +1,10 @@
+FAIL completed-provider-replaced-under-cooldown [string "<python>"]:276: removed/unadmitted object visible
+FAIL completed-member-replaced-with-nil-census [string "<python>"]:276: removed/unadmitted object visible
+FAIL provider-replaced-during-host-read [string "<python>"]:276: removed/unadmitted object visible
+FAIL generation-pause-native-add-pending [string "<python>"]:276: removed/unadmitted object visible
+FAIL generation-pending-positive-direct-still-draws [string "<python>"]:276: removed/unadmitted object visible
+FAIL generation-pending-positive-alias-still-draws [string "<python>"]:276: removed/unadmitted object visible
+FAIL generation-pending-true-world-reset [string "<python>"]:276: removed/unadmitted object visible
+FAIL provider-replacement-prior-direct-proof-recovery [string "<python>"]:276: removed/unadmitted object visible
+RESULT 1 / 9
+PASS SELECTION V8	provider-replaced-during-native-census	2	127
