@@ -110,7 +110,11 @@ function runtime.nativeWatchAllowed()
     local n=(isType(build,"number") or isType(build,"string")) and tonumber(build)
     return version=="1.60.1" and finite(n) and n>0 and n%1==0 and n<71542 and runtime.watchRestrictionsClear() and call(InCombatLockdown)==false
 end
-function runtime.nativeWatchWrite(super,key,id)
+function runtime.autoWorldAllowed(fresh)
+    return not AT.IsTerrainWorldAllowed or AT.IsTerrainWorldAllowed(fresh)==true
+end
+function runtime.nativeWatchWrite(super,key,id,userAction)
+    if not userAction and not runtime.autoWorldAllowed(true) then return false end
     local api,current
     if super then api,current=S,C_SuperTrack else api,current=Q,C_QuestLog end
     if not isType(api,"table") or not ordinary(current) or api~=current or not ordinary(id)
@@ -118,7 +122,8 @@ function runtime.nativeWatchWrite(super,key,id)
     local fn=field(api,key)
     if not isType(fn,"function") or not runtime.nativeWatchAllowed() then return false end
     if super then current=C_SuperTrack else current=C_QuestLog end
-    if not ordinary(current) or api~=current or field(api,key)~=fn then return false end
+    if not ordinary(current) or api~=current or field(api,key)~=fn
+        or not userAction and not runtime.autoWorldAllowed(true) then return false end
     local ok,result=pcall(fn,id)
     return true,ok and ordinary(result) and result or nil
 end
@@ -139,7 +144,7 @@ function AT.RemoveNativeQuestWatchFromHUD(id,provider)
     local known,present=runtime.readNativeWatch(id)
     if not known then return false end
     if not present then return true end
-    if not runtime.nativeWatchWrite(false,"RemoveQuestWatch",id) then return false end
+    if not runtime.nativeWatchWrite(false,"RemoveQuestWatch",id,true) then return false end
     known,present=runtime.readNativeWatch(id)
     return known and not present or false
 end
@@ -2179,6 +2184,7 @@ function runtime.pauseFlightCensus()
 end
 
 local function run(early)
+    if not runtime.autoWorldAllowed() then return end
     local db = AT.db
     local reassertMapQuest=reassertMapQuestOnce
     if not db or not Q or not runtime.nativeWatchAllowed() or not runtime.drainRetiredWatch() or not runtime.drainOldWatch() then return end
@@ -2853,6 +2859,7 @@ end
 -- Navigation follows the first eligible order entry even if Blizzard's quest
 -- watch list is full or the UI watch API has not caught up with the queue.
 function AT.GetQuestNavigationID()
+    if not runtime.autoWorldAllowed() then return end
     if not Q or not AT.db or not AT.db.enabled then return end
     local guideQuest=call(AT.GetLevelGuideRoutePoint)
     if validID(guideQuest) then return guideQuest,"guide" end
@@ -6771,6 +6778,7 @@ function AT.GetFocusedQuestRoutePoint()
     return focus
 end
 function AT.GetFocusedQuestID()
+    if not runtime.autoWorldAllowed() and not manualHUDQuest and not focusFromOrder then return end
     return focus
 end
 
@@ -6789,6 +6797,16 @@ end
 local function updateQuestRuntime()
     if not runtime.frame then return end
     local reconcile=not not shouldReconcile()
+    local world=runtime.autoWorldAllowed()
+    if not world then
+        if not runtime.terrainPaused then
+            runtime.terrainPaused=true
+            queued,runtime.routeDirty,runtime.routeProjectionDirty=nil,nil,nil
+            runtime.autoFallback,runtime.autoRank,runtime.autoUnmeasured,runtime.autoAlternate=nil,nil,nil,nil
+            runtime.zoneArrival=nil
+            if runtime.timer then call(runtime.timer.Cancel,runtime.timer);runtime.timer=nil end
+        end
+    else runtime.terrainPaused=nil end
     local master=AT.db and AT.db.enabled~=false
     if runtime.reconcile~=reconcile or runtime.master~=master then
         runtime.reconcile,runtime.master=reconcile,master
@@ -6805,7 +6823,7 @@ local function updateQuestRuntime()
             if runtime.timer then call(runtime.timer.Cancel,runtime.timer);runtime.timer=nil end
         end
     end
-    local poll=AT.db and AT.db.enabled~=false and AT.db.autoFocus==true
+    local poll=world and AT.db and AT.db.enabled~=false and AT.db.autoFocus==true
     if not poll and runtime.ticker then
         call(runtime.ticker.Cancel,runtime.ticker);runtime.ticker=nil
     elseif poll and not runtime.ticker and C_Timer and C_Timer.NewTicker then
@@ -6824,7 +6842,7 @@ end
 local function refreshQuests(routeAlreadyHandled,early)
     if running then return end
     updateQuestRuntime()
-    if not shouldReconcile() then return end
+    if not runtime.autoWorldAllowed() or not shouldReconcile() then return end
     running=true
     local oldFocus,oldRole,oldAutoArea=focus,focusTurnIn,autoFocusArea
     local wasUnmeasured=runtime.autoUnmeasured~=nil
@@ -6865,6 +6883,11 @@ end
 
 function AT.RefreshQuests(routeAlreadyHandled)
     refreshQuests(routeAlreadyHandled)
+end
+function AT.RefreshAutoQuestTerrainLifecycle()
+    if runtime.frame and runtime.terrainPaused and runtime.autoWorldAllowed(true) then
+        AT.RefreshQuests()
+    end
 end
 
 -- Combat-exit signals are not objective evidence. Only a dirty automatic
@@ -7099,7 +7122,7 @@ local function resumePaidCensus(id,xp,money)
 end
 
 local function schedule(delay,playerChartEvent,readyHandoff,orderID)
-    if not shouldReconcile() then return end
+    if not runtime.autoWorldAllowed() or not shouldReconcile() then return end
     if queued then
         local urgent=queued.routine and validID(orderID) and next(runtime.orderClicks)
             and runtime.orderClicks[AT.GetQuestOrderPosition(orderID)]
@@ -7120,6 +7143,9 @@ local function schedule(delay,playerChartEvent,readyHandoff,orderID)
     queued=token
     local function apply()
         if queued~=token then return end
+        if not runtime.autoWorldAllowed() then
+            queued,runtime.timer=nil,nil;updateQuestRuntime();return
+        end
         if runtime.zoneArrival and runtime.zoneArrival.waiting==token then runtime.zoneArrival=nil end
         queued,runtime.timer=nil,nil
         if not (type(token.paid)=="table" and not token.followup) then AT.RefreshQuests() end
@@ -7215,6 +7241,19 @@ function AT.InitQuests()
     local targetEvents={QUEST_POI_UPDATE=true,QUEST_LOG_UPDATE=true,QUEST_WATCH_UPDATE=true,
         QUEST_COMPLETE=true,QUEST_FINISHED=true,QUEST_ACCEPTED=true,QUEST_TURNED_IN=true,QUEST_REMOVED=true}
     runtime.frame:SetScript("OnEvent",function(_,event,id,newMap,third)
+        if not runtime.autoWorldAllowed(true) then
+            -- Record actual quest ledger changes without ranking, auto
+            -- selection, watch cleanup or native tracking writes.
+            updateQuestRuntime()
+            if event=="QUEST_TURNED_IN" or event=="QUEST_REMOVED" then
+                AT.ForgetRemovedQuest(id,event=="QUEST_TURNED_IN")
+            elseif event=="QUEST_ACCEPTED" then
+                forgetTurnInMap(id)
+                local paid=field(AT.char,"trackingOrderPaid")
+                if type(paid)=="table" and validID(id) then paid[id]=nil end
+            end
+            return
+        elseif runtime.terrainPaused then updateQuestRuntime() end
         if not shouldReconcile() then return end
         local db=AT.db
         local autoRoute=db and db.enabled~=false and db.autoFocus==true and db.showQuestRoute~=false

@@ -759,6 +759,8 @@ function AT.LevelingApproachesFor(c,evidence)
         and freshApproach(c,stamp.request) then return evidence end
 end
 function AT.CheckLevelingWalkApproaches(request,visible,report)
+    if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed(true)) then return end
+    local epoch=get(AT.GetTerrainWorkEpoch)
     if not request or not visible() or not freshApproach(request.context,request) then return end
     if AT.EnsureTerrainLoaded and not AT.EnsureTerrainLoaded() then report(nil);return end
     if not visible() or not freshApproach(request.context,request) then return end
@@ -778,7 +780,8 @@ function AT.CheckLevelingWalkApproaches(request,visible,report)
     end
     local function current()
         local now=get(GetTime)
-        return not done and finite(now,2147483647) and now>=started and now-started<=3
+        return not done and AT.IsLevelGuideOutdoorWorkAllowed(true) and get(AT.GetTerrainWorkEpoch)==epoch
+            and finite(now,2147483647) and now>=started and now-started<=3
             and visible() and freshApproach(request.context,request)
     end
     local function begin(i)

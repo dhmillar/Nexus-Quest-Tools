@@ -4061,7 +4061,7 @@ local function exactZephrasOwner(id,source,side,goal)
         and num(x) and num(y) and x==goal.x and y==goal.y
 end
 local function sameOwner(s)
-    return sameActor(s) and (not s.request.isCurrent or safe(s.request.isCurrent)==true)
+    return (not AT.IsTerrainWorkAllowed or AT.IsTerrainWorkAllowed()==true) and sameActor(s) and (not s.request.isCurrent or safe(s.request.isCurrent)==true)
         and (not s.zephrasQuest or exactZephrasOwner(s.zephrasQuest,s.zephrasSource,s.side,s.request.goal))
         and (not s.fixedTransferSourceCurrent or safe(s.fixedTransferSourceCurrent)==true)
         and active==s and not s.cancelled
@@ -5467,6 +5467,7 @@ local function rejectAdmission(a)
     return nil,"stale"
 end
 function AT.RequestTransitJourney(request,callback)
+    if AT.IsTerrainWorkAllowed and safe(AT.IsTerrainWorkAllowed)~=true then return nil,"loading" end
     local previousJob,previousActive=lastJob,active
     if type(request)~="table" or type(callback)~="function" or not transitEnabled()
         or buildEpoch()~="71619" or safe(GetBuildInfo)~="1.60.1"
@@ -5701,6 +5702,7 @@ function AT.IsFixedTransferDryPose(position)
         and num(dry.z) and math.abs(z-dry.z)<=3 and (x-U)^2+(y-J)^2<=6^2 or false
 end
 function AT.RefreshTransitJourneyPosition(routeKey,jobID,position,observation)
+    if AT.IsTerrainWorkAllowed and safe(AT.IsTerrainWorkAllowed)~=true then return end
     local s=active
     if not s or s.routeKey~=routeKey or s.jobID~=jobID then return nil,"stale" end
     if not sameOwner(s) then stop(s,"stale",false);return nil,"stale" end

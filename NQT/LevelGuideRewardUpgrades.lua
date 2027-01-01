@@ -681,6 +681,9 @@ local function evaluateCatalog(s,zoneMap,onlyID,limit)
     return finalize(rows,c,p,limit)
 end
 function AT.GetLevelGuideRewardUpgradeRows(snapshot,zoneMap,limit)
+    if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then
+        local c=coverage();c.status="Outdoor reward comparison paused";return {},c
+    end
     if not id(zoneMap) then local c=coverage();c.status="Zone identity unavailable";return {},c end
     return evaluateCatalog(snapshot,zoneMap,nil,limit)
 end

@@ -33,8 +33,14 @@ local function usable(o)
     end
     return true
 end
-local function allowed()
+local function settingsAllowed()
     return AT.db and AT.db.enabled==true and AT.db.gathererRouteOverlays==true
+end
+local function contextAllowed(fresh)
+    return not AT.IsTerrainWorldAllowed or AT.IsTerrainWorldAllowed(fresh)==true
+end
+local function allowed()
+    return settingsAllowed() and contextAllowed()
 end
 local function hide(bank)
     if bank and bank.visible then bank.frame:Hide();bank.visible=false end
@@ -581,28 +587,139 @@ local function paintBoth()
     if not ok then error(err) end
 end
 local elapsed=0
+local contextPaused,watching,contextRepair=false,false,false
+local cleanupWake,cleanupBudget,shutdown=nil,0,false
+local function ownBank(bank)
+    if not bank then return true end
+    return usable(bank.frame) and usable(bank.host)
+        and get(bank.frame,"GetParent")==bank.host
+        and get(bank.frame,"IsProtected")==false
+end
+local function ownContents(bank)
+    if not ownBank(bank) then return false end
+    if not bank then return true end
+    for _,r in ipairs(bank.lines) do
+        if not usable(r) or get(r,"GetParent")~=bank.frame or get(r,"IsProtected")~=false then return false end
+    end
+    for _,r in ipairs(bank.labels or {}) do
+        if not usable(r) or get(r,"GetParent")~=bank.frame or get(r,"IsProtected")~=false then return false end
+    end
+    return true
+end
+-- Only the verified original addon frame is hidden. No child setter is
+-- needed, even if a native line or label temporarily has another parent.
+local function hideOwn(bank)
+    if not bank or not bank.visible then return true,false end
+    if not ownBank(bank) then return false,false end
+    read(member(bank.frame,"Hide"),bank.frame)
+    if ownBank(bank) and get(bank.frame,"IsShown")==false then
+        bank.visible=false;return true,false
+    end
+    return false,ownBank(bank)
+end
+local function observeCleanup()
+    if watching or shutdown then return end
+    for _,event in ipairs({"PLAYER_ENTERING_WORLD","PLAYER_MAP_CHANGED","ZONE_CHANGED_NEW_AREA","PLAYER_LOGOUT"}) do
+        driver:RegisterEvent(event)
+    end
+    watching=true
+end
+local function stopCleanup()
+    cleanupWake,cleanupBudget=nil,0
+end
+local function unwatch()
+    if watching then driver:UnregisterAllEvents();watching=false end
+end
+local function cleanupOnly(rearm)
+    if shutdown then return end
+    local a,ar=hideOwn(world)
+    local b,br=hideOwn(mini)
+    if a and b then
+        stopCleanup()
+        if not settingsAllowed() then unwatch() end
+        return
+    end
+    observeCleanup()
+    -- Foreign/unknown ownership never starts a timer. A native Hide
+    -- refusal on our own original frame gets only a bounded retry burst.
+    if rearm and not cleanupWake then cleanupBudget=3 end
+    if not (ar or br) or cleanupWake or cleanupBudget<=0 then return end
+    local timer=C_Timer
+    if not ordinary(timer) or type(timer)~="table" or not ordinary(timer.After)
+        or type(timer.After)~="function" then return end
+    local token={}
+    cleanupWake=token;cleanupBudget=cleanupBudget-1
+    local ok,result=pcall(timer.After,.6,function()
+        if cleanupWake~=token or shutdown then return end
+        cleanupWake=nil
+        cleanupOnly(false)
+    end)
+    if (not ok or not ordinary(result) or result==false) and cleanupWake==token then cleanupWake=nil end
+end
+local function suspendContext()
+    if contextPaused then
+        -- A real lifecycle event can return a previously foreign/refused
+        -- owned layer while still indoors; retry only the overdue hide.
+        cleanupOnly(true);return
+    end
+    contextPaused,contextRepair=true,true;overlayEpoch=overlayEpoch+1;refreshPending=false
+    driver:SetScript("OnUpdate",nil)
+    cleanupOnly(true)
+end
 local function update(_,dt)
-    if not allowed() then AT.RefreshGathererRouteOverlays();return end
+    if not settingsAllowed() then AT.RefreshGathererRouteOverlays();return end
     elapsed=elapsed+dt
     if elapsed<period then return end
     elapsed=0
+    if not contextAllowed() then suspendContext();return end
+    -- Do not paint or force a formerly owned frame with a changed native
+    -- parent. Resume normal rendering once the exact parent reappears.
+    if contextRepair then
+        if not ownContents(world) or not ownContents(mini) then return end
+        contextRepair=false
+    end
     paintBoth()
 end
-function AT.RefreshGathererRouteOverlays()
-    if not driver then return end
-    overlayEpoch=overlayEpoch+1
-    if allowed() then
-        elapsed=0
+function AT.RefreshGathererOverlayTerrainLifecycle(_,event)
+    if not driver or shutdown then return end
+    if event=="PLAYER_LOGOUT" then
+        shutdown=true;stopCleanup();unwatch()
+        driver:SetScript("OnUpdate",nil);return
+    end
+    if not settingsAllowed() then
+        if contextRepair then cleanupOnly(true) end
+        return
+    end
+    if not contextAllowed(true) then suspendContext();return end
+    if contextPaused then
+        stopCleanup()
+        contextPaused=false;overlayEpoch=overlayEpoch+1;elapsed=0
         driver:SetScript("OnUpdate",update)
-        paintBoth()
+        if ownContents(world) and ownContents(mini) then contextRepair=false;paintBoth() end
+    end
+end
+function AT.RefreshGathererRouteOverlays()
+    if not driver or shutdown then return end
+    overlayEpoch=overlayEpoch+1
+    if settingsAllowed() then
+        observeCleanup()
+        if not contextAllowed(true) then suspendContext();return end
+        stopCleanup();contextPaused=false;elapsed=0
+        driver:SetScript("OnUpdate",update)
+        if not contextRepair or ownContents(world) and ownContents(mini) then contextRepair=false;paintBoth() end
     else
         refreshPending=false
+        contextPaused,contextRepair=false,true
         driver:SetScript("OnUpdate",nil)
-        hide(world);hide(mini)
+        -- A settings click can precede the native zone/instance observer.
+        -- Every disable uses the same original-owner cleanup, independent
+        -- of whether the prior context-pause receipt was installed.
+        cleanupOnly(true)
     end
 end
 function AT.InitGathererRouteOverlays()
     if driver then return end
     driver=CreateFrame("Frame")
+    driver:SetScript("OnEvent",AT.RefreshGathererOverlayTerrainLifecycle)
     AT.RefreshGathererRouteOverlays()
 end

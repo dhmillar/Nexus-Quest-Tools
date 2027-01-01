@@ -1,5 +1,5 @@
-# 1.5.2611 — Quest announcement reliability
-- Fixed verified quest-completion and objective announcement gaps across loading screens, temporary native chat restrictions, delayed quest-log publication, group changes, and genuine paid turn-ins.
-- Preserves actual queued completion order and spacing, prevents expired or duplicate final announcements, and does not send while Blizzard's native chat restrictions are active.
-- Announcement-only update; routing, Gatherer, guide, terrain, and the three-addon package structure are unchanged.
-- Offline Lua and native-event-model qualification passed. Actual in-game behavior and chat delivery still require player confirmation.
+# 1.5.2612 — Dungeon performance and Guide pause
+- Stops outdoor terrain routing calculations, automatic quest tracking, and outdoor gathering-route overlay work while in dungeons, raids, loading, taxi, or uncertain native context. Resumes only when valid outdoor context returns.
+- Pauses new Level Guide, Suggested, Search and reward calculations in those contexts while retaining safe same-character cached pages and read-only Top 10 details. Native manual quest controls remain independent.
+- Retains terrain data already loaded in memory; this is a work pause, not memory unload.
+- Announcement V61 and the existing route-presentation producer remain unchanged. Offline tests green, including actual merged native-shaped route and Guide controls. Actual in-game behavior/FPS still require player verification.

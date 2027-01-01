@@ -2,6 +2,7 @@
 -- Independent NQT layered route search. All links are reciprocal dry source
 -- landings; live position, floor, quest ownership and faction are read-only.
 local _,AT=...
+local function terrainAfter(delay,fn) return (AT.ScheduleTerrainWork or C_Timer.After)(delay,fn) end
 local floor,sqrt,abs,min=math.floor,math.sqrt,math.abs,math.min
 local TILE,N=1600/3,67
 local dx,dy={1,-1,0,0,1,1,-1,-1},{0,0,1,-1,1,-1,1,-1}
@@ -2318,9 +2319,9 @@ local function schedule(ctx)
             elseif current then
                 active=nil;ctx.failure=ok and type(layers)=="string" and layers or "position";failed=ctx
             else active=nil;ctx.cancelled=true end
-        else C_Timer.After(0,tick) end
+        else terrainAfter(0,tick) end
     end
-    C_Timer.After(0,tick)
+    terrainAfter(0,tick)
 end
 -- Keep the solved reciprocal node chain immutable. Running between two
 -- consecutive, already certified edges is not a new route job: trim its
@@ -3230,6 +3231,7 @@ local function holdIndoorChartGap(ctx,receipt,quest,source,now)
 end
 
 function AT.GetCaveQuestWalkingData(quest,source)
+    if AT.IsTerrainWorkAllowed and AT.IsTerrainWorkAllowed()~=true then return end
     local handled,a,b,c,d,e=zephrasRead(quest,source)
     if handled then return handled,a,b,c,d,e end
     approachProspect=nil
@@ -3593,6 +3595,7 @@ function AT.GetCaveQuestWalkingData(quest,source)
     return (inside or cave or transit or same(done,ctx) and not done.ordinary) and true or nil,origin,nil,first,"planning",raw
 end
 function AT.IsCavePathCurrent(path)
+    if AT.IsTerrainWorkAllowed and AT.IsTerrainWorkAllowed()~=true then return end
     if path and path.zephrasSourcePath then
         local z=path.zephrasContext
         if not z or not zephrasOwner(z) or z.cached~=path
@@ -4375,7 +4378,7 @@ local function requestTransitGroundCosts(from,targets,callback,stillCurrent,reve
         if finite(now) and finite(startedAt) and now>=startedAt and now-startedAt>=3 then deliver();return end
         -- Give a player-visible route priority over hypothetical transit
         -- estimates, so simultaneous job slices do not multiply frame time.
-        if active then C_Timer.After(.05,tick);return end
+        if active then terrainAfter(.05,tick);return end
         local began=call(debugprofilestop)
         for work=1,80 do
             if remaining==0 or preferredFound then deliver();return end
@@ -4426,12 +4429,13 @@ local function requestTransitGroundCosts(from,targets,callback,stillCurrent,reve
             local now=work%4==0 and call(debugprofilestop)
             if now and began and now-began>=.95 then break end
         end
-        C_Timer.After(0,tick)
+        terrainAfter(0,tick)
     end
-    C_Timer.After(0,tick)
+    terrainAfter(0,tick)
     return function()cancelled=true end
 end
 function AT.RequestTransitGroundCosts(from,targets,callback,stillCurrent,preparePath,strictPath)
+    if AT.IsTerrainWorkAllowed and AT.IsTerrainWorkAllowed(true)~=true then return end
     return requestTransitGroundCosts(from,targets,callback,stillCurrent,false,false,preparePath,strictPath)
 end
 -- One ranked reverse query proves the actual *forward* path cost from
@@ -4439,6 +4443,7 @@ end
 -- Keep ordinary public ground cost semantics and external custom
 -- directional providers unchanged.
 function AT.RequestTransitArrivalCosts(goal,stands,callback,stillCurrent)
+    if AT.IsTerrainWorkAllowed and AT.IsTerrainWorkAllowed(true)~=true then return end
     return requestTransitGroundCosts(goal,stands,callback,stillCurrent,true,true)
 end
 
@@ -4464,6 +4469,7 @@ end
 -- known taxi directory point may be serialized as its one represented
 -- dry source cell, preserving the actual native booking endpoint separately.
 function AT.GetTransitTaxiDryStand(point,withExactComponent)
+    if AT.IsTerrainWorkAllowed and AT.IsTerrainWorkAllowed()~=true then return end
     if not worldOK() or not pointOK(point) or not ordinaryRouteChart(point.map) then return end
     local info=call(C_Map.GetMapInfo,point.map)
     if not info or info.mapType~=3 then return end
@@ -4494,6 +4500,7 @@ function AT.GetTransitTaxiDryStand(point,withExactComponent)
 end
 
 function AT.IsTransitDryStandReached(stand)
+    if AT.IsTerrainWorkAllowed and AT.IsTerrainWorkAllowed()~=true then return end
     if not pointOK(stand) then return false end
     local D,x,y,z,w,side,raw,map=sample()
     if not D or raw~=map or map~=stand.map or not bodyConcordant(w,x,y,map,raw) then return false end
@@ -4629,6 +4636,7 @@ end
 -- must separately solve actual walking costs and mark the remaining
 -- boarding/arrival gap. No nearest point may become the vehicle anchor.
 function AT.RequestTransportApproachCandidates(anchor,radius,callback,stillCurrent,reference,reserveOrdinary)
+    if AT.IsTerrainWorkAllowed and AT.IsTerrainWorkAllowed(true)~=true then return end
     if not worldOK() or not pointOK(anchor) or not finite(radius) or radius<=0 or type(callback)~="function"
         or not (C_Timer and C_Timer.After) then return end
     radius=min(150,radius)
@@ -4679,7 +4687,7 @@ function AT.RequestTransportApproachCandidates(anchor,radius,callback,stillCurre
     end
     local function tick()
         if not current() then return end
-        if active then C_Timer.After(.05,tick);return end
+        if active then terrainAfter(.05,tick);return end
         if refReceipt then
             refReceipt=connectivityReceipt(D,ref,refReceipt)
             if not refReceipt then callback({});return end
@@ -4731,8 +4739,8 @@ function AT.RequestTransportApproachCandidates(anchor,radius,callback,stillCurre
             local now=call(debugprofilestop)
             if began and now and now-began>=.65 then break end
         end
-        C_Timer.After(0,tick)
+        terrainAfter(0,tick)
     end
-    C_Timer.After(0,tick)
+    terrainAfter(0,tick)
     return function()cancelled=true end
 end

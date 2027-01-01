@@ -593,6 +593,7 @@ local function failed(why)
     return "sw_chart"
 end
 function AT.WalkSW71542(quest,from,w,h,target)
+    if AT.IsTerrainWorkAllowed and AT.IsTerrainWorkAllowed()~=true then return end
     if busy then return true,nil,nil,"sw_stale" end
     busy=true
     local ok,handled,path,goal,reason=pcall(offer,quest,from,w,h,target)
@@ -601,6 +602,7 @@ function AT.WalkSW71542(quest,from,w,h,target)
     return handled,path,goal,reason
 end
 function AT.CheckSW71542(path,id)
+    if AT.IsTerrainWorkAllowed and AT.IsTerrainWorkAllowed()~=true then return end
     if busy or id~=map or not held or not lease or held.path~=path then return false end
     busy=true
     local ok,value=pcall(read,nil,nil,nil,path)

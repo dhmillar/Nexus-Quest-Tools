@@ -7057,6 +7057,14 @@ function AT.CaptureOrdinaryWorldFront(quest,path)
 end
 
 function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
+    if AT.IsTerrainWorldAllowed and AT.IsTerrainWorldAllowed()~=true then
+        if not stockChartInk.terrainPaused then
+            stockChartInk.terrainPaused=true
+            if lines then AT.HideWorldQuestRoute("terrain context unavailable") end
+        end
+        return
+    end
+    stockChartInk.terrainPaused=nil
     if stockChartInk.authorityQuarantine then stockChartInk.drainAuthorityQuarantine() end
     if stockChartInk.quarantineClosedStitched() then return end
     if overlay and canvas and lines then

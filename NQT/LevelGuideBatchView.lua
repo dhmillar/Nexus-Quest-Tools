@@ -6564,6 +6564,7 @@ do
             and read(Q and Q.IsOnQuest,r.id)==true and AT.IsLevelingTop10SnapshotEligible(snapshot) then return map end
     end
     function AT.GetLevelingTop10ZoneTotals(snapshot,scope,checkpoint)
+        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed(true)) then return {} end
         local result={}
         if not AT.IsLevelingTop10SnapshotEligible(snapshot) then return result end
         local level=snapshot.level
@@ -8706,6 +8707,7 @@ do
         return false
     end
     function AT.GetLevelingZoneOpportunityStats(s,checkpoint)
+        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return {} end
         local t=s and s.levelingOfferIdentity
         local who=characterKey()
         if not AT.IsLevelingTop10SnapshotEligible(s) then return {} end
@@ -12234,6 +12236,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         return {map=p.origin,x=x,y=y},wx,wy,z,tx,ty
     end
     function desk:CheckRemoteGiverPath(shown)
+        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed(true)) then return end
+        local epoch=read(AT.GetTerrainWorkEpoch)
         if self.remoteGiverCheck then return end
         local p=self:RemoteGiverCandidate(self.area,self.item)
         if not sameRemoteGiver(shown,p) or not self:IsVisible() or self.census~=w.result then return end
@@ -12260,7 +12264,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         p.work=0;self.remoteGiverCheck=p
         local function current()
             local now=read(GetTime)
-            return self.remoteGiverCheck==p and frame.areaMode=="leveling" and self:IsVisible() and w.result==p.snapshot and self.census==p.snapshot
+            return self.remoteGiverCheck==p and AT.IsLevelGuideOutdoorWorkAllowed(true)
+                and read(AT.GetTerrainWorkEpoch)==epoch and frame.areaMode=="leveling" and self:IsVisible() and w.result==p.snapshot and self.census==p.snapshot
                 and self.item and self.item.id==p.quest and C_Map==p.maps
                 and type(now)=="number" and now>=started and now-started<=12 and p.work<=320
         end
@@ -18356,6 +18361,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             g and pickupCoord(g.x) and g.x or nil,g and pickupCoord(g.y) and g.y or nil
     end
     local function track(qid,expectedStage,shown)
+        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
         local m,key=resolve()
         if not m or not key or not id(qid) then return end
         local chart,actor,entity,x,y
@@ -18405,6 +18411,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
 
     local function view(q,status,pickupChecked)
+        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
         local wasNotice=notice
         local expectedMap
         -- Waiting on a shared same-item payment does not erase the native
@@ -18504,6 +18511,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         frame:Update()
     end
     local function change(op,q,shownBuild,shownEnd)
+        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
         built=nil
         local m,key,canSave=resolve()
         if not m or not canSave then return end
@@ -18795,6 +18803,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         return true
     end
     function frame:ShowLeveling(searchResume,guideMode)
+        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
         local previous=self.areaMode=="topZones" and self:GetLevelingPassiveUnlockTabScope()
         self:ForgetOrdinaryTop10Return()
         self.levelingUnlockScope={}
@@ -18821,6 +18830,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         self.areaMode=nil;self.areaPicker:Hide();self:Show();self:Update()
     end
     function frame:ShowTopZones(prepared)
+        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return false end
         local previous=self.areaMode=="leveling" and self:GetLevelingPassiveUnlockTabScope()
         -- Do not open a ranking from a previous level or character after a
         -- failed fresh read. Keep the current surface intact until retry.
@@ -19335,6 +19345,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if mouse=="LeftButton" and b.atlasDocked then b.atlasPress=b.atlasZone or false end
     end)
     local function reviewTurnIn(expect,openMap)
+        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
         local _,owner=resolve()
         if not expect or owner~=expect.owner or (current and current.record)~=expect.record or not refreshEvidence() then return end
         frame:Update()
@@ -19613,6 +19624,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and a.auto==b.auto and a.size==b.size and a.recorded==b.recorded and a.level==b.level
     end
     local function trackProspect(row)
+        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
         local area,item=row.area,row.item
         if not (w:IsShown() and areaPicker:IsShown() and row:IsShown() and row.browse:IsShown()
             and area and area==focusedArea and area.prospects and item and row.browseOwner==AT.char
@@ -19691,6 +19703,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         return prior
     end
     local function openRankedMap(row)
+        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
         local area,item,shownMap=row.area,row.item,row.chart
         local pressed=row.map.objectPress
         row.map.objectPress=nil
@@ -19865,6 +19878,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         return dungeonPreference(characterKey())~=false
     end
     function frame:RefreshLevelingActivity(reuseContacts)
+        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
         if self.areaMode~="leveling" or not self:IsShown() or not areaPicker:IsShown() or not w:IsShown()
             or type(AT.BuildLevelingActivityDecision)~="function" then
             self.activityDecision,self.activityCache=nil,nil
@@ -19967,6 +19981,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if read(AT.LevelingPayoutAffordabilityChanged,c)==true then self:UpdateAreaProgress(nil,true) end
     end
     function frame:UpdateAreaProgress(skipRank,affordability)
+        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
         if not areaPicker:IsShown() then return end
         -- The unflagged call is the existing PLAYER_XP_UPDATE handler.
         if not skipRank and self.areaMode=="topZones" and not focusedArea and not affordability then return self:Update() end
@@ -21765,6 +21780,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end)
             desk.overviewToggle:Hide()
             function frame:PaintSuggestedDashboard(a,rank,passive,actionPane)
+                if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
                 local d=areaPicker.suggestedDashboard
                 local guide=self.levelingOverviewMode=="steps"
                 if not (d and self.areaMode=="leveling" and w.result and (not guide or actionPane)
@@ -22193,6 +22209,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if type(starts)=="table" and next(starts) and refreshEvidence() then frame:RefreshLevelingActivity(true) end
             end,
             checkWalks=function()
+                if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
                 if frame.walkBusy or type(AT.CheckLevelingWalkApproaches)~="function" then return end
                 local prior=w.result
                 local decision=frame:RefreshLevelingActivity()
@@ -22212,7 +22229,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if not request then return end
                 frame.walkBusy,frame.walkNote,frame.walkNoteSnapshot=true,nil,nil
                 local function visible()
-                    return w.result==prior and w:IsShown() and frame:IsShown() and areaPicker:IsShown()
+                    return not w.guideOutdoorPaused and w.result==prior and w:IsShown() and frame:IsShown() and areaPicker:IsShown()
                         and frame.areaMode=="leveling" and planBoard:IsShown() and not planBoard.preview and not planBoard.bagOnly
                 end
                 local cancel=AT.CheckLevelingWalkApproaches(request,visible,function(evidence)
@@ -22745,6 +22762,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
     end
     function frame:RefreshPlanBoard()
+        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
         if not (planBoard and planBoard:IsShown()) then return end
         local zones=self.activityBoardZones
         local who=characterKey()
@@ -23190,6 +23208,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     -- native Accept window already opened by the player is an in-progress
     -- choice, not a request to replace it with a different ready quest.
     function frame:AutomaticLevelingPayout()
+        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
         local payout=self.activityDecision and self.activityDecision.payout
         if not (payout and payout.disposition=="actionable" and payout.evidence.coversNextLevel
             and self.areaMode=="leveling" and emptyPane and emptyPane.compare and desk
@@ -23825,6 +23844,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     -- Empty replies never revoke an earlier offer. A positive change
     -- still needs the ordinary full census, including prior payments.
     function frame:ReviewRemoteStarts(chosen)
+        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return false end
         local s,Q=autoProspectSnapshot(w)
         local function scope()
             if not areaChoice then return self:GetLevelingPassiveUnlockTabScope() end
@@ -26560,8 +26580,25 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         comparison:SyncZoneDetail(list)
     end
     local adviceElapsed,fieldElapsed,locationElapsed=0,0,0
-    local payoutElapsed=0
+    local payoutElapsed,contextElapsed=0,0
+    function frame:PauseOutdoorCalculations()
+        local dashboard=areaPicker.suggestedDashboard
+        if dashboard and dashboard.PauseOutdoorCalculations then dashboard:PauseOutdoorCalculations() end
+        if self.walkCancel then self.walkCancel() end
+        self.walkBusy,self.walkCancel,self.walkEvidence=nil,nil,nil
+        if desk and desk.StopRemoteGiverCheck then desk:StopRemoteGiverCheck() end
+        adviceElapsed,fieldElapsed,locationElapsed,payoutElapsed,contextElapsed=0,0,0,0,0
+    end
     frame:SetScript("OnUpdate",function(_,delta)
+        if w.guideOutdoorPaused then return end
+        contextElapsed=contextElapsed+delta
+        if contextElapsed>=1 then
+            contextElapsed=0
+            if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then
+                if AT.PauseLevelGuideOutdoorWork then AT.PauseLevelGuideOutdoorWork(w) end
+                return
+            end
+        end
         local cache=frame.activityCache
         if w:IsShown() and frame:IsShown() and areaPicker:IsShown() and frame.areaMode=="leveling"
             and cache and cache.snapshot==w.result and type(cache.payoutSources)=="table" and #cache.payoutSources>0 then
@@ -26695,6 +26732,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         return choice,actor
     end
     function frame:Update()
+        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then
+            if AT.PauseLevelGuideOutdoorWork then AT.PauseLevelGuideOutdoorWork(w) end
+            return
+        end
         handoffMotion=nil
         local m,key,canSave=resolve()
         if frame.chart then frame.chart:SetShown(not areaPicker:IsShown()) end

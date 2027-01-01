@@ -1,0 +1,47 @@
+historical-extra-gap50-0-50.log	50 green	0 red	ee1c6b9994fcd2ed390c7e7c499ed22a554afe9bd5b023a7a6cc33e5a8e4c78f
+historical-extra-owner34-0-34.log	34 green	0 red	ef18de9c9fef4cb0553fa7d933a79c36c248bec73bc7585298ae87e53e1b462a
+historical-extra-pin10-0-10.log	10 green	0 red	07aa48d1fb3f94711e8dcb8df74d63f310a33aaa258f6851aea2df34b2207e7d
+historical-extra-pin156-0-60.log	60 green	0 red	56cef776ea0687a4b203c39c64d8b77d11a2281e6fbf16126ca526684e6a8acf
+historical-extra-pin156-120-156.log	34 green	2 red	f7bf0f529fc44f70f58ca0540c9c15a07d28aeaf18805995c4e8df83952031e6
+historical-extra-pin156-60-120.log	60 green	0 red	dcf5ccc7b89e6eff86a6e07ea1edce72bf5c4345f86db1264b255534a7e4b357
+historical-extra-taxi12-0-12.log	12 green	0 red	10313e3ceeb896cbb0c19591775a70de4ae7b80d903af7769c3e33752a2c3bbf
+historical-extra-triple140-0-60.log	60 green	0 red	c6886d323ecc359dd50c72b1e55e0f874dbf219fdc8f69f59ea195dbf4b244a8
+historical-extra-triple140-120-140.log	20 green	0 red	bc0c2fc795d6f075182773c656edbd962397e54e79c4205ed1c93b0413d60307
+historical-extra-triple140-60-120.log	60 green	0 red	144c115a0df4827b0d7e52985ebce83eb12f1109c214eaa6d8b3f9f45898e7a6
+historical-extra110-0-60.log	60 green	0 red	d1ea1e3ff1011d99c4a3da8e185184a3b14f5b8deab0239bcde206964ba7763f
+historical-extra110-60-110.log	50 green	0 red	21fef0ed4ece7277d3abcb5136bf5276e4f43b2f3e3af005900ed0dce1a008fc
+historical-extra121-0-60.log	60 green	0 red	f784de2303a715c93d664a3e59c825487abe5d2f7c26c9b8aa33d4f54737eaf4
+historical-extra121-120-121.log	1 green	0 red	c8aa45ac96b83ccd2c28097c39134f422191df08a766278b42331f8785f1199a
+historical-extra121-60-120.log	60 green	0 red	603deb33084ae347c17fb5fa395887a0b10a34cfdd0461a2c38fd1d6b7279010
+historical-extra13-0-13.log	13 green	0 red	2c4d445a503405f36a03e8b1777370742042b61576b3dc241a2dc2a8d7534f63
+historical-extra50-0-50.log	50 green	0 red	413cf30fba132a5a00b35557672a7396ef6ae0ca6a1adb699732f0d575659722
+historical-prior567-0-60.log	60 green	0 red	9acb6150c46202417c547f0f06b4714cf8210979025fd35a6ebd65b70306095c
+historical-prior567-120-180.log	60 green	0 red	5f8d62aef94b58eb2c2b8c248b6a4fd206539d34d859bfb587ea3c4c2fce2e18
+historical-prior567-180-240.log	60 green	0 red	868dc17af55fb056741d581f940aa119b5f959e5e8ab2c892622c2b81f277771
+historical-prior567-240-300.log	60 green	0 red	4f2b08c05911189e21a7cd3bb367413f2d2545945e306e9df6a4367f6979ca68
+historical-prior567-300-360.log	60 green	0 red	9885fd36e1fc41f4f78476789cffd7c7f5c25bbfac7a772ee11e2aa2851a8509
+historical-prior567-360-420.log	60 green	0 red	6c701c5a273030e6f2ebc8d132690fc2f55e1dbf954d19036abef5fe1c63d6a4
+historical-prior567-420-480.log	60 green	0 red	15baab011273382b95678d5c2937f5455bb62c9ee3c7da78d2edee8167f9edf4
+historical-prior567-480-540.log	60 green	0 red	16d9aa81328428ab50a71e71c7124a6b4c6b570d24f9994e0c5dec8c90ef778f
+historical-prior567-540-567.log	27 green	0 red	600cbcc01150322725a918c2813a575380b703ecd6aabacf88586be4df90fe5b
+historical-prior567-60-120.log	60 green	0 red	88bef7b45773573671557e279f7d20fccf2078d764a28ebd915b7a4a18507ccc
+latest-caption123.log	8 green	0 red	5bef292fcee07a92baeadcd99f483875d435a99491e439279624048cfcba3d2f
+latest-caption124.log	10 green	0 red	8a810f7040d01720223e9a9a1bb81433e07127f4cfb3fcfa4f0fdf20201b0f1b
+latest-clear119.log	20 green	0 red	215980810959d119a8c544f4fe6c88e14ab2dbdfc5b4ab0697c1ea0f7f2068a2
+latest-clipped121.log	6 green	0 red	026a18e8860bc383e35840bc8a2942d8f3b61c0c1747261f606e6964427603ba
+latest-credits114.log	20 green	0 red	b321756f1f7c6ed922130705c2ec4c7203a7028c8e38d24d1b3277f9750f50d7
+latest-fresh116.log	32 green	0 red	07caec75c096af419107c1b6c35830e3995e8aacee6c7177af8adc0971abe44a
+latest-fresh117.log	18 green	0 red	3c84ecd778813ae1cd9c01b7e94e509f3393dc3b9ccbdd865ede1e2b8fc479ab
+latest-ordinary120.log	20 green	0 red	04732f997dd75ca8c101c4aaa5503b4bf76d86ff96c64fb5d0c06004af4db75a
+latest-ordinary125.log	14 green	0 red	1302b7e98549436fa8be89d59952fa0937b068663b6940f30f6264156f8a612a
+latest-pan120.log	10 green	0 red	da0892dc2908f9a16dc4cebd4c62726a7f3e7933163cabab1d7ab86875cf8639
+latest-pan121.log	10 green	0 red	c5179a144e041491e6a6581f2212a862bf8a7389be051ec3782b4db6f689d38c
+latest-restore122.log	16 green	0 red	5ef765b58cdb363723b9fd162cf2aa1b97f589efff2a447ca799df37ce538168
+latest-spf123.log	12 green	0 red	ead225ee440f2e68cfcf226188b27da2378a3110960fccd3a2dc4276a23ed2d5
+latest-successor-probe.log	4 green	0 red	c1ecf0ab23d8242b80e8e2679c8c1d1caba38b441b34c3500f67970f6ac9249c
+latest-successor117.log	20 green	0 red	c91e51b1aa549fb1a9ee20eca8cd797d259263b03c5f2cbc5e871cbc5ce14b47
+latest-successor118.log	16 green	0 red	9b67a5a6f3047d37d841e5b8470ea0f6893fc717eae418f8580dd8e20d8ad658
+RAW 1261/1263 green, two old expectation reds preserved:
+RESULT RED	fresh105	public-real-pin105.lua	stock	pin101-fresh105-close-reopen	[string "<python>"]:504: native closed pin did not actually commit before open
+RESULT RED	fresh105	public-real-pin105.lua	openmap-own	pin101-fresh105-close-reopen	[string "<python>"]:504: native closed pin did not actually commit before open
+STRONGER exact native closed-pin terminal replay (stock/OpenMap) 2/2 green; complete validated historical1499 =1261+2+236. No silent waiver.

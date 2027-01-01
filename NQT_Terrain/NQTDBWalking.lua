@@ -1,5 +1,6 @@
 -- NQT's independent, cooperative walking search for the bundled dry grid.
 local _,AT=...
+local function terrainAfter(delay,fn) return (AT.ScheduleTerrainWork or C_Timer.After)(delay,fn) end
 local dx,dy={1,-1,0,0,1,1,-1,-1},{0,0,1,-1,1,-1,1,-1}
 local UNIT,DIAG=1000000,1414214
 local costs={UNIT,UNIT,UNIT,UNIT,DIAG,DIAG,DIAG,DIAG}
@@ -341,6 +342,7 @@ end
 -- cooperative-layered job. The caller revalidates build/side before each
 -- slice and before publication; the hot edge loop never calls WoW APIs.
 function AT.GetCaveWorldReaders(world)
+    if AT.IsTerrainWorkAllowed and AT.IsTerrainWorkAllowed()~=true then return end
     if geometryEvidenceBuild()~="71542" or (world~=0 and world~=1) or playerSide()==0 then return end
     local db=AT.NQTDB
     local D=db and db.Current71542Worlds and db.Current71542Worlds[world]
@@ -1484,7 +1486,7 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipConto
                             end end
                             keys[#keys+1]=prev;vertexCosts[#keys]=g[prev];k=prev
                         end
-                        C_Timer.After(0,trace)
+                        terrainAfter(0,trace)
                     end
                     return trace()
                 end
@@ -1541,9 +1543,9 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipConto
                 end end
             end
         end
-        C_Timer.After(0,tick)
+        terrainAfter(0,tick)
     end
-    C_Timer.After(0,tick)
+    terrainAfter(0,tick)
     return function()cancelled=true;if baseSearch then baseSearch() end end
 end
 local verified=setmetatable({},{__mode="k"})
@@ -1564,6 +1566,7 @@ local api={version=2,minor=7,progressCallbacks=true,exactSingleGoal=true,GetFact
     return "NQTDB-dry-multiworld-faction-1"
 end}
 function api.EstimateWalks(_,from,targets,callback,onWork)
+    if AT.IsTerrainWorkAllowed and AT.IsTerrainWorkAllowed(true)~=true then return end
     local D=data(from)
     local sx,sy,usingWitness,connectorYards=transform(D,from,true,true)
     if not sx then return nil,"offmesh" end
@@ -1580,24 +1583,24 @@ function api.EstimateWalks(_,from,targets,callback,onWork)
         local target=targets[i]
         if not target then callback(result);return end
         local x,y=transform(D,target,false)
-        if not x or not approachSafe(D,h,target,x,y) then result[i]=false;C_Timer.After(0,nextGoal);return end
+        if not x or not approachSafe(D,h,target,x,y) then result[i]=false;terrainAfter(0,nextGoal);return end
         local cell=x*stride+y
         local prior=estimated[cell]
-        if prior~=nil then result[i]=prior;C_Timer.After(0,nextGoal);return end
+        if prior~=nil then result[i]=prior;terrainAfter(0,nextGoal);return end
         local ok,contours
         if not cutSeparated(D,sx,sy,x,y) then ok,contours=exactConnection(D,sx,sy,x,y) end
         if not ok then
             result[i],estimated[cell]=false,false
-            C_Timer.After(0,nextGoal);return
+            terrainAfter(0,nextGoal);return
         end
         cancel=search(D,sx,sy,x,y,function(keys,yards)
             if not keys and yards=="budget" then callback(nil,"budget");return end
             local cost=keys and (yards+(connectorYards or 0)) or false
             result[i],estimated[cell]=cost,cost
-            C_Timer.After(0,nextGoal)
+            terrainAfter(0,nextGoal)
         end,true,nil,onWork,nil,contours)
     end
-    C_Timer.After(0,nextGoal)
+    terrainAfter(0,nextGoal)
     return function()stop=true;if cancel then cancel()end end
 end
 local function mapCandidates(from,to)
@@ -2041,7 +2044,7 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
                     -- known invalid/out-of-world charts or retry indefinitely.
                     if mayLoad and attempts<2 and totalRetries<8 then
                         attempts,totalRetries=attempts+1,totalRetries+1
-                        C_Timer.After(.12*attempts,projectBatch)
+                        terrainAfter(.12*attempts,projectBatch)
                     else
                         -- Capture only the one interrupted vertex. The
                         -- caller can wait for a real, round-tripping chart
@@ -2070,7 +2073,7 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
                 cumulativeYards[#points]=vertexCosts[i]/UNIT*TILE/D.cells
                 i=nextIndex
             end
-            C_Timer.After(0,projectBatch)
+            terrainAfter(0,projectBatch)
         end
         projectBatch()
     end,false,goals,onWork,ordinaryOnly,verifiedContours,visitCap,allowRegional)
@@ -5734,6 +5737,7 @@ local function thorkCanonicalApproach(from,to,checkOnly,pinTarget)
 end
 
 function api.WalkPath(_,from,to,callback,onWork,pinTarget)
+    if AT.IsTerrainWorkAllowed and AT.IsTerrainWorkAllowed(true)~=true then return end
     local dataNow=data(from)
     local freshMainland=dataNow and dataNow.navigationBuild==71542 and (dataNow.world==0 or dataNow.world==1)
     local leg=not freshMainland and (surveyedLeg(from,to,false,pinTarget) or thorkCanonicalApproach(from,to,false,pinTarget));if leg then callback(leg);return function()end end
@@ -5818,7 +5822,7 @@ local function solveReversePin(D,from,to,sx,sy,tx,ty,callback,onWork,singlePass,
                 costs[#costs+1]=path.yards-path.cumulativeYards[n]
                 n=n-1
             end
-            C_Timer.After(0,copy)
+            terrainAfter(0,copy)
         end
         copy()
     end,nil,onWork,nil,nil,nil,nil,profiled,profiled,profiled and call(AT.IsNavigationColdForwardPin,to)==true,authority)
@@ -5963,7 +5967,7 @@ local function solveGuardRelay(D,from,to,sx,sy,tx,ty,anchor,i,j,callback,onWork)
                     a.cumulativeYards[#a.cumulativeYards+1]=a.yards+b.yards-b.cumulativeYards[n]
                     n=n-1
                 end
-                C_Timer.After(0,join)
+                terrainAfter(0,join)
             end
             join()
         end,nil,onWork,nil,true)
@@ -6403,7 +6407,7 @@ local function solveOrdinaryPinCorridor(D,from,to,plan,forward,side,guardSource,
                     cumulative[#cumulative+1]=offset+path.cumulativeYards[k]
                     k=k+1
                 end
-                C_Timer.After(0,append)
+                terrainAfter(0,append)
             end
             append()
         end,nil,onWork,nil,true,nil,floor(DISTANT_CONNECTED_VISITS/(#plan-1)),true)
@@ -6966,7 +6970,7 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective,dire
                     if not v then break end
                     append(v,offset+path.cumulativeYards[p]);p=p+1
                 end
-                if path.waypoints[p] then C_Timer.After(0,copy);return end
+                if path.waypoints[p] then terrainAfter(0,copy);return end
                 distance=offset+path.yards
                 if not r then
                     local prefix=chain[1] and chain[1][7]
@@ -7004,7 +7008,7 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective,dire
                         end
                         append(out,distance+v[3]);j=j+1
                     end
-                    C_Timer.After(0,projectGate)
+                    terrainAfter(0,projectGate)
                 end
                 projectGate()
             end
@@ -14255,6 +14259,7 @@ function AT.IsBundledSurveyedPinProjectionMethod(method)
 end
 
 function api.WalkPinnedPath(owner,from,to,callback,onWork,directRaw,retryScope)
+    if AT.IsTerrainWorkAllowed and AT.IsTerrainWorkAllowed(true)~=true then return end
     local D=data(from)
     if D and D.navigationBuild==71542 and (D.world==0 or D.world==1) then
         return api.WalkPath(owner,from,to,callback,onWork,false)
@@ -14357,6 +14362,7 @@ function api.IsTanarisCoastObjective(from,to)
 end
 
 function api.WalkTanarisCoastObjective(owner,from,to,callback,onWork)
+    if AT.IsTerrainWorkAllowed and AT.IsTerrainWorkAllowed(true)~=true then return end
     if not api.IsTanarisCoastObjective(from,to) then return nil,"unreachable" end
     return walkGatewayPath(owner,from,to,function(path,why)
         if not api.IsTanarisCoastObjective(from,to) then callback(nil,"unreachable");return end
@@ -14405,6 +14411,7 @@ local function typedNativeAlternative(origin,targets,shorterThan,paired)
 end
 
 function api.WalkBestPath(_,from,targets,callback,onWork)
+    if AT.IsTerrainWorkAllowed and AT.IsTerrainWorkAllowed(true)~=true then return end
     local D,sx,sy,witness=startCell(from)
     if not sx then return nil,"offmesh" end
     if #targets>256 then return nil,"budget" end
@@ -14461,7 +14468,7 @@ function api.WalkBestPath(_,from,targets,callback,onWork)
                 for j,g in ipairs(goals) do
                     if g[3]==winner then
                         table.remove(goals,j);retries=retries+1
-                        C_Timer.After(0,plan);return
+                        terrainAfter(0,plan);return
                     end
                 end
             end
@@ -14498,9 +14505,9 @@ function api.WalkBestPath(_,from,targets,callback,onWork)
                 end
             end
         end
-        C_Timer.After(0,collect)
+        terrainAfter(0,collect)
     end
-    C_Timer.After(0,collect)
+    terrainAfter(0,collect)
     return function() stopped=true;if cancel then cancel() end end
 end
 -- Only use a nearby dry endpoint when the original pin has no usable cell.
@@ -14541,6 +14548,7 @@ local function certifiedTurnInAnchor(D,target,x,y)
 end
 
 function api.WalkApproachPath(_,from,targets,callback,onWork)
+    if AT.IsTerrainWorkAllowed and AT.IsTerrainWorkAllowed(true)~=true then return end
     local D,sx,sy,witness=startCell(from)
     if not sx then return nil,"offmesh" end
     local h=factionHazards(D.world)
@@ -14616,9 +14624,9 @@ function api.WalkApproachPath(_,from,targets,callback,onWork)
                 end
             end
         end
-        C_Timer.After(0,collect)
+        terrainAfter(0,collect)
     end
-    C_Timer.After(0,collect)
+    terrainAfter(0,collect)
     return function() stopped=true;if cancel then cancel() end end
 end
 local function eligible(origin,diagnostic,checkPosition)
@@ -15100,6 +15108,7 @@ end
 -- One explicit Stock pin on either independently audited 71427 chart.
 -- Not the general walking provider; no surveys, contours, region edges or alternate projections.
 function AT.SolveExplicit71427Waypoint(from,to,x,y,z,world,faction,active,callback)
+    if AT.IsTerrainWorkAllowed and AT.IsTerrainWorkAllowed(true)~=true then return end
     local version,build=call(GetBuildInfo)
     if not (type(active)=="function" and active() and type(version)=="string" and type(build)=="string"
         and (not issecretvalue or not issecretvalue(version) and not issecretvalue(build))
@@ -15193,7 +15202,7 @@ function AT.SolveExplicit71427Waypoint(from,to,x,y,z,world,faction,active,callba
                 append(p,starts+vertexCosts[at]/UNIT*step)
                 at=at-1
             end
-            C_Timer.After(0,materialize)
+            terrainAfter(0,materialize)
         end
         materialize()
     end,false,nil,nil,true,nil,12000,false,scope)
@@ -15206,6 +15215,7 @@ function AT.SolveExplicit71427Waypoint(from,to,x,y,z,world,faction,active,callba
 end
 
 function AT.GetBundledWalkingAPI(origin,snapshot,goal,pinTarget,diagnostic,prefix,checkPosition)
+    if AT.IsTerrainWorkAllowed and AT.IsTerrainWorkAllowed()~=true then return end
     local D,unverified,gap=eligible(origin,diagnostic,checkPosition)
     if gap then return nil,nil,nil,gap end
     if unverified then return nil,unverified end
@@ -15232,6 +15242,7 @@ end
 -- Require the native zone UV and measured body to agree on one ordinary
 -- ground cell even when the optional inverse produces zero results.
 function AT.CheckCommittedZoneInk(origin,expected,forwardGap)
+    if AT.IsTerrainWorkAllowed and AT.IsTerrainWorkAllowed()~=true then return end
     if not rawequal(expected,api) then return false end
     if type(UnitPosition)~="function" then return end
     local bodyOK,px,py,pz,pw=pcall(UnitPosition,"player")
@@ -15276,6 +15287,7 @@ end
 -- This does not admit new path searches. The caller must already hold
 -- the exact published path, provider, navigation epoch and owner.
 function AT.GetRetainedDryWalkAPI(origin)
+    if AT.IsTerrainWorkAllowed and AT.IsTerrainWorkAllowed()~=true then return end
     local version,build=call(GetBuildInfo)
     if (issecretvalue and (issecretvalue(version) or issecretvalue(build)))
         or version~="1.60.1" or (build~="71619" and build~=71619) then return end
@@ -15291,6 +15303,7 @@ end
 -- insufficient: the current physical body must independently resolve
 -- through the native continent projection and exact zone hit.
 function AT.GetRetainedDryChartInkAPI(origin,xyGap,inverseGap)
+    if AT.IsTerrainWorkAllowed and AT.IsTerrainWorkAllowed()~=true then return end
     local version,build=call(GetBuildInfo)
     local function ordinary(v)return not issecretvalue or not issecretvalue(v) end
     if not ordinary(version) or not ordinary(build) or version~="1.60.1" or (build~="71619" and build~=71619) then return end
@@ -16014,6 +16027,7 @@ end
 -- observed strict component. This avoids isolated near-dock fragments
 -- crowding out a reachable dry approach. Search still proves each path.
 function AT.RequestZephrasTransitApproachCandidates(anchor,radius,callback,stillCurrent)
+    if AT.IsTerrainWorkAllowed and AT.IsTerrainWorkAllowed(true)~=true then return end
     if not plain(callback) or type(callback)~="function" or not finite(radius) or radius<=0 then return end
     local scope=makeScope(nil,stillCurrent)
     if not scope or not exactBerth(scope,anchor) then return end
@@ -16060,14 +16074,15 @@ function AT.RequestZephrasTransitApproachCandidates(anchor,radius,callback,still
             local now=call(debugprofilestop)
             if finite(began) and finite(now) and now-began>=.85 then break end
         end
-        C_Timer.After(0,tick)
+        terrainAfter(0,tick)
     end
-    C_Timer.After(0,tick)
+    terrainAfter(0,tick)
     return function()stopped=true end
 end
 -- Only the actual island origin, exact source dry stands and positive
 -- other-world disconnections are admitted. Raw moving berths remain unknown.
 function AT.RequestZephrasTransitGroundCosts(from,targets,callback,stillCurrent)
+    if AT.IsTerrainWorkAllowed and AT.IsTerrainWorkAllowed(true)~=true then return end
     if not typedPoint(from) or not plain(targets) or type(targets)~="table" or not plain(callback) or type(callback)~="function" then return end
     local scope=makeScope(from,stillCurrent)
     if not scope then return end
@@ -16110,7 +16125,7 @@ function AT.RequestZephrasTransitGroundCosts(from,targets,callback,stillCurrent)
         local target=list[slot]
         if not target then finish();return end
         local X,Y,C=standProof(scope,target)
-        if not X or C~=scope.component then C_Timer.After(0,nextGoal);return end
+        if not X or C~=scope.component then terrainAfter(0,nextGoal);return end
         -- Same existing strict route search and cost units, with no
         -- continent contours or speculative connectors. A budget is
         -- unknown, not a disconnected/zero-cost route.
@@ -16122,11 +16137,11 @@ function AT.RequestZephrasTransitGroundCosts(from,targets,callback,stillCurrent)
                 if found==true and finite(yards) and yards>=0 then result[indices[slot]]=yards
                 elseif not found and yards=="unreachable" then result[indices[slot]]=false end
             end
-            C_Timer.After(0,nextGoal)
+            terrainAfter(0,nextGoal)
         end,true,nil,onWork,true,nil,12000,false)
-        if type(cancel)~="function" then C_Timer.After(0,nextGoal) end
+        if type(cancel)~="function" then terrainAfter(0,nextGoal) end
     end
-    C_Timer.After(0,nextGoal)
+    terrainAfter(0,nextGoal)
     return function()stopped=true;if type(cancel)=="function" then cancel() end end
 end
 -- The normal display consumes real source-solved geometry to the dry
@@ -16138,6 +16153,7 @@ local function strictEdge(a,b)
     return d and h==a.z and H==b.z and d or nil
 end
 function AT.RequestZephrasTransitApproachPath(from,stand,callback,stillCurrent)
+    if AT.IsTerrainWorkAllowed and AT.IsTerrainWorkAllowed(true)~=true then return end
     if not typedPoint(from) or not plain(callback) or type(callback)~="function" then return end
     local scope=makeScope(from,stillCurrent)
     if not scope then return end
@@ -16220,9 +16236,9 @@ function AT.RequestZephrasTransitApproachPath(from,stand,callback,stillCurrent)
                 local now=call(debugprofilestop)
                 if finite(began) and finite(now) and now-began>=.85 then break end
             end
-            C_Timer.After(0,projectBatch)
+            terrainAfter(0,projectBatch)
         end
-        C_Timer.After(0,projectBatch)
+        terrainAfter(0,projectBatch)
     end
     -- Existing strict search, explicit no contours or regional shortcut.
     -- Reconstruct each adjacent signed vertex; no chord compression or

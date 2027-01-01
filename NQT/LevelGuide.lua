@@ -10784,7 +10784,12 @@ end
 end
 -- Yield only at explicit boundaries in pure Lua loops. Native callbacks
 -- and protected calls are complete before the next checkpoint.
+function AT.IsLevelGuideOutdoorWorkAllowed(fresh)
+    return type(AT.IsTerrainWorkAllowed)=="function" and safe(AT.IsTerrainWorkAllowed,fresh)==true
+end
 function AT.RunLevelGuideSlices(current,work,finish,failed)
+    if not AT.IsLevelGuideOutdoorWorkAllowed(true) then return false end
+    local epoch=safe(AT.GetTerrainWorkEpoch)
     if not (C_Timer and C_Timer.After and coroutine and coroutine.create and debugprofilestop) then return false end
     local deadline,steps
     local function checkpoint(force)
@@ -10793,6 +10798,10 @@ function AT.RunLevelGuideSlices(current,work,finish,failed)
     end
     local thread=coroutine.create(function() return work(checkpoint) end)
     local function advance()
+        if not AT.IsLevelGuideOutdoorWorkAllowed(true) or safe(AT.GetTerrainWorkEpoch)~=epoch then
+            if AT.RefreshLevelGuideTerrainLifecycle then AT.RefreshLevelGuideTerrainLifecycle() end
+            return
+        end
         if not current() then return end
         deadline,steps=debugprofilestop()+4,0
         local ok,value=coroutine.resume(thread)
@@ -10809,6 +10818,7 @@ function AT.LevelGuideKnownLevel(v)
     if positive(v) and v==floor(v) then return v end
 end
 function AT.BuildLevelGuide(playerLevel,size,checkpoint)
+    if not AT.IsLevelGuideOutdoorWorkAllowed(true) then return end
     if type(checkpoint)~="function" then checkpoint=nil end
     local reported=AT.GetLiveLevelGuideLevel()
     local level=positive(playerLevel) and playerLevel<=60 and playerLevel%1==0 and playerLevel or reported
@@ -17751,6 +17761,7 @@ function AT.IsLevelGuideQuestSearchGiverPinned(q,choice)
         and prior.owner==safe(UnitGUID,"player") and sameWaypoint(choice) or false
 end
 function AT.PinLevelGuideQuestSearchGiver(q,choice,owner,character,confirmation)
+    if not AT.IsLevelGuideOutdoorWorkAllowed(true) then return "unavailable" end
     if not (owner and owner==AT.char and validName(character) and character==safe(UnitGUID,"player")
         and positive(q) and q%1==0 and type(choice)=="table" and positive(choice.npc)
         and positive(choice.map) and validPoint(choice.x,choice.y)) then return "stale" end
@@ -28921,6 +28932,11 @@ end
 render=function(reopenArt,searchMapPayout,exactQuest)
     local w=guide
     if not w or not w:IsShown() or AT.db and AT.db.enabled==false then return end
+    if not AT.IsLevelGuideOutdoorWorkAllowed() then
+        AT.PauseLevelGuideOutdoorWork(w)
+        if not (w.mode=="dungeons" and not (w.batchView and w.batchView:IsShown())
+            and AT.HasStableGuidePresentation(w)) then return end
+    end
     local journey=w.batchView and w.batchView:IsShown()
     local areaPress=w.dungeonLocationPress
     if areaPress and (journey or w.mode~="dungeons") then areaPress.valid=false end
@@ -30209,6 +30225,9 @@ end
 end
 local function update(searchGiverPOI,reopenArt,searchMapPayout,exactQuest,prepared)
     if not guide or not guide:IsShown() or AT.db and AT.db.enabled==false then return end
+    if not AT.IsLevelGuideOutdoorWorkAllowed() then
+        AT.PauseLevelGuideOutdoorWork(guide);return
+    end
     AT.LevelGuidePartyPreference(guide)
     local previous=guide.result
     guide.dungeonDossierInputEpoch=(guide.dungeonDossierInputEpoch or 0)+1
@@ -30235,13 +30254,7 @@ end
             and scope.owner==AT.char and validName(guid) and scope.guid==guid
             and (faction=="Alliance" or faction=="Horde") and scope.faction==faction
     end
-    function AT.BeginGuideCensus(w,reopenArt,onReady)
-        if not (C_Timer and C_Timer.After and coroutine and coroutine.create and debugprofilestop) then return false end
-        AT.LevelGuidePartyPreference(w)
-        local ticket={onReady=onReady,owner=AT.char,guid=safe(UnitGUID,"player"),settings=AT.db,size=w.size,
-            level=AT.GetLiveLevelGuideLevel(),map=safe(M and M.GetBestMapForUnit,"player"),
-            faction=safe(UnitFactionGroup,"player"),previous=w.result}
-        w.openCensus=ticket
+    function AT.GetGuideCensusCover(w)
         local cover=w.censusCover
         if not cover then
             cover=CreateFrame("Frame",nil,w.guidePage)
@@ -30254,6 +30267,53 @@ end
             cover.note=label(cover,"GameFontNormal","",palette.ink)
             cover.note:SetPoint("CENTER")
         end
+        return cover
+    end
+    -- Retain the painted page, not an actionable new outdoor snapshot.
+    -- The shield belongs only to this guide and does not cover native UI.
+    function AT.PauseLevelGuideOutdoorWork(w)
+        refreshQueued=nil
+        if not w then return end
+        w.openCensus,w.flightRefresh=nil,nil
+        if not w.guideOutdoorPaused then
+            w.guideOutdoorPaused=true
+            w.guideOutdoorCoverState=nil
+            w.guideOutdoorEpoch=safe(AT.GetTerrainWorkEpoch)
+            w.levelingProbe,w.levelingColdAttempt,w.levelingColdRetry=nil,nil,nil
+            if w.batchView and w.batchView.PauseOutdoorCalculations then w.batchView:PauseOutdoorCalculations() end
+            if w.questSearchPanel and w.questSearchPanel.PauseOutdoorCalculations then w.questSearchPanel:PauseOutdoorCalculations() end
+        end
+        if not w:IsShown() then
+            w.guideOutdoorCoverState=nil
+            if w.censusCover then w.censusCover:Hide() end;return
+        end
+        local warm=AT.HasStableGuidePresentation(w)
+        local dungeon=warm and w.mode=="dungeons" and not (w.batchView and w.batchView:IsShown())
+        local state=dungeon and "dungeon" or warm and "warm" or "cold"
+        -- A same-character retained page is a display, not a pending job.
+        -- Release the transparent input shield so cached details and tips
+        -- remain inspectable. Only a cold/foreign page needs the opaque notice.
+        if warm then
+            w.guideOutdoorCoverState=state
+            if w.censusCover and w.censusCover:IsShown() then w.censusCover:Hide() end
+            return
+        end
+        if w.guideOutdoorCoverState==state and w.censusCover and w.censusCover:IsShown() then return end
+        w.guideOutdoorCoverState=state
+        local cover=AT.GetGuideCensusCover(w)
+        cover:SetAlpha(1)
+        cover.note:SetText("Outdoor guide calculations paused in instances or while traveling.")
+        cover:Show()
+    end
+    function AT.BeginGuideCensus(w,reopenArt,onReady)
+        if not AT.IsLevelGuideOutdoorWorkAllowed(true) then AT.PauseLevelGuideOutdoorWork(w);return true end
+        if not (C_Timer and C_Timer.After and coroutine and coroutine.create and debugprofilestop) then return false end
+        AT.LevelGuidePartyPreference(w)
+        local ticket={onReady=onReady,owner=AT.char,guid=safe(UnitGUID,"player"),settings=AT.db,size=w.size,
+            level=AT.GetLiveLevelGuideLevel(),map=safe(M and M.GetBestMapForUnit,"player"),
+            faction=safe(UnitFactionGroup,"player"),previous=w.result}
+        w.openCensus=ticket
+        local cover=AT.GetGuideCensusCover(w)
         -- A background census must never replace a coherent visible pane
         -- with opaque loading artwork. Retain the existing input shield
         -- until the new snapshot commits; only a cold/changed-owner open
@@ -30300,6 +30360,7 @@ end
     end
 local function queueRefresh(force,navigationOnly,reopenArt)
     if not guide or not guide:IsShown() or AT.db and AT.db.enabled==false then return end
+    if not AT.IsLevelGuideOutdoorWorkAllowed() then AT.PauseLevelGuideOutdoorWork(guide);return end
     -- A full refresh prompted by a real arrival event owns the pending
     -- flight replacement, even if it finishes before the landing poll.
     if not navigationOnly and guide.flightRefresh and safe(UnitOnTaxi,"player")==false then
@@ -30335,6 +30396,7 @@ local function queueRefresh(force,navigationOnly,reopenArt)
     C_Timer.After(.23,function()
         if refreshQueued~=ticket then return end
         refreshQueued=nil
+        if not AT.IsLevelGuideOutdoorWorkAllowed() then AT.PauseLevelGuideOutdoorWork(guide);return end
         if ticket.full or not guide.result then
             if not ticket.searchGiverPOI and not ticket.searchMapPayout then
                 if AT.DeferGuideFlightRefresh and AT.DeferGuideFlightRefresh(guide) then return end
@@ -30348,6 +30410,7 @@ end
 -- native taxi is not a sequence of new playable quest areas. One scoped
 -- timer remembers the refresh and commits it once after confirmed landing.
 function AT.DeferGuideFlightRefresh(w)
+    if not AT.IsLevelGuideOutdoorWorkAllowed() then AT.PauseLevelGuideOutdoorWork(w);return true end
     if not (w and w:IsShown() and AT.db and AT.db.enabled~=false
         and AT.HasStableGuidePresentation(w) and C_Timer and C_Timer.After
         and safe(UnitOnTaxi,"player")==true) then return false end
@@ -30379,6 +30442,26 @@ function AT.DeferGuideFlightRefresh(w)
     end
     C_Timer.After(.75,check)
     return true
+end
+function AT.RefreshLevelGuideTerrainLifecycle(fresh)
+    if not guide or not (AT.db and AT.db.enabled~=false) then return end
+    if not AT.IsLevelGuideOutdoorWorkAllowed(fresh) then AT.PauseLevelGuideOutdoorWork(guide);return true end
+    if guide.guideOutdoorPaused then
+        guide.guideOutdoorPaused,guide.guideOutdoorEpoch,guide.guideOutdoorCoverState=nil,nil,nil
+        if guide.censusCover then guide.censusCover:Hide() end
+        if guide.questSearchPanel and guide.questSearchPanel.InvalidateProgress then
+            guide.questSearchPanel:InvalidateProgress(nil,"PLAYER_ENTERING_WORLD")
+        end
+        local default=guide.guideOutdoorOpenDefault
+        guide.guideOutdoorOpenDefault=nil
+        if guide:IsShown() then
+            if default and not guide.result and guide.batchView and guide.batchView.ShowLeveling then
+                guide.batchView:ShowLeveling()
+            end
+            queueRefresh()
+        end
+    end
+    return false
 end
 refreshGuideNavigation=function() queueRefresh(false,true) end
 function AT.RefreshLevelGuide()
@@ -31858,6 +31941,35 @@ function AT.ReviewDungeonLogOnEntry(self)
     end
     return true
 end
+function AT.ObservePausedGuideReceipts(event,qid,second)
+    if event=="USER_WAYPOINT_UPDATED" then pickupReceipt.updates=pickupReceipt.updates+1;return end
+    if event=="BANKFRAME_OPENED" or event=="BANKFRAME_CLOSED" or event=="PLAYER_ENTERING_WORLD" then
+        AT.levelGuideBrowseBank.observe(event)
+    end
+    if event=="QUEST_TURNED_IN" and positive(qid) and qid~=WATER_POUCH_REPEAT and not pixDungeonWeekly[qid] then
+        safe(AT.RecordLevelGuideQuestSearchEarnedXP,qid,second)
+        safe(AT.NoteLevelGuideQuestSearchTurnIn,qid)
+    end
+    if not observedGuideCompletions() then return end
+    if event=="QUEST_ACCEPTED" then
+        local accepted=acceptedEventQuestID(qid,second)
+        if accepted then
+            AT.ForgetLevelGuideColdCompletion(accepted)
+            characterAcceptances()[accepted]=true
+            AT.levelGuideBrowseRepeat.note(accepted,true)
+        end
+    elseif (event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") and positive(qid) and qid==floor(qid) then
+        AT.levelGuideBrowseRepeat.note(qid,false)
+        if event=="QUEST_REMOVED" then
+            AT.ForgetLevelGuideColdCompletion(qid);characterAcceptances()[qid]=false
+        else
+            local accepted=characterAcceptances()
+            if qid==WATER_POUCH_REPEAT or pixDungeonWeekly[qid] then accepted[qid]=false
+            else accepted[qid]=nil end
+            AT.InvalidateZoneQuestProgress(qid,true)
+        end
+    end
+end
 local function buildWindow()
     -- The Guide and Options share the NQT visual vocabulary: warm surfaces,
     -- bronze rule, gold category stripe. This is a persistent shell, not a
@@ -32197,7 +32309,9 @@ local function buildWindow()
             -- Dungeon recommendations depend on level bands. An explicit
             -- tab click can precede the queued level-up redraw.
             local drillMap
-            if mode=="dungeons" then
+            if mode=="dungeons" and w.guideOutdoorPaused then
+                if not AT.HasStableGuidePresentation(w) then AT.PauseLevelGuideOutdoorWork(w);return end
+            elseif mode=="dungeons" then
                 local refresh=w:HasQueuedGuideCensus() or w:HasGuideLevelChanged()
                 if not refresh and w.HasJourneyLocationChanged then refresh,drillMap=w:HasJourneyLocationChanged() end
                 if refresh or w.HasJourneyCapacityOpened and w:HasJourneyCapacityOpened()
@@ -32398,6 +32512,7 @@ local function buildWindow()
         return false,receipt
     end
     function w:RefreshJourneyEvidence(expectedLevel,expectedOwner,acceptResult,prepared)
+        if not AT.IsLevelGuideOutdoorWorkAllowed() then AT.PauseLevelGuideOutdoorWork(self);return false end
         AT.LevelGuidePartyPreference(self)
         local result=prepared or safe(AT.BuildLevelGuide,nil,self.size)
         if type(result)~="table" then return false end
@@ -32432,6 +32547,7 @@ local function buildWindow()
         w.batchView=AT.CreateLevelGuideBatchView(w,page,{fill=fill,label=label,button=button,wheel=guideWheel,journeyChart=createJourneyChart})
         if w.batchView then
             local function openLeveling(guideMode,prepared)
+                if not AT.IsLevelGuideOutdoorWorkAllowed() then AT.PauseLevelGuideOutdoorWork(w);return end
                 if prepared and not w:RefreshJourneyEvidence(nil,nil,nil,prepared) then return end
                 if not prepared and w.openCensus then
                     if AT.BeginGuideCensus(w,nil,function(result) openLeveling(guideMode,result) end) then return end
@@ -32522,6 +32638,7 @@ local function buildWindow()
     if AT.CreateLevelGuideQuestSearch then
         w.questSearchPanel=AT.CreateLevelGuideQuestSearch(page,{fill=fill,label=label,button=button,wheel=guideWheel})
         function w:ShowQuestSearchView(exactQuest,refresh)
+            if not AT.IsLevelGuideOutdoorWorkAllowed() then AT.PauseLevelGuideOutdoorWork(w);return false end
             if not w.questSearchPanel:IsVisible() then
                 local view=w.batchView
                 w.deferredSearchPayout=nil
@@ -32597,6 +32714,7 @@ local function buildWindow()
     end
     w.ShowJourneyAreaInBrowser=function(place,quest,transientDungeon,localReview)
         if type(place)~="table" or not place.id then return end
+        if place.kind~="dungeon" and not AT.IsLevelGuideOutdoorWorkAllowed() then return end
         w.localQuestReview=localReview==true and place.kind=="zone" or nil
         if w.batchView then w.batchView:Hide() end
         rememberCurrentBrowseTab()
@@ -33831,6 +33949,26 @@ local function buildWindow()
         finishResize();menu:Hide();scaleMenu:Hide();optionsPanel:Hide();w.nativeMapOpenPending,w.nativeMapStrataLease=nil,nil;w:SetFrameStrata("FULLSCREEN_DIALOG");w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
     end)
     w:SetScript("OnEvent",function(_,event,qid,second)
+        if AT.db and AT.db.enabled==false then return end
+        if event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_MAP_CHANGED" or event=="ZONE_CHANGED" or event=="ZONE_CHANGED_NEW_AREA"
+            or event=="ZONE_CHANGED_INDOORS" or event=="PLAYER_CONTROL_GAINED" or event=="PLAYER_CONTROL_LOST"
+            or event=="UNIT_FACTION" and plain(qid) and qid=="player" then
+            -- Native frame dispatch order is not an ownership guarantee.
+            -- Force this one context admission even if the loader's same-
+            -- frame cache has not yet observed the map/control event.
+            AT.RefreshLevelGuideTerrainLifecycle(true)
+        elseif not w.guideOutdoorPaused and not AT.IsLevelGuideOutdoorWorkAllowed() then
+            AT.PauseLevelGuideOutdoorWork(w)
+        end
+        if w.guideOutdoorPaused then
+            AT.ObservePausedGuideReceipts(event,qid,second)
+            -- Cached Dungeon Browse can still be reviewed explicitly; no
+            -- background broad quest, map, XP, or ranking refresh here.
+            return
+        end
+        -- These newly observed context events own only pause/resume. They
+        -- are not new ordinary ranking or quest refresh triggers.
+        if event=="PLAYER_MAP_CHANGED" or event=="PLAYER_CONTROL_GAINED" or event=="PLAYER_CONTROL_LOST" then return end
         if w.batchView and w.batchView.CloseStaleTop10Detail
             and (event=="PLAYER_LEVEL_UP" or event=="PLAYER_ENTERING_WORLD"
                 or event=="UNIT_LEVEL" and plain(qid) and qid=="player"
@@ -34377,7 +34515,7 @@ local function buildWindow()
         end
     end)
     layout()
-    local guideEvents={"DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","UNIT_LEVEL","PLAYER_XP_UPDATE","SKILL_LINES_CHANGED","SPELLS_CHANGED","UNIT_AURA","PLAYER_TARGET_CHANGED","PLAYER_REGEN_ENABLED","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
+    local guideEvents={"DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","PLAYER_ENTERING_WORLD","PLAYER_MAP_CHANGED","PLAYER_CONTROL_GAINED","PLAYER_CONTROL_LOST","PLAYER_LEVEL_UP","UNIT_LEVEL","PLAYER_XP_UPDATE","SKILL_LINES_CHANGED","SPELLS_CHANGED","UNIT_AURA","PLAYER_TARGET_CHANGED","PLAYER_REGEN_ENABLED","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
         "UNIT_IN_RANGE_UPDATE","UNIT_CONNECTION","UNIT_PHASE","UNIT_FLAGS",
         "QUEST_COMPLETE","QUEST_ITEM_UPDATE","QUEST_QUERY_COMPLETE","GOSSIP_SHOW","GOSSIP_CLOSED","GOSSIP_OPTIONS_REFRESHED","QUEST_GREETING","QUEST_FINISHED","QUEST_DETAIL","QUEST_PROGRESS","QUEST_DATA_LOAD_RESULT","QUEST_POI_UPDATE","QUESTLINE_UPDATE","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","GROUP_ROSTER_UPDATE","UNIT_FACTION","UPDATE_FACTION","FACTION_STANDING_CHANGED","USER_WAYPOINT_UPDATED","SUPER_TRACKING_CHANGED","GET_ITEM_INFO_RECEIVED","QUEST_WATCH_UPDATE","PLAYER_MONEY","BAG_UPDATE_DELAYED","BANKFRAME_OPENED","BANKFRAME_CLOSED","PLAYERBANKSLOTS_CHANGED"}
     function w:SetLevelGuideEvents(want)
@@ -34441,6 +34579,7 @@ end
 -- The menu click owns only the addon's browse presentation, not native
 -- selection, tracking order, supertracking, waypoints or a Journey resume.
 function AT.OpenQuestInSearch(id)
+    if not AT.IsLevelGuideOutdoorWorkAllowed() then return false,"Outdoor guide calculations paused in instances or while traveling." end
     if AT.db and AT.db.enabled==false or not positive(id) or id%1~=0 or not AT.char then return false end
     local unavailable="Quest #"..id.." is not available in Quest Search."
     local guid=safe(UnitGUID,"player")
@@ -34469,6 +34608,11 @@ function AT.ToggleLevelGuide()
     if guide and guide:IsShown() then guide:Hide();return end
     local w=guide or buildWindow()
     if w then
+        if not AT.IsLevelGuideOutdoorWorkAllowed() then
+            w.guideOutdoorOpenDefault=not w.result or nil
+            w:Show();AT.PauseLevelGuideOutdoorWork(w);return
+        end
+        if w.guideOutdoorPaused then AT.RefreshLevelGuideTerrainLifecycle() end
         safe(AT.InvalidateLevelGuideBagStarts)
         w:Show()
         local reopenArt

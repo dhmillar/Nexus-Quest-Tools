@@ -41,6 +41,9 @@ local function itemEventRelevant(c,itemID,success)
     if not number(itemID) or itemID<=0 or itemID%1~=0 or success==false then return false end
     return c.itemEventUnknown==true or c.itemEventIDs[itemID]==true
 end
+local function outdoorWorkAllowed(fresh)
+    return type(AT.IsLevelGuideOutdoorWorkAllowed)=="function" and safe(AT.IsLevelGuideOutdoorWorkAllowed,fresh)==true
+end
 local function rewardTicket()
     local t=safe(GetTime)
     return {deadline=number(t) and t+1 or nil}
@@ -539,6 +542,9 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
         local note=#rows>0 and ("%d possible upgrades · %d items checked"):format(total,analyzed)
             or pending>0 and "Item data loading; results refresh when available."
             or clean(coverage.status) or "No comparable upgrade shown. Unknown items are not scored."
+        if self.outdoorPaused and (pending>0 or (coverage.pendingGear or 0)>0) then
+            note="Item data pending · outdoor comparison paused"
+        end
         if (coverage.unknownQuests or 0)>0 then note=note.." · "..coverage.unknownQuests.." quest rewards unavailable" end
         if (coverage.partialQuests or 0)>0 then note=note.." · "..coverage.partialQuests.." partial quests" end
         if (coverage.partialItems or 0)>0 then note=note.." · "..coverage.partialItems.." item effects unscored" end
@@ -553,15 +559,37 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
         self.rewardSubtitle:SetText(clean(self.rewardCoverageData.specLabel) or "Possible upgrades · Compare current gear")
         self:PaintRewards()
     end
+    function d:PauseOutdoorCalculations()
+        if not self.outdoorPaused then
+            self.outdoorPaused=true
+            self.rewardQueued=nil
+            self.rewardDirty=true
+            rewardEvents(self,false)
+            if self:IsVisible() and self.rewardSubtitle then
+                self.rewardSubtitle:SetText("Outdoor reward comparison paused")
+            end
+            local c=self.rewardCoverageData
+            if self:IsVisible() and self.rewardCoverage and c
+                and ((c.pendingItems or 0)>0 or (c.pendingGear or 0)>0) then
+                self.rewardCoverage:SetText("Item data pending · outdoor comparison paused")
+            end
+        end
+    end
     function d:RefreshRewards()
+        if self.outdoorPaused or not outdoorWorkAllowed(true) then self:PauseOutdoorCalculations();return false end
         self.rewardDirty=nil
         self.rewardQueued=nil
         if not (self.area and validContext(self.snapshot)) then
             self.rewards,self.rewardCoverageData={}, {status="Waiting for current character"}
-            return
+            return true
         end
+        local epoch=safe(AT.GetTerrainWorkEpoch)
         local rows,coverage=safe(AT.GetLevelGuideRewardUpgradeRows,self.snapshot,self.area.map,1000)
+        if not outdoorWorkAllowed() or epoch~=safe(AT.GetTerrainWorkEpoch) then
+            self:PauseOutdoorCalculations();return false
+        end
         self.rewards,self.rewardCoverageData=type(rows)=="table" and rows or {},type(coverage)=="table" and coverage or {}
+        return true
     end
     if d.RegisterEvent then
         for _,event in ipairs({"PLAYER_EQUIPMENT_CHANGED","PLAYER_TALENT_UPDATE","ACTIVE_TALENT_GROUP_CHANGED",
@@ -576,10 +604,12 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
             end
         end)
         d:SetScript("OnShow",function(self)
+            if self.outdoorPaused or not outdoorWorkAllowed() then self:PauseOutdoorCalculations();return end
             rewardEvents(self,true)
-            if self.rewardDirty and self.area then self:RefreshRewards();showRewardState(self) end
+            if self.rewardDirty and self.area and self:RefreshRewards() then showRewardState(self) end
         end)
         d:SetScript("OnEvent",function(self,event,itemID,success)
+            if self.outdoorPaused or not outdoorWorkAllowed() then self:PauseOutdoorCalculations();return end
             local itemEvent=event=="GET_ITEM_INFO_RECEIVED" or event=="ITEM_DATA_LOAD_RESULT"
             if itemEvent and not itemEventRelevant(self.rewardCoverageData,itemID,success) then return end
             self.rewardDirty=true
@@ -594,7 +624,7 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
                 -- These events can invalidate an already displayed upgrade.
                 -- Do not wait on an optional timer to remove stale advice.
                 self.rewardQueued=nil
-                self:RefreshRewards();showRewardState(self)
+                if self:RefreshRewards() then showRewardState(self) end
                 return
             end
             if ticketPending(self.rewardQueued) then return end
@@ -603,9 +633,7 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
             local function settle()
                 if self.rewardQueued~=ticket then return end
                 self.rewardQueued=nil
-                if self:IsVisible() then
-                    self:RefreshRewards();showRewardState(self)
-                end
+                if self:IsVisible() and self:RefreshRewards() then showRewardState(self) end
             end
             scheduleRewardSettle(settle)
         end)
@@ -616,6 +644,7 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
         self.actionPane,self.actionPaneLevel=nil,nil
     end
     function d:RefreshXPProjection()
+        if self.outdoorPaused or not outdoorWorkAllowed() then self:PauseOutdoorCalculations();return end
         local z,s=self.zoneTotals,self.snapshot
         if not (z and s and validContext(s) and AT.GetLevelingXPComparison and AT.ReadCurrentLevelingXPContext) then
             self.metrics[5].value:SetText("— / —")
@@ -632,6 +661,7 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
         self.projectionLine:SetText("Current "..forecast.start.."  ·  Now "..forecast.now.full.."  ·  Overall "..forecast.overall.full)
     end
     function d:Paint(a,s,z,rank,passive,width,height,actionPane,nextAction,summary,guide)
+        if not outdoorWorkAllowed() then self:PauseOutdoorCalculations();return false end
         if not (validContext(s) and a and z and z.total and width>=560 and height>=330) then self:Hide();return false end
         self:DetachActionPane()
         if guide and (not actionPane or not actionPane:IsShown() or width<actionPane:GetWidth()+310
@@ -642,6 +672,9 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
             if not self.area or self.area.id~=a.id then self:ResetAtlasCamera() end
         end
         self.snapshot,self.area=s,a
+        -- Only the normal fresh outdoor page owns resumption of its
+        -- separately queued reward subscription and comparison.
+        if self.outdoorPaused then self.outdoorPaused=nil;rewardEvents(self,true) end
         if changed or not self.atlas then
             self.atlas=AT.BuildSuggestedLevelingAtlas and safe(AT.BuildSuggestedLevelingAtlas,a,s)
         elseif AT.RefreshLevelGuideAtlasArtwork then
@@ -649,7 +682,7 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
         elseif not self.atlas.art then
             self.atlas=AT.BuildSuggestedLevelingAtlas and safe(AT.BuildSuggestedLevelingAtlas,a,s)
         end
-        if changed or self.rewardDirty or not self.rewards then self:RefreshRewards() end
+        if changed or self.rewardDirty or not self.rewards then if not self:RefreshRewards() then return false end end
         box(self,parent,0,0,width,height)
         box(self.head,self,0,0,width,56);box(self.accent,self,0,0,3,56)
         lab(self.heading,self,13,5,width-146,28,(guide and "Guide · " or "")..(clean(a.name) or "Suggested zone"))

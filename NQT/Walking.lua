@@ -60,14 +60,19 @@ local function travelSuspension()
         local v=safe(fn,...)
         return clean(v) and v==true
     end
-    if yes(IsInInstance) then return "interior" end
+    if AT.IsTerrainWorldAllowed then
+        if AT.IsTerrainWorldAllowed()~=true then return "interior" end
+    elseif yes(IsInInstance) then return "interior" end
     if yes(IsSwimming) or yes(IsFlying) or yes(UnitOnTaxi,"player") or AT.IsWalkingVehicleSuspended() then return "not_walking" end
 end
 AT.GetWalkingTravelSuspension=travelSuspension
 
 local function verifiedOutdoors()
-    local indoors,instance=safe(IsIndoors),safe(IsInInstance)
-    return clean(indoors) and clean(instance) and indoors==false and instance==false
+    local indoors=safe(IsIndoors)
+    if not clean(indoors) or indoors~=false then return false end
+    if AT.IsTerrainWorldAllowed then return AT.IsTerrainWorldAllowed()==true end
+    local instance=safe(IsInInstance)
+    return clean(instance) and instance==false
 end
 
 -- A native outdoor town micro-chart may provide the player's position in
@@ -9324,6 +9329,7 @@ function AT.TryRetainNativeSelectedWatchedWalk(saved,quest,from,source)
 end
 
 function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic,X,Y,Z,W)
+    if AT.IsTerrainWorldAllowed and AT.IsTerrainWorldAllowed()~=true then return nil,nil,"interior" end
     if not active(quest) or not goodPlace(from) or not (finite(width) and width > 0 and finite(height) and height > 0)
         or (quest~=WAYPOINT_ID and not AT.GetFocusedQuestRouteTargets) then
         AT.CancelQuestWalking()

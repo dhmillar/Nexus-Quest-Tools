@@ -1,0 +1,15 @@
+context-v5	38/ 38	613fe539be79c6fcdae03a1e53d3750a1d5c1adb687b998cab1d435b7958129c
+overlay-route	16/ 16	529c0685c8a628902402faf4f248ecccd739036c2afee80a86cac865f6c3edb1
+pending	2/ 2	584698184ed5269a171a9e7f93af4d20592a59f04f07fa10d39dda24d1f3ff21
+overlay-fresh	8/ 8	1f7dddf2fa78ce642f6d8d54f7226eac20b20587f7ad1dbba1a41af4bcfd2038
+late-resume	4/ 4	0ecbbd68d35a0368905631e56909a8311a7a4a9882ad76654eb90d07de7b5dad
+disabled-overlay	10/ 10	6a59e7a79792300251d05aa2a8d0d15575fadc5e9ed646e1a9c1c51714a8e5fc
+ticker-manual	6/ 6	25a049b7863440bec55a700acc548a8a0bc53cf3aa445c815fef0d6cc4219f49
+outdoor-perf	4/ 4	6e5e8fb6a3ce8a705a9d6cf180e6228cba4c64aad276627b901502bea71fda0f
+blocked-perf	4/ 4	59ee17f5a6096563c290e3f188fada072fa18b472053253d9e6947652d6ce2c1
+pre-disable	6/ 6	717b527644b7c1e2c27ba6c5a1b734427f2f9956cd48bdd703e55e0b13c3f195
+MERGED terrain direct99/99 (98 terrain native direct + actual merged Guide late-taxi UI1), stronger closed-pin2/2.
+MERGED Guide V6 actual dashboard and retained UI2/2 + actual direct guard/outdoor resume2/2 =4/4.
+MERGED Guide scoped65/65 module digests match.
+MERGED unchanged announcement206/206 (92+105+9), QuestHUD44/44.
+No genuine merged red.

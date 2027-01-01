@@ -1223,6 +1223,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     local giverPrev=command(giverView,"<",function() pane:MoveGiverChoice(-1) end)
     local giverNext=command(giverView,">",function() pane:MoveGiverChoice(1) end)
     local pin=command(giverView,"Pin quest giver",function(self)
+        if pane.outdoorPaused or not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
         if not (absolute(self) and pane:IsShown() and pane.giverQuest==pane.selected and pane.giverChoice) then return end
         local outcome,confirmation=invoke(AT.PinLevelGuideQuestSearchGiver,pane.selected,pane.giverChoice,
             pane.owner,pane.character,pane.giverConfirm)
@@ -2252,6 +2253,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     end
 
     function pane:PaintGiver(capturedGroup)
+        if self.outdoorPaused or not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
         if not self.giverW then return end
         self:PaintRequiredGiver()
         local groups,data=self.giverCharts or {},self.giverData
@@ -2379,6 +2381,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     function pane:ForgetSearchKeyboardResult() clearKeyboardResult() end
     function pane:CloseZones() zoneSearch:ClearFocus();zoneMenu:Hide() end
     function pane:ShowLeftTab(mode,skipRefresh)
+        if self.outdoorPaused or not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
         if mode~="search" and mode~="map" then return end
         local changed=self.leftMode~=mode
         if changed then
@@ -2670,6 +2673,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             and (build==71542 or scene.race==c.race and scene.class==c.class)
     end
     function pane:RefreshResults(expectedID,checkpoint,currentTicket)
+        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
         if self.leftMode~="search" or not self.leftW or not (pane:IsShown() and absolute(pane)) then return end
         local q=trim(search:GetText() or "")
         if not checkpoint then
@@ -3017,6 +3021,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         end
     end
     function pane:Select(quest,branch,keyboardRead)
+        if self.outdoorPaused or not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
         if not pane:IsShown() or not idOf(quest.id) then return end
         clearKeyboardResult()
         self.giverConfirm=nil
@@ -3034,6 +3039,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     -- Explicit context-menu navigation is exact-ID, not a text/title search.
     -- Open connected branches without changing their dependency classification.
     function pane:RevealExactQuest(id)
+        if self.outdoorPaused or not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
         if not idOf(id) or not self:IsShown() or self.owner~=AT.char
             or not s(self.character,nil) or invoke(UnitGUID,"player")~=self.character then return end
         clearKeyboardResult()
@@ -3161,6 +3167,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         return true
     end
     function pane:RefreshTree(force,keepSelectedInView,keyboardRead,reopened)
+        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
         if not self.rightW or not pane:IsShown() then return end
         local provider,path=AT.GetLevelGuideQuestSearchChain,AT.GetLevelGuideQuestSearchPath
         if self.tree and self.treeQuest==self.selected and self.treeRevision==self.progressRevision
@@ -3700,6 +3707,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         end
     end
     function pane:RefreshMapCompletion()
+        if self.outdoorPaused or not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
         if self.shownRewardFilter and self.shownRewardFilter.broad then
             self:RefreshVisibleBroadMapCompletion(self.shownRewardFilter)
             return
@@ -3942,6 +3950,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         pane.mapFilterReopen=pane.leftMode=="map" and pane.progressRevision or nil
     end)
     function pane:Refresh(owner,character,guideResult,searchMapPayout,exactQuest)
+        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
+        self.outdoorPaused=nil
         local reopen=self.mapFilterReopen
         self.mapFilterReopen=nil
         local levelChange=self:FindSettledRewardLevelChange(owner,character,self.guideXPSource,guideResult)
@@ -4293,11 +4303,24 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     -- candidates can supply precise new native evidence.
     -- Rotate through result/chain cards at most once per 1.25 seconds;
     -- no full log/history query unless its exact new native phase differs.
+    function pane:PauseOutdoorCalculations()
+        self.outdoorPaused=true
+        if self.filterJob then
+            self.filterJob=nil
+            resultEmpty:SetText("Outdoor guide calculations paused in instances or while traveling.")
+        end
+        self.phaseProbeElapsed=0
+    end
     pane:SetScript("OnUpdate",function(self,dt)
+        if self.outdoorPaused then return end
         if not payload(dt,"number") or dt<0 then return end
         self.phaseProbeElapsed=(self.phaseProbeElapsed or 0)+dt
         if self.phaseProbeElapsed<1.25 then return end
         self.phaseProbeElapsed=0
+        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then
+            if AT.RefreshLevelGuideTerrainLifecycle then AT.RefreshLevelGuideTerrainLifecycle() end
+            return
+        end
         if not absolute(self) or self.owner~=AT.char or self.character~=s(invoke(UnitGUID,"player"))
             or invoke(InCombatLockdown)~=false or zoneMenu:IsShown()
             or search.HasFocus and search:HasFocus()==true then return end

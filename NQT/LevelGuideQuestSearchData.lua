@@ -1195,6 +1195,7 @@ local function rowCopy(x)
 end
 local searchSnapshotValid,searchListProgress,searchEarnedLedger
 function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantXP,checkVisible,checkpoint,compactXP)
+    if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed(true)) then return end
     local c=build(checkpoint)
     if not plain(query) or type(query)~="string" then query="" end
     local input=query:sub(1,160):gsub("^%s+",""):gsub("%s+$","")
@@ -3204,6 +3205,7 @@ end
 end
 
 function AT.GetLevelGuideQuestSearchSnapshot(keyboardFirst,keyboardSecond,keyboardTitle,reopened,visibleSearchRows)
+    if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed(true)) then return end
     local keyboard=id(keyboardFirst) and id(keyboardSecond) and keyboardFirst~=keyboardSecond
         and caption(keyboardTitle)
     local keyboardID,keyboardAmbiguous
@@ -3813,9 +3815,11 @@ local function searchChain(q,snapshot,focused,reopened)
 end
 
 function AT.GetLevelGuideQuestSearchChain(q,snapshot,reopened)
+    if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
     return searchChain(q,snapshot,false,reopened)
 end
 
 function AT.GetLevelGuideQuestSearchPath(q,snapshot,reopened)
+    if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
     return searchChain(q,snapshot,true,reopened)
 end
