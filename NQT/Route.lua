@@ -8620,6 +8620,7 @@ end
 
 local gpsDiagnosticKey={}
 function AT.GetQuestRouteStatus(key,diagnostic)
+    if padOpenWake.taxiPaused then return "not_walking",nil,"Taxi flight: route planning paused" end
     if key~=gpsDiagnosticKey then diagnostic=nil end
     local m=scopeWaypoint and metaFor(statusQuest) or metadata and metadata.quest==statusQuest and metadata or nil
     local location=m and (m.recordedArea and selectionSource=="selected" and routeStatus=="routed"
@@ -8953,7 +8954,7 @@ function padOpenWake.taxiIdleCurrent()
     return visible==r.visible and finite(now) and now>=r.at and now-r.at<(visible and 1.5 or 5)
 end
 refresh=function(periodic,diagnostic)
-    if refreshing or AT.routeInkPair then return end
+    if refreshing or AT.routeInkPair or padOpenWake.pauseTaxiRoute() then return end
     watchedSwitch.diag.phase=periodic and "poll" or "event-full"
     watchedSwitch.diag.guard,watchedSwitch.diag.guardFirst=nil,nil
     watchedSwitch.diag.bodyState,watchedSwitch.diag.stockState,watchedSwitch.diag.floorState=nil,nil,nil
@@ -9009,6 +9010,39 @@ stopRoute=function(reason)
     if AT.ReleaseWorldQuestRouteState then pcall(AT.ReleaseWorldQuestRouteState)
     elseif AT.HideWorldQuestRoute then pcall(AT.HideWorldQuestRoute)
     elseif AT.RenderWorldQuestRoute then pcall(AT.RenderWorldQuestRoute,"disabled") end
+end
+
+-- Current Forever: an actual taxi ride is a genuine suspension of walking
+-- guidance, not an opportunity to plan the next leg from airborne poses.
+-- Latch only ordinary native true; after boarding do not resume on an
+-- unavailable/secret/error result. The next ordinary false revalidates
+-- the live selection from scratch. This is separate from flight timing.
+function padOpenWake.pauseTaxiRoute()
+    if not padOpenWake.taxiBuild() or not wantRoute() and not padOpenWake.taxiPaused then return false end
+    local taxi=call(UnitOnTaxi,"player")
+    if not ordinary(taxi) or taxi~=true and taxi~=false then
+        return padOpenWake.taxiPaused==true
+    end
+    if not taxi then
+        local was=padOpenWake.taxiPaused==true
+        padOpenWake.taxiPaused=nil
+        return false,was
+    end
+    if not padOpenWake.taxiPaused then
+        padOpenWake.taxiPaused=true
+        if padOpenWake.discardTaxiEvents then padOpenWake.discardTaxiEvents() end
+        padOpenWake.combatCanvas=nil
+        local pending=autoPaintPending
+        autoPaintPending=nil
+        if pending then call(pending.discard) end
+        if padOpenWake.clear then padOpenWake.clear() end
+        call(AT.CancelIntegratedTransit)
+        -- Genuine transport scope retirement, once per ride. In particular,
+        -- cancel pending cooperative terrain work before releasing caches.
+        stopRoute("taxi boarding")
+        routeStatus="not_walking"
+    end
+    return true
 end
 
 -- Only the exact current signed ordinary route/owner receipt may
@@ -9219,7 +9253,7 @@ end
 local function routeDelay()
     -- Lightweight positive taxi-state/landing check; the full walking
     -- renderer is not needed on every in-flight tick.
-    if padOpenWake.taxiIdle then return .5 end
+    if padOpenWake.taxiPaused or padOpenWake.taxiIdle then return .5 end
     if painted and painted.recheckProjection then return minimapPeriod end
     -- Detached prior display is never a current fast-trim receipt.
     -- Keep the same normal pending-solve cadence as a hidden old route.
@@ -9679,6 +9713,7 @@ function padOpenWake.chartHookChanged(map)
 end
 
 local function pulseRoute()
+    if padOpenWake.pauseTaxiRoute() then return end
     if painted then painted.recheckProjection=nil end
     if padOpenWake.taxiIdleCurrent() then return end
     -- A native selection event may have a proved replacement queued for
@@ -9742,6 +9777,7 @@ end
 local function tick(_,dt)
     if not wantRoute() then AT.RefreshQuestRoute();return end
     elapsed=elapsed+dt
+    if elapsed>=(padOpenWake.taxiPaused and .5 or minimapPeriod) and padOpenWake.pauseTaxiRoute() then elapsed=0;return end
     -- An empty destination needs only inexpensive, infrequent reconciliation
     -- for third-party pins; native selections wake immediately on events.
     if elapsed<routeDelay() then return end
@@ -9812,8 +9848,10 @@ local function updateObserver()
             else call(observer.UnregisterEvent,observer,routeEvents[i]) end
         end
     end
-    swNotice.subscribe(active)
-    watchedSwitch.subscribe(active)
+    if not padOpenWake.taxiPaused then
+        swNotice.subscribe(active)
+        watchedSwitch.subscribe(active)
+    end
     local controls=enabled() and true or false
     if controlEvents~=controls then
         controlEvents=controls
@@ -10732,6 +10770,7 @@ local function hookMap()
     if not installed.show then
         installed.show=pcall(map.HookScript,map,"OnShow",function(self)
         if not rawequal(self,map) or not rawequal(map,WorldMapFrame) or not enabled() then return end
+        if padOpenWake.pauseTaxiRoute() then return end
         call(AT.InvalidateStitchedQuestClickLease,map)
         -- OpenMap can close and reopen between route polls. The map's
         -- own entry point still has to reproject from its live atlas.
@@ -10759,6 +10798,7 @@ local function hookMap()
                 local current=call(padOpenWake.readMember,map,"OnMapChanged")
                 if not ordinary(current) or type(current)~="function"
                     or not rawequal(current,installed.chartSignature[1]) then return end
+                if padOpenWake.pauseTaxiRoute() then return end
                 if rawequal(self,map) then
                     call(AT.InvalidateStitchedQuestClickLease,map)
                     -- Drop only the old native overlay. The normal refresh
@@ -10812,6 +10852,7 @@ local function hookMap()
         if not installed.hide and type(AT.ClearClippedStitchedPin)=="function" then
             installed.hide=pcall(map.HookScript,map,"OnHide",function(self)
             if not rawequal(self,map) or not rawequal(map,WorldMapFrame) then return end
+            if padOpenWake.pauseTaxiRoute() then return end
             call(AT.InvalidateStitchedQuestClickLease,map)
             call(AT.InvalidateStockRouteReturn,map)
             call(AT.ParkClosedRouteBank,map)
@@ -10886,6 +10927,7 @@ end
 -- Walking finishes cooperatively. Give the exact current job one shared
 -- minimap/world-map repaint instead of waiting for an unrelated poll.
 function AT.QueueCurrentAutoQuestPaint(path,stillCurrent,discard,verifyScopedPaint)
+    if padOpenWake.pauseTaxiRoute() then call(discard);return end
     if not (observer and wantRoute() and type(stillCurrent)=="function"
         and type(path)=="table" and C_Timer and type(C_Timer.After)=="function") then call(discard);return end
     if autoPaintPending then
@@ -10897,7 +10939,7 @@ function AT.QueueCurrentAutoQuestPaint(path,stillCurrent,discard,verifyScopedPai
     local pending={valid=stillCurrent,path=path,discard=discard,verifyScopedPaint=verifyScopedPaint==true}
     autoPaintPending=pending
     local ok=pcall(C_Timer.After,0,function()
-        if autoPaintPending~=pending then return end
+        if autoPaintPending~=pending or padOpenWake.pauseTaxiRoute() then return end
         autoPaintPending=nil
         if mapRoute and mapRoute.path==pending.path then return end
         if not refreshing and wantRoute() and call(InCombatLockdown)~=true and call(pending.valid)==true then
@@ -10927,6 +10969,10 @@ end
 
 function AT.RefreshQuestRoute(key,diagnostic)
     if key~=gpsDiagnosticKey then diagnostic=nil end
+    if observer and padOpenWake.pauseTaxiRoute() then
+        if routePolling~=(not not wantRoute()) then updateObserver() end
+        return
+    end
     if AT.InitFlightRoutes then AT.InitFlightRoutes() end
     if not observer then return end
     hookMap()
@@ -11258,7 +11304,7 @@ function AT.InitQuestRoute()
             and call(AT.GetWorldRouteDisplayStatus)=="walking path (OpenMap)" then
             local ticket={}
             local function checkCanvas()
-                if padOpenWake.combatCanvas~=ticket then return end
+                if padOpenWake.combatCanvas~=ticket or padOpenWake.pauseTaxiRoute() then return end
                 padOpenWake.combatCanvas=nil
                 if routePolling and wantRoute() and call(AT.IsStitchedCombatCanvasPending)==true then
                     AT.RefreshQuestRoute()
@@ -11268,7 +11314,22 @@ function AT.InitQuestRoute()
             if not pcall(C_Timer.After,0,checkCanvas) then padOpenWake.combatCanvas=nil end
         end
     end
+    selectedTaxiEvents.pauseTaxi=padOpenWake.pauseTaxiRoute
+    function padOpenWake.discardTaxiEvents()
+        eventPending=nil
+        nativeChanged,nativePathUpdated,warmPath,normalEvent,positionWake,movingReady,firstReady,visibleReady,visiblePacket,questWaypoint=nil,nil,nil,nil,nil,nil,nil,nil,nil,nil
+        interiorWake,manualWake,selectedEndpointWake,indoorPinWake,manualChartWake,otherNormalEvent,vehicleExitWake,vehicleChartWake=nil,nil,nil,nil,nil,nil,nil,nil
+        selectedTaxiEvents.withNativePinPlacement,selectedTaxiEvents.sw.pending=nil,nil
+        selectedTaxiEvents.sampling,selectedTaxiEvents.samplingAt,selectedTaxiEvents.readyRole,selectedTaxiEvents.nativePinSettlement,selectedTaxiEvents.recheck=nil,nil,nil,nil,nil
+        selectedTaxiEvents.notice,selectedTaxiEvents.conflict,selectedTaxiEvents.settled,selectedTaxiEvents.mixedSwitch=nil,nil,nil,nil
+        selectedTaxiEvents.questSwitch,selectedTaxiEvents.switchBlocked,selectedTaxiEvents.chartSwitch,selectedTaxiEvents.chartSwitchBlocked=nil,nil,nil,nil
+        selectedTaxiEvents.manualNotice,selectedTaxiEvents.manualNoticeBlocked=nil,nil
+        selectedTaxiEvents.watch.readyItemPending,selectedTaxiEvents.watch.pinClear=nil,nil
+    end
     local function onEvent(_,event,questID,nextMap)
+        local paused,landed=selectedTaxiEvents.pauseTaxi()
+        if paused then return end
+        if landed then AT.RefreshQuestRoute();return end
         if event=="PLAYER_REGEN_DISABLED" then return selectedTaxiEvents.combatEntry() end
         if event=="ZONE_CHANGED_NEW_AREA" then call(AT.TrimDungeonCaveCells) end
         selectedTaxiEvents.watch.diag.event=selectedTaxiEvents.watch.diag.text(event)
@@ -11590,7 +11651,7 @@ function AT.InitQuestRoute()
         local ticket={}
         eventPending=ticket
         local function update()
-            if eventPending~=ticket then return end
+            if eventPending~=ticket or selectedTaxiEvents.pauseTaxi() then return end
             local placement=selectedTaxiEvents.withNativePinPlacement
             selectedTaxiEvents.withNativePinPlacement=nil
             if placement then return selectedTaxiEvents.placed(placement,update) end
@@ -11817,6 +11878,19 @@ function AT.InitQuestRoute()
         if not (C_Timer and type(C_Timer.After)=="function" and pcall(C_Timer.After,0,update)) then update() end
     end
     observer:SetScript("OnEvent",onEvent)
+    -- Independent control lifecycle: the surveyed/arrival subscribers may
+    -- deregister the main observer and never own this ordinary taxi wake.
+    if padOpenWake.taxiBuild() then
+        local taxiObserver=CreateFrame("Frame")
+        taxiObserver:RegisterEvent("PLAYER_CONTROL_LOST")
+        taxiObserver:RegisterEvent("PLAYER_CONTROL_GAINED")
+        taxiObserver:SetScript("OnEvent",function()
+            if not wantRoute() and not padOpenWake.taxiPaused then return end
+            local paused,landed=padOpenWake.pauseTaxiRoute()
+            if landed and not paused then AT.RefreshQuestRoute() end
+        end)
+        padOpenWake.taxiObserver=taxiObserver
+    end
     padOpenWake.waitMini,padOpenWake.waitMap=not Minimap,not WorldMapFrame
     if padOpenWake.waitMini or padOpenWake.waitMap then
         observer:RegisterEvent("ADDON_LOADED")
