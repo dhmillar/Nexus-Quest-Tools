@@ -1,0 +1,8 @@
+GREEN stock
+GREEN openmap-own
+initial	routed	routed	12	2
+COMBAT89	combat97-positive-other-owner	stock	0	0	3	5	0	999992	routed	999992	quest source: selected; location: unavailable; distance: walking path; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat97-positive-other-owner
+initial	routed	routed	12	2
+COMBAT89	combat97-positive-other-owner	openmap-own	0	0	3	5	0	999992	routed	999992	quest source: selected; location: unavailable; distance: walking path; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat97-positive-other-owner

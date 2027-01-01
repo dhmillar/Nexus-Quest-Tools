@@ -1,0 +1,409 @@
+FINISHED 17 12 0
+FINISHED 18 16 0
+FINISHED 19 32 0
+FINISHED 20 34 0
+FINISHED 21 36 0
+FINISHED 22 38 0
+initial	routed	routed	12	2
+PASS ACTUAL WALK17	stock	real-terrain-native-map-nil	22	0	2	published	123
+initial	routed	routed	12	2
+PASS ACTUAL WALK17	openmap-own	real-terrain-native-map-nil	22	0	2	published	123
+initial	routed	routed	12	2
+PASS ACTUAL WALK17	stock	real-terrain-native-position-gap	22	0	2	published	123
+initial	routed	routed	12	2
+PASS ACTUAL WALK17	openmap-own	real-terrain-native-position-gap	22	0	2	published	123
+initial	routed	routed	12	2
+PASS ACTUAL WALK17	stock	real-terrain-native-target-sampler-gap	35	0	2	published	123
+initial	routed	routed	12	2
+PASS ACTUAL WALK17	openmap-own	real-terrain-native-target-sampler-gap	35	0	2	published	123
+initial	routed	routed	12	2
+PASS ACTUAL WALK17	stock	real-terrain-native-timer-corners	29	0	2	published	123
+initial	routed	routed	12	2
+PASS ACTUAL WALK17	openmap-own	real-terrain-native-timer-corners	29	0	2	published	123
+initial	routed	routed	12	2
+PASS ACTUAL WALK17	stock	real-terrain-off-corridor	6	1	4	published	123
+initial	routed	routed	12	2
+PASS ACTUAL WALK17	openmap-own	real-terrain-off-corridor	6	1	4	published	123
+initial	routed	routed	12	2
+PASS ACTUAL WALK17	stock	real-terrain-taxi-suppression	4	0	5	published	123
+initial	routed	routed	12	2
+PASS ACTUAL WALK17	openmap-own	real-terrain-taxi-suppression	4	0	5	published	123
+initial	routed	routed	12	2
+PASS REAL NATIVE18	stock	real-native-selected-watched-switch	2	published	999991
+initial	routed	routed	12	2
+PASS REAL NATIVE18	openmap-own	real-native-selected-watched-switch	2	published	999991
+initial	routed	routed	12	2
+PASS REAL NATIVE18	stock	real-native-target-sampler-gap	2	published	999991
+initial	routed	routed	12	2
+PASS REAL NATIVE18	openmap-own	real-native-target-sampler-gap	2	published	999991
+initial	routed	routed	12	2
+PASS REAL NATIVE19	stock	native-source-ambiguous-multiple-watches
+initial	routed	routed	12	2
+PASS REAL NATIVE19	openmap-own	native-source-ambiguous-multiple-watches
+initial	routed	routed	12	2
+PASS REAL NATIVE19	stock	native-source-global-marker-missing
+initial	routed	routed	12	2
+PASS REAL NATIVE19	openmap-own	native-source-global-marker-missing
+initial	routed	routed	12	2
+PASS REAL NATIVE19	stock	native-source-new-exact-target
+initial	routed	routed	12	2
+PASS REAL NATIVE19	openmap-own	native-source-new-exact-target
+initial	routed	routed	12	2
+PASS REAL NATIVE19	stock	native-source-opaque-stock-selection
+initial	routed	routed	12	2
+PASS REAL NATIVE19	openmap-own	native-source-opaque-stock-selection
+initial	routed	routed	12	2
+PASS REAL NATIVE19	stock	native-source-quest-no-longer-held
+initial	routed	routed	12	2
+PASS REAL NATIVE19	openmap-own	native-source-quest-no-longer-held
+initial	routed	routed	12	2
+PASS REAL NATIVE19	stock	native-source-quest-ready-role-change
+initial	routed	routed	12	2
+PASS REAL NATIVE19	openmap-own	native-source-quest-ready-role-change
+initial	routed	routed	12	2
+UNCHANGED COUNTS	stock	313	175	35	0
+PASS REAL NATIVE19	stock	native-source-stable-unchanged-reader-churn
+initial	routed	routed	12	2
+UNCHANGED COUNTS	openmap-own	314	175	35	0
+PASS REAL NATIVE19	openmap-own	native-source-stable-unchanged-reader-churn
+initial	routed	routed	12	2
+PASS REAL NATIVE19	stock	native-source-stock-selection-error
+initial	routed	routed	12	2
+PASS REAL NATIVE19	openmap-own	native-source-stock-selection-error
+initial	routed	routed	12	2
+PASS REAL NATIVE20	stock	reentrant-native-20	0
+initial	routed	routed	12	2
+PASS REAL NATIVE20	openmap-own	reentrant-native-20	0
+initial	routed	routed	12	2
+PASS REAL NATIVE20	stock	reentrant-native-21	0
+initial	routed	routed	12	2
+PASS REAL NATIVE20	openmap-own	reentrant-native-21	0
+initial	routed	routed	12	2
+PASS REAL NATIVE20	stock	reentrant-native-22	0
+initial	routed	routed	12	2
+PASS REAL NATIVE20	openmap-own	reentrant-native-22	0
+initial	routed	routed	12	2
+PASS REAL NATIVE23	stock	handoff-reentrant-duplicate-native-notice	0
+initial	routed	routed	12	2
+PASS REAL NATIVE23	openmap-own	handoff-reentrant-duplicate-native-notice	0
+initial	routed	routed	12	2
+PASS REAL NATIVE23	stock	handoff-reentrant-marker-opaque	0
+initial	routed	routed	12	2
+PASS REAL NATIVE23	openmap-own	handoff-reentrant-maFINISHED 23 54 0
+FINISHED 24 64 0
+FINISHED 25 80 0
+rker-opaque	0
+initial	routed	routed	12	2
+PASS REAL NATIVE23	stock	handoff-reentrant-marker-provider-replaced	0
+initial	routed	routed	12	2
+PASS REAL NATIVE23	openmap-own	handoff-reentrant-marker-provider-replaced	0
+initial	routed	routed	12	2
+PASS REAL NATIVE23	stock	handoff-reentrant-player-map	0
+initial	routed	routed	12	2
+PASS REAL NATIVE23	openmap-own	handoff-reentrant-player-map	0
+initial	routed	routed	12	2
+PASS REAL NATIVE23	stock	handoff-reentrant-ready-role	0
+initial	routed	routed	12	2
+PASS REAL NATIVE23	openmap-own	handoff-reentrant-ready-role	0
+initial	routed	routed	12	2
+PASS REAL NATIVE23	stock	handoff-reentrant-settings-disabled	0
+initial	routed	routed	12	2
+PASS REAL NATIVE23	openmap-own	handoff-reentrant-settings-disabled	0
+initial	routed	routed	12	2
+PASS REAL NATIVE23	stock	handoff-reentrant-taxi	0
+initial	routed	routed	12	2
+PASS REAL NATIVE23	openmap-own	handoff-reentrant-taxi	0
+initial	routed	routed	12	2
+PASS REAL NATIVE23	stock	handoff-reentrant-watch-ambiguity	0
+initial	routed	routed	12	2
+PASS REAL NATIVE23	openmap-own	handoff-reentrant-watch-ambiguity	0
+initial	routed	routed	12	2
+PASS REAL NATIVE24	stock	native-objective-marker-gap-tagged-credit	35	0	2	published	999991
+initial	routed	routed	12	2
+PASS REAL NATIVE24	openmap-own	native-objective-marker-gap-tagged-credit	35	0	2	published	999991
+initial	routed	routed	12	2
+PASS REAL NATIVE24	stock	native-objective-progress-no-target-change	28	0	2	published	999991
+initial	routed	routed	12	2
+PASS REAL NATIVE24	openmap-own	native-objective-progress-no-target-change	28	0	2	published	999991
+initial	routed	routed	12	2
+PASS REAL NATIVE24	stock	native-objective-quest-abandon-new-selection	5	0	4	published	999992
+initial	routed	routed	12	2
+PASS REAL NATIVE24	openmap-own	native-objective-quest-abandon-new-selection	5	0	4	published	999992
+initial	routed	routed	12	2
+PASS REAL NATIVE24	stock	native-objective-ready-no-old-authority	4	0	5	none	nil
+initial	routed	routed	12	2
+PASS REAL NATIVE24	openmap-own	native-objective-ready-no-old-authority	4	0	5	none	nil
+initial	routed	routed	12	2
+PASS REAL NATIVE24	stock	native-objective-typed-phase-new-target	9	0	4	published	999991
+initial	routed	routed	12	2
+PASS REAL NATIVE24	openmap-own	native-objective-typed-phase-new-target	9	0	4	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT25	stock	credit-collection-text-changes	35	0	2	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT25	openmap-own	credit-collection-text-changes	35	0	2	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT25	stock	credit-gap-new-selected-quest	10	0	6	none	nil
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT25	openmap-own	credit-gap-new-selected-quest	10	0	6	none	nil
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT25	stock	credit-gap-positive-new-target-recovery	13	0	4	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT25	openmap-own	credit-gap-positive-new-target-recovery	13	0	4	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT25	stock	credit-marker-long-ordinary-gap-recovery	136	0	2	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT25	openmap-own	credit-marker-long-ordinary-gap-recovery	136	0	2	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT25	stock	credit-objective-identity-changed	6	0	5	none	nil
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT25	openmap-own	credit-objective-identity-changed	6	0	5	none	nil
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT25	stock	credit-objective-opaque-identity	6	0	2	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT25	openmap-own	credit-objective-opaque-identity	6	0	2	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT25	stock	credit-progress-completed-count	6	0	5	none	nil
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT25	openmap-own	credit-progress-completed-count	6	0	5	none	nil
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT25	stock	credit-progress-reset-invalidates	6	0	5	none	nil
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT25	openmap-own	credit-progress-reset-invalidates	6	0	5	none	nil
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT2FINISHED 26 96 0
+6	stock	credit-actual-10yard-boundary	23	0	10	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT26	openmap-own	credit-actual-10yard-boundary	23	0	10	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT26	stock	credit-gap-backtracking-real-corridor	96	0	2	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT26	openmap-own	credit-gap-backtracking-real-corridor	96	0	2	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT26	stock	credit-gap-ready-during-pending	10	0	5	none	nil
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT26	openmap-own	credit-gap-ready-during-pending	10	0	5	none	nil
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT26	stock	credit-gap-unreadable-body-provider	16	0	4	none	nil
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT26	openmap-own	credit-gap-unreadable-body-provider	16	0	4	none	nil
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT26	stock	credit-native-floor-changed	16	0	10	none	nil
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT26	openmap-own	credit-native-floor-changed	16	0	10	none	nil
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT26	stock	credit-native-map-changed	8	0	2	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT26	openmap-own	credit-native-map-changed	8	0	2	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT26	stock	credit-new-objective-same-location-recovery	8	0	6	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT26	openmap-own	credit-new-objective-same-location-recovery	8	0	6	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT26	stock	credit-reentrant-objective-owner-retired	6	0	5	none	nil
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT26	openmap-own	credit-reentrant-objective-owner-retired	6	0	5	none	nil
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	auto-multiple-native-marker-gap-credit	8	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	auto-multiple-native-marker-gap-credit	8	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	auto-native-credit-progress	45	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	auto-native-credit-progress	45	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	auto-native-long-marker-gap-credit	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	auto-native-long-marker-gap-credit	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	auto-native-marker-gap-credit	24	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	auto-native-marker-gap-credit	24	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	auto-native-positive-credit-target-change	10	0	5	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	auto-native-positive-credit-target-change	10	0	5	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	auto-native-taxi-credit-events	2	0	4	none	nil
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	auto-native-taxi-credit-events	2	0	4	none	nil
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	multi-actual-nearer-rank-switch	13	0	5	published	999992
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	multi-actual-nearer-rank-switch	13	0	5	published	999992
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	multi-explicit-native-other-selection	12	0	5	published	999992
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	multi-explicit-native-other-selection	12	0	5	published	999992
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	multi-intermittent-credit-marker-distance	42	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	multi-intermittent-credit-marker-distance	42	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	multi-native-floor-conflict	6	0	4	none	nil
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	multi-native-floor-conflict	6	0	4	none	nil
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	multi-native-map-conflict	6	0	4	none	nil
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	multi-native-map-conflictFINISHED 32 146 0
+	6	0	4	none	nil
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	multi-owner-abandoned	11	0	6	published	999992
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	multi-owner-abandoned	11	0	6	published	999992
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	multi-owner-complete	11	0	6	published	999992
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	multi-owner-complete	11	0	6	published	999992
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	multi-owner-failed	10	0	6	published	999992
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	multi-owner-failed	10	0	6	published	999992
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	multi-real-corridor-boundary	6	0	4	none	nil
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	multi-real-corridor-boundary	6	0	4	none	nil
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	multi-reentrant-native-owner	11	0	6	published	999992
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	multi-reentrant-native-owner	11	0	6	published	999992
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	multi-stationary-long-distance-marker-gap	8	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	multi-stationary-long-distance-marker-gap	8	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	new-marker-opaque-during-gap	6	0	4	none	nil
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	new-marker-opaque-during-gap	6	0	4	none	nil
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	new-marker-provider-error-during-gap	6	0	4	none	nil
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	new-marker-provider-error-during-gap	6	0	4	none	nil
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	new-positive-recovery-without-event	12	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	new-positive-recovery-without-event	12	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	new-recovered-positive-different-marker	8	0	6	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	new-recovered-positive-different-marker	9	0	5	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	new-recovered-same-marker-counter-reset	8	0	6	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	new-recovered-same-marker-counter-reset	8	0	6	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	new-recovered-same-marker-identity-change	8	0	6	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	new-recovered-same-marker-identity-change	8	0	6	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	new-recovery-event-rotating-canvas	26	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	new-recovery-event-rotating-canvas	26	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	new-taxi-during-private-gap	6	0	4	none	nil
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	new-taxi-during-private-gap	6	0	4	none	nil
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL SWEEP05	stock	actual-source-switch-through-terrain-corners	2	published	999991
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL SWEEP05	openmap-own	actual-source-switch-through-terrain-corners	2	published	999991
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL SWEEP05	stock	actual-source-switch-during-first-solve	3	published	999991
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL SWEEP05	openmap-own	actual-source-switch-during-first-solve	3	published	999991
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL SWEEP05	stock	actual-positive-switch-then-native-goal-update	4	published	999991
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL SWEEP05	openmap-own	actual-positive-switch-then-native-goal-update	4	published	999991
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL SWEEP05	stock	actual-watched-to-selected-while-multiple-watches	2	published	999991
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL SWEEP05	openmap-own	actual-watched-to-selected-while-multiple-watches	2	published	999991
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL SWEEP05	stockFINISHED public-real-fresh24 162 0
+FINISHED public-real-credit27 180 0
+	actual-conflicting-native-scoped-global-point	4	published	999991
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL SWEEP05	openmap-own	actual-conflicting-native-scoped-global-point	4	published	999991
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL SWEEP05	stock	actual-watch-id-loading-then-restored	5	published	999991
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL SWEEP05	openmap-own	actual-watch-id-loading-then-restored	5	published	999991
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL SWEEP05	stock	actual-offcorridor-source-switch	4	published	999991
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL SWEEP05	openmap-own	actual-offcorridor-source-switch	4	published	999991
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL SWEEP05	stock	actual-final-watch-reader-event	4	published	999991
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL SWEEP05	openmap-own	actual-final-watch-reader-event	4	published	999991
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	stock	credit-simultaneous-two-partial-objectives
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	openmap-own	credit-simultaneous-two-partial-objectives
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	stock	credit-second-objective-only-partial
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	openmap-own	credit-second-objective-only-partial
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	stock	credit-stable-objective-ids-reordered
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	openmap-own	credit-stable-objective-ids-reordered
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	stock	credit-duplicate-id-ambiguous
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	openmap-own	credit-duplicate-id-ambiguous
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	stock	credit-no-id-unique-tokens
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	openmap-own	credit-no-id-unique-tokens
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	stock	credit-alt-objective-id-key
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	openmap-own	credit-alt-objective-id-key
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	stock	credit-positive-contradictory-id-alternate-key
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	openmap-own	credit-positive-contradictory-id-alternate-key
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	stock	credit-one-objective-completes-other-held
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	openmap-own	credit-one-objective-completes-other-held
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	stock	credit-partial-then-required-count-changes
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	openmap-own	credit-partial-then-required-count-changes
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT29	stock	mixed-id-stable-row-order
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT29	openmap-own	mixed-id-stable-row-order
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT29	stock	mixed-id-reorder-no-proof
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT29	openmap-own	mixed-id-reorder-no-proof
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT29	stock	reorder-ordinary-alt-id-spelling
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT29	openmap-own	reorder-ordinary-alt-id-spelling
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT29	stock	reorder-progress-reset-same-id
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT29	openmap-own	reorder-progress-reset-same-id
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT29	stock	reorder-requirement-change-same-id
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT29	openmap-own	reorder-requirement-change-same-id
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT29	stock	reorder-100-native-terrain-motion
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT29	openmap-own	reorder-100-native-terrain-motion
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT29	stock	reorder-native-event-during-objective-read
+initial	routed	routed	1FINISHED public-real-credit29 196 0
+TOTAL real prior146+auto32 196 green 0 red
+2	2
+PASS INDEPENDENT REAL CREDIT29	openmap-own	reorder-native-event-during-objective-read
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT29	stock	reorder-partial-marker-fresh-new-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT29	openmap-own	reorder-partial-marker-fresh-new-owner

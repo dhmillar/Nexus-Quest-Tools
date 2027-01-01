@@ -1,0 +1,12 @@
+taxi92-93	nqt-routing-10h/tests/physical-sweep92-93-dual-gap-taxi.lua	taxi92-closed-owner	stock	True	
+taxi92-93	nqt-routing-10h/tests/physical-sweep92-93-dual-gap-taxi.lua	taxi92-closed-owner	openmap-own	True	
+taxi92-93	nqt-routing-10h/tests/physical-sweep92-93-dual-gap-taxi.lua	taxi92-landing-gap	stock	True	
+taxi92-93	nqt-routing-10h/tests/physical-sweep92-93-dual-gap-taxi.lua	taxi92-landing-gap	openmap-own	True	
+taxi92-93	nqt-routing-10h/tests/physical-sweep92-93-dual-gap-taxi.lua	taxi92-new-owner	stock	True	
+taxi92-93	nqt-routing-10h/tests/physical-sweep92-93-dual-gap-taxi.lua	taxi92-new-owner	openmap-own	True	
+taxi92-93	nqt-routing-10h/tests/physical-sweep92-93-dual-gap-taxi.lua	taxi92-private-gap	stock	True	
+taxi92-93	nqt-routing-10h/tests/physical-sweep92-93-dual-gap-taxi.lua	taxi92-private-gap	openmap-own	True	
+taxi92-93	nqt-routing-10h/tests/physical-sweep92-93-dual-gap-taxi.lua	taxi93-reentrant-inverse-owner	stock	True	
+taxi92-93	nqt-routing-10h/tests/physical-sweep92-93-dual-gap-taxi.lua	taxi93-reentrant-inverse-owner	openmap-own	True	
+taxi92-93	nqt-routing-10h/tests/physical-sweep92-93-dual-gap-taxi.lua	taxi93-reentrant-inverse-private	stock	True	
+taxi92-93	nqt-routing-10h/tests/physical-sweep92-93-dual-gap-taxi.lua	taxi93-reentrant-inverse-private	openmap-own	True	

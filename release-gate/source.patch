@@ -5,44 +5,204 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2589
-+## Version: 1.5.2590
+-## Version: 1.5.2590
++## Version: 1.5.2592
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 diff --git a/NQT/Route.lua b/NQT/Route.lua
 --- a/NQT/Route.lua
 +++ b/NQT/Route.lua
-@@ -8586,7 +8586,28 @@
-     if not nativeEmpty() then return false end
-     local ok,pos=pcall(t.position,r.map,"player")
-     local u,v
--    if ok and ordinary(pos) and pos then u,v=call(pos.GetXY,pos) end
-+    if ok and ordinary(pos) and pos then u,v=call(pos.GetXY,pos)
-+    elseif ok and ordinary(pos) and pos==nil and rawequal(t.body,UnitPosition) and rawequal(t.vector,CreateVector2D)
+@@ -8550,10 +8550,52 @@
+         r.bodyMapX,r.bodyMapY=o.x,o.y
+     else r.body=nil end
+ end
++-- A prior private marker-gap presentation may outlast an ordinary nil
++-- best-map read only if the existing signed terrain provider positively
++-- proves this exact current zone, its parent continent hit, body and
++-- ground. This is only a display receipt, never an inferred route origin.
++function watchedSwitch.ink.privateChartCreditPoint(r)
++    local ink=watchedSwitch.ink
++    local p=ink.committed
++    local t=p and p.atomicInk
++    local goal=p and p.snapshot and p.snapshot.selected
++    local function readers()
++        return t and t.maps==C_Map and t.best==C_Map.GetBestMapForUnit
++            and t.position==C_Map.GetPlayerMapPosition and ordinary(t.maps.GetMapInfoAtPosition)
++            and rawequal(t.chartHit,t.maps.GetMapInfoAtPosition) and ordinary(t.maps.GetMapInfo)
++            and rawequal(t.info,t.maps.GetMapInfo) and ordinary(t.maps.GetMapPosFromWorldPos)
++            and rawequal(t.inverse,t.maps.GetMapPosFromWorldPos) and ordinary(t.maps.GetWorldPosFromMapPos)
++            and rawequal(t.forward,t.maps.GetWorldPosFromMapPos) and rawequal(t.body,UnitPosition)
++            and rawequal(t.vector,CreateVector2D) and rawequal(t.detourGround,AT.IsRecoveredWaypointOriginGround)
++            and ordinary(AT.GetRetainedDryChartInkAPI) and rawequal(t.chartProvider,AT.GetRetainedDryChartInkAPI)
++            and type(t.chartProvider)=="function" and type(t.displayLease)=="function"
++    end
++    if not (r and r.nearbyGapHeld and p and t and goal and r.paint==p and r.path==p.snapshot.path
++        and r.quest==p.snapshot.quest and r.map==p.map and readers()) then return end
++    local chartOK,chart=pcall(t.best,"player")
++    local posOK,pos=pcall(t.position,r.map,"player")
++    if not (chartOK and ordinary(chart) and chart==nil and posOK and ordinary(pos)) then return end
++    local u,v
++    local xyGap=pos==nil
++    if xyGap then u,v=ink.creditCorridorBodyXY(t,r.map)
++    elseif pos then u,v=call(pos.GetXY,pos) end
++    if not frac(u,v) then return end
++    local from={map=r.map,x=u,y=v}
++    if not ink.creditCorridor(p,from) then return end
++    local saved=call(t.displayLease,r.path,r.quest,from,goal)
++    if not (ordinary(saved) and type(saved)=="table" and saved.path==r.path and saved.quest==r.quest) then return end
++    local api,version,physical=call(t.chartProvider,from,xyGap,false)
++    if ordinary(api) and api and rawequal(api,saved.api) and ordinary(version) and version==saved.nav
++        and ordinary(physical) and type(physical)=="function" and call(physical)==true
++        and readers() and ink.presentation==r and ink.committed==p and p.atomicInk==t
++        and r.paint==p and r.path==p.snapshot.path then return u,v end
++end
++
+ function watchedSwitch.ink.presentationChart(r,allowBlank)
+     local ok,chart=pcall(r.best,"player")
+     if not ok or not ordinary(chart) then return false end
+     if chart==r.map then return true,false end
++    if chart==nil and r.nearbyGapHeld and frac(call(watchedSwitch.ink.privateChartCreditPoint,r)) then return true,true end
+     if not allowBlank or chart~=nil or r.body~=UnitPosition or type(r.body)~="function" then return false end
+     local got,x,y,z,w=pcall(r.body,"player")
+     return got and finite(x) and finite(y) and finite(z) and z~=0 and finite(w)
+@@ -8564,6 +8606,25 @@
+ -- withholding its public navigation ID because native marker/distance
+ -- are temporarily empty. Keep only actual prior pixels, with the same
+ -- native quest, owner, ordinary marker/credit and current signed corridor.
++-- Only callers that already observed a successful ordinary nil scoped
++-- position may recover this LOCAL body point. Both still repeat the
++-- exact current ground/forward/10-yard creditCorridor proof. It never
++-- supplies a new provider origin, route result, distance or ETA.
++function watchedSwitch.ink.creditCorridorBodyXY(t,map)
++    if not (t and t.maps==C_Map and rawequal(t.body,UnitPosition) and rawequal(t.vector,CreateVector2D)
 +        and type(t.inverse)=="function" and type(t.forward)=="function"
 +        and ordinary(t.maps.GetMapPosFromWorldPos) and rawequal(t.inverse,t.maps.GetMapPosFromWorldPos)
-+        and ordinary(t.maps.GetWorldPosFromMapPos) and rawequal(t.forward,t.maps.GetWorldPosFromMapPos) then
-+        -- The scoped chart position may be ordinarily absent while the
-+        -- exact current native body remains measurable. Recover a LOCAL
-+        -- corridor witness only; never publish this origin or supply it
-+        -- to the planner/painter. creditCorridor immediately repeats the
-+        -- body, inverse-to-forward agreement, ground and 10-yard proof.
-+        local known,x,y,z,w=pcall(t.body,"player")
-+        if known and finite(x) and finite(y) and finite(z) and z~=0 and finite(w) and w==t.world then
-+            local base=call(t.vector,x,y)
-+            if ordinary(base) and base then
-+                local map,point=call(t.inverse,w,base,r.map)
-+                if finite(map) and map==r.map and ordinary(point) and point then
-+                    u,v=call(point.GetXY,point)
-+                    if frac(u,v) and u==0 and v==0 then u,v=nil,nil end
-+                end
-+            end
-+        end
-+    end
++        and ordinary(t.maps.GetWorldPosFromMapPos) and rawequal(t.forward,t.maps.GetWorldPosFromMapPos)) then return end
++    local known,x,y,z,w=pcall(t.body,"player")
++    if not (known and finite(x) and finite(y) and finite(z) and z~=0 and finite(w) and w==t.world) then return end
++    local base=call(t.vector,x,y)
++    if not ordinary(base) or not base then return end
++    local chart,point=call(t.inverse,w,base,map)
++    if not (finite(chart) and chart==map and ordinary(point) and point) then return end
++    local u,v=call(point.GetXY,point)
++    if frac(u,v) and not (u==0 and v==0) then return u,v end
++end
++
+ function watchedSwitch.ink.nearbyCreditPresentation(r)
+     local ink=watchedSwitch.ink
+     local p=ink.committed
+@@ -8575,8 +8636,8 @@
+         and r.nav==AT.GetWalkingNavigationID and t.nav==r.nav and t.source=="nearby" and selectionSource=="nearby" and scopeQuest==r.quest
+         and not (scopeTurnIn or scopeWaypoint or scopeGuide or exteriorWake)
+         and type(t.nearbyUnmeasuredLease)=="function" and call(t.ownerLease)==true
+-        and call(t.nearbyUnmeasuredLease)==true and t.maps==C_Map and t.best==C_Map.GetBestMapForUnit
+-        and t.position==C_Map.GetPlayerMapPosition and call(t.best,"player")==r.map
++        and t.maps==C_Map and t.best==C_Map.GetBestMapForUnit
++        and t.position==C_Map.GetPlayerMapPosition
+         and call(AT.HasPriorityWaypoint)==false
+         and call(AT.IsCompletedNativeQuestObjectivePoint,r.quest,goal.map,goal.x,goal.y)==false) then return false end
+     local function nativeEmpty()
+@@ -8584,30 +8645,20 @@
+         return ok and ordinary(q) and ordinary(source) and q==nil and source==nil
+     end
+     if not nativeEmpty() then return false end
+-    local ok,pos=pcall(t.position,r.map,"player")
++    local chartOK,chart=pcall(t.best,"player")
++    if not chartOK or not ordinary(chart) then return false end
+     local u,v
+-    if ok and ordinary(pos) and pos then u,v=call(pos.GetXY,pos)
+-    elseif ok and ordinary(pos) and pos==nil and rawequal(t.body,UnitPosition) and rawequal(t.vector,CreateVector2D)
+-        and type(t.inverse)=="function" and type(t.forward)=="function"
+-        and ordinary(t.maps.GetMapPosFromWorldPos) and rawequal(t.inverse,t.maps.GetMapPosFromWorldPos)
+-        and ordinary(t.maps.GetWorldPosFromMapPos) and rawequal(t.forward,t.maps.GetWorldPosFromMapPos) then
+-        -- The scoped chart position may be ordinarily absent while the
+-        -- exact current native body remains measurable. Recover a LOCAL
+-        -- corridor witness only; never publish this origin or supply it
+-        -- to the planner/painter. creditCorridor immediately repeats the
+-        -- body, inverse-to-forward agreement, ground and 10-yard proof.
+-        local known,x,y,z,w=pcall(t.body,"player")
+-        if known and finite(x) and finite(y) and finite(z) and z~=0 and finite(w) and w==t.world then
+-            local base=call(t.vector,x,y)
+-            if ordinary(base) and base then
+-                local map,point=call(t.inverse,w,base,r.map)
+-                if finite(map) and map==r.map and ordinary(point) and point then
+-                    u,v=call(point.GetXY,point)
+-                    if frac(u,v) and u==0 and v==0 then u,v=nil,nil end
+-                end
+-            end
+-        end
+-    end
++    local chartGap=chart==nil
++    if chartGap then
++        -- The already established private rank's ordinary nil-chart
++        -- evidence may now come from the exact retained terrain proof,
++        -- even before the ordinary census records its short chart gap.
++        u,v=ink.privateChartCreditPoint(r)
++    elseif chart==r.map and call(t.nearbyUnmeasuredLease)==true then
++        local ok,pos=pcall(t.position,r.map,"player")
++        if ok and ordinary(pos) and pos then u,v=call(pos.GetXY,pos)
++        elseif ok and ordinary(pos) and pos==nil then u,v=ink.creditCorridorBodyXY(t,r.map) end
++    else return false end
      if not frac(u,v) or not ink.creditCorridor(p,{map=r.map,x=u,y=v}) then return false end
      local marker=ink.markerCurrent(t,goal,true,true)
      -- Marker data can recover before the next ordinary auto census
+@@ -8617,7 +8668,9 @@
+     local sameRecovered=marker=="current" and (call(ink.objectiveRows,t.log,t.quest,t.markerReceipt.rows)==t.markerReceipt.rows
+         or call(ink.partialObjectiveCredit,t.log,t.quest,t.markerReceipt.rows)==true)
+     return (marker=="gap" or marker=="credit-gap" or sameRecovered) and ink.presentation==r and ink.committed==p
+-        and p.atomicInk==t and call(t.ownerLease)==true and call(t.nearbyUnmeasuredLease)==true and nativeEmpty()
++        and p.atomicInk==t and call(t.ownerLease)==true
++        and (chartGap and frac(call(ink.privateChartCreditPoint,r)) or not chartGap and call(t.nearbyUnmeasuredLease)==true)
++        and nativeEmpty()
+ end
+ function watchedSwitch.ink.presentationCurrent(record,allowBlank,logicalNativeGap)
+     local ink=watchedSwitch.ink
+@@ -8734,6 +8787,16 @@
+     local ink=watchedSwitch.ink
+     local r,p=s and s.r,s and s.p
+     local t=p and p.atomicInk
++    local function chartCurrent()
++        local ok,chart=pcall(t.best,"player")
++        if not ok or not ordinary(chart) then return false end
++        if chart==r.map then return true end
++        -- Positive new owner may arrive while the exact old private
++        -- chart is still independently proven but its best-map read is
++        -- ordinarily nil. Reuse only that old display-only proof.
++        if chart==nil and r.nearbyGapHeld then return frac(call(ink.privateChartCreditPoint,r)) end
++        return false
++    end
+     if not (s and ink.switchFront==s and r and t and ink.presentation==r and ink.committed==p
+         and ink.livePath==r.path and p.snapshot.path==r.path and p.snapshot.quest==r.quest
+         and r.bank==lines and r.frame==frame and r.host==Minimap and frame.nqtHost==Minimap
+@@ -8744,7 +8807,7 @@
+             or s.pendingScope==true and scopeQuest==s.from and selectionSource==s.fromSource)
+         and C_Map==r.maps and C_QuestLog==r.log and AT.GetWalkingNavigationID==r.nav
+         and t.best==C_Map.GetBestMapForUnit and t.position==C_Map.GetPlayerMapPosition
+-        and call(t.best,"player")==r.map and routeFaction()==r.side
++        and chartCurrent() and routeFaction()==r.side
+         and not ink.retiring and (lines.used or 0)>0) then return false end
+     local function owner()
+         local ok,q,kind=pcall(r.nav)
+@@ -8784,7 +8847,8 @@
+         or kind=="changed" and m==r.map and frac(x,y)) then return false end
+     local got,pos=pcall(t.position,r.map,"player")
+     local u,v
+-    if got and ordinary(pos) and pos then u,v=call(pos.GetXY,pos) end
++    if got and ordinary(pos) and pos then u,v=call(pos.GetXY,pos)
++    elseif got and ordinary(pos) and pos==nil then u,v=ink.creditCorridorBodyXY(t,r.map) end
+     if not (frac(u,v) and ink.creditCorridor(p,{map=r.map,x=u,y=v})
+         and ink.receipt(frame.GetParent,frame,Minimap) and ink.receipt(frame.IsVisible,frame,true)
+         and ink.pairVisible(frame) and call(ink.privateLocalBodies,frame,lines,lines.used,false)==true
+@@ -8821,7 +8885,7 @@
+     end
+     return ink.switchFront==s and ink.presentation==r and ink.committed==p and ink.livePath==r.path
+         and lines==r.bank and frame==r.frame and Minimap==r.host and owner()
+-        and incomplete(r.quest) and incomplete(s.quest) and call(t.best,"player")==r.map
++        and incomplete(r.quest) and incomplete(s.quest) and chartCurrent()
+ end
+ function watchedSwitch.ink.switchWorldNeedsPair(s)
+     local map=WorldMapFrame
 diff --git a/NQT_Database/NQT_Database.toc b/NQT_Database/NQT_Database.toc
 --- a/NQT_Database/NQT_Database.toc
 +++ b/NQT_Database/NQT_Database.toc
@@ -50,8 +210,8 @@ diff --git a/NQT_Database/NQT_Database.toc b/NQT_Database/NQT_Database.toc
  ## Title: Nexus Quest Tools - Database
  ## Notes: Shared quest, item, creature and flight reference data for NQT.
  ## Author: Dennis
--## Version: 1.5.2589
-+## Version: 1.5.2590
+-## Version: 1.5.2590
++## Version: 1.5.2592
  ## DefaultState: enabled
  ## LoadOnDemand: 1
  EscortOfferData.lua
@@ -62,8 +222,8 @@ diff --git a/NQT_Terrain/NQT_Terrain.toc b/NQT_Terrain/NQT_Terrain.toc
  ## Title: Nexus Quest Tools - Terrain
  ## Notes: Native load-on-demand walking terrain and routing evidence.
  ## Author: Dennis
--## Version: 1.5.2589
-+## Version: 1.5.2590
+-## Version: 1.5.2590
++## Version: 1.5.2592
  ## RequiredDep: NQT
  ## DefaultState: enabled
  ## LoadOnDemand: 1

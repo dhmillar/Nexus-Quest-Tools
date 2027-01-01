@@ -1,0 +1,64 @@
+GREEN combat98-negative-fresh99-body-nil stock
+GREEN combat98-negative-fresh99-body-nil openmap-own
+GREEN combat98-negative-fresh99-body-world stock
+GREEN combat98-negative-fresh99-body-world openmap-own
+GREEN combat98-negative-fresh99-floor stock
+GREEN combat98-negative-fresh99-floor openmap-own
+GREEN combat98-negative-fresh99-inverse-nil stock
+GREEN combat98-negative-fresh99-inverse-nil openmap-own
+GREEN combat98-negative-fresh99-late-hit-conflict stock
+GREEN combat98-negative-fresh99-late-hit-conflict openmap-own
+initial	routed	routed	12	2
+COMBAT89	combat98-negative-fresh99-body-nil	stock	21	21	3	5	0	999992	routed	999992	quest source: selected; location: native quest coordinates; distance: walking path; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat98-negative-fresh99-body-nil
+initial	routed	routed	12	2
+COMBAT89	combat98-negative-fresh99-body-nil	openmap-own	21	21	3	5	0	999992	routed	999992	quest source: selected; location: native quest coordinates; distance: walking path; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat98-negative-fresh99-body-nil
+initial	routed	routed	12	2
+COMBAT89	combat98-negative-fresh99-body-world	stock	21	21	3	5	0	999992	routed	999992	quest source: selected; location: native quest coordinates; distance: walking path; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat98-negative-fresh99-body-world
+initial	routed	routed	12	2
+COMBAT89	combat98-negative-fresh99-body-world	openmap-own	21	21	3	5	0	999992	routed	999992	quest source: selected; location: native quest coordinates; distance: walking path; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat98-negative-fresh99-body-world
+initial	routed	routed	12	2
+COMBAT89	combat98-negative-fresh99-floor	stock	21	21	3	5	0	999992	routed	999992	quest source: selected; location: native quest coordinates; distance: walking path; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat98-negative-fresh99-floor
+initial	routed	routed	12	2
+COMBAT89	combat98-negative-fresh99-floor	openmap-own	21	21	3	5	0	999992	routed	999992	quest source: selected; location: native quest coordinates; distance: walking path; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat98-negative-fresh99-floor
+initial	routed	routed	12	2
+COMBAT89	combat98-negative-fresh99-inverse-nil	stock	21	21	3	5	0	999992	routed	999992	quest source: selected; location: native quest coordinates; distance: walking path; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat98-negative-fresh99-inverse-nil
+initial	routed	routed	12	2
+COMBAT89	combat98-negative-fresh99-inverse-nil	openmap-own	21	21	3	5	0	999992	routed	999992	quest source: selected; location: native quest coordinates; distance: walking path; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat98-negative-fresh99-inverse-nil
+initial	routed	routed	12	2
+COMBAT89	combat98-negative-fresh99-late-hit-conflict	stock	21	21	3	5	0	999992	routed	999992	quest source: selected; location: native quest coordinates; distance: walking path; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat98-negative-fresh99-late-hit-conflict
+initial	routed	routed	12	2
+COMBAT89	combat98-negative-fresh99-late-hit-conflict	openmap-own	21	21	3	5	0	999992	routed	999992	quest source: selected; location: native quest coordinates; distance: walking path; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat98-negative-fresh99-late-hit-conflict
+initial	routed	routed	12	2
+COMBAT89	combat98-negative-fresh99-taxi	stock	19	19	3	7	0	999992	routed	999992	quest source: selected; location: unavailable; distance: walking path; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat98-negative-freshGREEN combat98-negative-fresh99-taxi stock
+GREEN combat98-negative-fresh99-taxi openmap-own
+GREEN combat98-positive-fresh99-boundary stock
+GREEN combat98-positive-fresh99-boundary openmap-own
+GREEN combat98-positive-fresh99-camera stock
+GREEN combat98-positive-fresh99-camera openmap-own
+99-taxi
+initial	routed	routed	12	2
+COMBAT89	combat98-negative-fresh99-taxi	openmap-own	19	19	3	7	0	999992	routed	999992	quest source: selected; location: native quest coordinates; distance: walking path; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat98-negative-fresh99-taxi
+initial	routed	routed	12	2
+COMBAT89	combat98-positive-fresh99-boundary	stock	0	0	3	5	0	999992	routed	999992	quest source: selected; location: unavailable; distance: walking path; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat98-positive-fresh99-boundary
+initial	routed	routed	12	2
+COMBAT89	combat98-positive-fresh99-boundary	openmap-own	0	0	3	5	0	999992	routed	999992	quest source: selected; location: unavailable; distance: walking path; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat98-positive-fresh99-boundary
+initial	routed	routed	12	2
+COMBAT89	combat98-positive-fresh99-camera	stock	0	0	3	5	0	999992	routed	999992	quest source: selected; location: unavailable; distance: walking path; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat98-positive-fresh99-camera
+initial	routed	routed	12	2
+COMBAT89	combat98-positive-fresh99-camera	openmap-own	0	0	3	5	0	999992	routed	999992	quest source: selected; location: unavailable; distance: walking path; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat98-positive-fresh99-camera
