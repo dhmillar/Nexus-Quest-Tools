@@ -812,7 +812,7 @@ end
 -- used instead when the stock anchor cannot be safely changed.
 -- This independent panel only reads successful results and does not
 -- click a stock row or trigger a search, even from a hardware event.
-local repaint
+local repaint,observe
 local function readableFinder(frame)
     return public(frame) and frame and observed(frame,"IsForbidden")==false
         and observed(frame,"CanBeAccessedInContext")==true and observed(frame,"IsProtected")==false
@@ -981,7 +981,7 @@ local function menu(button,options,getter,setter)
 end
 -- The viewport is bounded. Its row buttons are rebound to exact listing
 -- receipts, never used as identities. Scroll only through the filtered data.
-local panelWidth,rowPitch=684,44
+local panelWidth,compactWidth,rowPitch=684,392,44
 local function larger(region)
     local font,height,flags=region:GetFont()
     if public(font) and public(height) and public(flags) and type(font)=="string" and finite(height) and height>0 then
@@ -1029,14 +1029,16 @@ local function makePanel()
     stone:SetPoint("TOPLEFT",f,"TOPLEFT",5,-27)
     stone:SetPoint("BOTTOMRIGHT",f,"TOPRIGHT",-5,-147)
     themeAtlas(stone,"groupfinder-Stat-StoneBG",.12,.095,.075,1)
+    f.stone=stone;f.dividers={}
     for _,y in ipairs({-146,-barY+4}) do
         local line=f:CreateTexture(nil,"ARTWORK")
         line:SetPoint("TOPLEFT",f,"TOPLEFT",6,y)
         line:SetPoint("TOPRIGHT",f,"TOPRIGHT",-6,y)
         line:SetHeight(3)
         themeAtlas(line,"groupfinder-ScrollLine",.42,.30,.16,1)
+        f.dividers[#f.dividers+1]=line
     end
-    f.offset=1;f.rows={};f.buttons={};f.allowed={"ALL"}
+    f.compact=false;f.offset=1;f.rows={};f.buttons={};f.allowed={"ALL"}
     local function label(font,x,y)
         local l=f:CreateFontString(nil,"OVERLAY",font)
         l:SetPoint("TOPLEFT",f,"TOPLEFT",x,y)
@@ -1053,7 +1055,11 @@ local function makePanel()
     local title=f.TitleText
     title:SetText("Group Finder Filters");larger(title);title:SetTextColor(1,.82,0)
     local close=f.CloseButton
-    close:SetScript("OnClick",function() if not active() then return end;f.dismissed=true;hideOwn(f) end)
+    close:SetScript("OnClick",function()
+        if not active() then return end
+        if f.pageMode then f.pageOpen=false;hideOwn(f);observe(false)
+        else f.dismissed=true;hideOwn(f) end
+    end)
     f.subtitle=label("GameFontHighlightSmall",16,-44)
     f.subtitle:SetWidth(650);f.subtitle:SetWordWrap(false)
     local function pick(x,w)
@@ -1083,7 +1089,7 @@ local function makePanel()
     zone:SetSize(26,26);zone:SetPoint("TOPLEFT",f,"TOPLEFT",15,-110)
     zone:SetHitRectInsets(0,-64,0,0);zone:SetChecked(inZone)
     local scope=label("GameFontHighlightSmall",44,-116);scope:SetText("In Zone")
-    f.zone=zone
+    f.zone,f.scope=zone,scope
     zone:SetScript("OnClick",function(self)
         if not active() then return end
         local value=call(self.GetChecked,self)
@@ -1194,6 +1200,80 @@ local function makePanel()
     return f
 end
 
+-- Reflow the same widgets rather than shrink a desktop layout until its
+-- hit targets and type are unreadable. No replacement of listing receipts,
+-- events, radio menus, or native controls.
+local function layoutPanel(f,compact)
+    if f.compact==compact then return true end
+    if not writable(f) or call(InCombatLockdown)~=false then return false end
+    local function write(region,key,...)
+        if region==f then return ownWrite(f,key,...) end
+        if not public(region) or not region or observed(region,"IsForbidden")==true
+            or observed(region,"CanBeAccessedInContext")==false then return false end
+        if method(region,"CanChangeProtectedState") and observed(region,"CanChangeProtectedState")~=true then return false end
+        local parent=observed(region,"GetParent")
+        for _=1,3 do
+            if parent==f then return accepted(method(region,key),region,...) end
+            parent=parent and observed(parent,"GetParent")
+        end
+        return false
+    end
+    local function place(region,parent,a,x,y,w,h,relative)
+        if not write(region,"ClearAllPoints") or not write(region,"SetPoint",a,parent,relative or a,x,y) then return false end
+        if w and not write(region,"SetWidth",w) then return false end
+        if h and not write(region,"SetHeight",h) then return false end
+        return true
+    end
+    local function font(region,compactHeight)
+        -- Retain the existing font flags and original wide font size.
+        local ok,n,sz,fl=pcall(region.GetFont,region)
+        if not ok or not public(n) or not public(sz) or not public(fl) or type(n)~="string" or not finite(sz) then return false end
+        f.wideFontSizes=f.wideFontSizes or {}
+        if not f.wideFontSizes[region] then f.wideFontSizes[region]=sz end
+        return write(region,"SetFont",n,compact and compactHeight or f.wideFontSizes[region],fl or "")
+    end
+    local width=compact and compactWidth or panelWidth
+    local start=compact and 169 or 151
+    local barY=compact and 481 or 468
+    local h=535
+    if not ownWrite(f,"SetSize",width,h) then return false end
+    if not write(f.stone,"SetPoint","BOTTOMRIGHT",f,"TOPRIGHT",-5,-start+4) then return false end
+    for idx,line in ipairs(f.dividers) do
+        local y=idx==1 and -start+5 or -barY+4
+        if not write(line,"SetPoint","TOPLEFT",f,"TOPLEFT",6,y)
+            or not write(line,"SetPoint","TOPRIGHT",f,"TOPRIGHT",-6,y) then return false end
+    end
+    if not place(f.subtitle,f,"TOPLEFT",16,-44,width-34)
+        or not place(f.role,f,"TOPLEFT",15/1.2,-66/1.2,148/1.2)
+        or not place(f.class,f,"TOPLEFT",171/1.2,-66/1.2,(compact and 205 or 182)/1.2)
+        or not place(f.search,f,"TOPLEFT",compact and 15 or 364,compact and -100 or -69,compact and 256 or 304,26)
+        or not place(f.zone,f,"TOPLEFT",compact and 283 or 15,compact and -100 or -110,26,26)
+        or not place(f.scope,f,"TOPLEFT",compact and 311 or 44,compact and -106 or -116)
+        or not place(f.slider,f,"TOPRIGHT",-14,-start,16,#f.rows*rowPitch-2) then return false end
+    for i,spec in ipairs(roleTotals) do
+        local b=f.buttons[spec[1]].button
+        if not place(b,f,"TOPLEFT",compact and (12+(i-1)*123) or (122+(i-1)*185),compact and -132 or -107,compact and 120 or 176,32)
+            or not font(b:GetFontString(),12) then return false end
+    end
+    for i,b in ipairs(f.rows) do
+        if not place(b,f,"TOPLEFT",14,-start-(i-1)*rowPitch,compact and 344 or 632,rowPitch-2)
+            or not place(b.roleIcons,b,"LEFT",8,0,compact and 118 or 128)
+            or not place(b.caption,b,"LEFT",compact and 132 or 142,compact and 13 or 9,compact and 203 or 226)
+            or not place(b.location,b,"LEFT",compact and 132 or 142,compact and 0 or -9,compact and 203 or 226)
+            or not place(b.activity,b,"LEFT",compact and 132 or 380,compact and -13 or 0,compact and 203 or 244)
+            or not font(b.caption,13) or not font(b.location,11) or not font(b.activity,11) then return false end
+    end
+    if not place(f.empty,f,"TOPLEFT",19,-start-13,width-38)
+        or not place(f.summary,f,"TOPLEFT",17,-barY-9,compact and 135 or 380)
+        or not place(f.invite,f,"TOPLEFT",compact and 158 or 404,-barY,compact and 94 or 110,32)
+        or not place(f.ready,f,"TOPLEFT",compact and 257 or 522,-barY,compact and 119 or 146,32)
+        or not place(f.footer,f,"TOPLEFT",17,compact and -516 or -barY-42,width-34)
+        or not font(f.subtitle,12) or not font(f.summary,11) or not font(f.footer,11)
+        or not font(f.invite:GetFontString(),12) or not font(f.ready:GetFontString(),12) then return false end
+    f.compact=compact
+    return true
+end
+
 -- Exact stock 71619 side rail: the three actual native tabs follow the
 -- first tab, which owns one TOPLEFT -> LFGParentFrame TOPRIGHT point at
 -- (0,-60). No native script, size, parent, mouse action or result is modified.
@@ -1254,6 +1334,50 @@ restoreSideTab=function(f)
     if not ownsPoint(r.tab,r.parent,"TOPRIGHT",0,-60) then return false end
     f.sideRailReceipt=nil;return true
 end
+-- A narrow viewport may have no usable side space even after reflow.
+-- Offer an explicit independent Filters/Back button outside the measured
+-- native rail, never automatically cover the stock Browse window.
+local function hidePageButton(f)
+    if f.pageButton then hideOwn(f.pageButton) end
+end
+local function resetPage(f)
+    hidePageButton(f)
+    f.pageMode,f.pageOpen=nil,nil
+end
+local function pageButton(f,parent,ratio,rail,rightRoom,leftRoom)
+    local combat=call(InCombatLockdown)~=false
+    local width=112
+    local a,b,x="TOPLEFT","TOPRIGHT",rail/ratio
+    if rightRoom<width*ratio then
+        if leftRoom<width*ratio then return false end
+        a,b,x="TOPRIGHT","TOPLEFT",0
+    end
+    local page=f.pageButton
+    if not page then
+        if combat then return false end
+        page=CreateFrame("Button",nil,UIParent,"UIPanelButtonTemplate")
+        f.pageButton=page;hideOwn(page)
+        if not ownWrite(page,"SetSize",width,34) or not ownWrite(page,"SetFrameStrata","DIALOG") then return false end
+        page:SetScript("OnClick",function()
+            if not enabled() or not browseVisible() or not f.pageMode or f.dockOwner~=LFGParentFrame
+                or f.wasNative~=LFGBrowseFrame or call(InCombatLockdown)~=false then return end
+            f.pageOpen=not f.pageOpen
+            if not f.pageOpen then hideOwn(f) end
+            observe(true)
+        end)
+    end
+    local _,owner,relative,px,py=nativePoint(page)
+    local point=observed(page,"GetNumPoints")==1 and owner==parent and relative==b and px==x and py==0
+        and nativePoint(page)==a
+    if not point or observed(page,"GetScale")~=ratio then
+        if combat or not hideOwn(page) or not ownWrite(page,"SetScale",ratio)
+            or not ownWrite(page,"ClearAllPoints") or not ownWrite(page,"SetPoint",a,parent,b,x,0) then return false end
+    end
+    local label=f.pageOpen and "Back to Browse" or "Filters"
+    if observed(page,"GetText")~=label and (combat or not ownWrite(page,"SetText",label)) then return false end
+    if combat then return shown(page) end
+    return showOwn(page)
+end
 local function dock(f,parent)
     if not public(parent) or not parent or not writable(f)
         or observed(parent,"IsAnchoringRestricted")~=false or observed(parent,"IsAnchoringSecret")~=false then return end
@@ -1302,10 +1426,25 @@ local function dock(f,parent)
     -- actual tab can move to the outer edge or must remain in its gutter.
     local room=w-right-8-rail
     local a,b="TOPLEFT","TOPRIGHT"
-    if room<panelWidth*ratio*.65 and left-8>room then
+    if room<compactWidth*ratio*.90 and left-8<compactWidth*ratio*.90 then
+        -- The user must explicitly open the compact page; no native write.
+        if not restoreSideTab(f) or f.sideRailReceipt then hidePageButton(f);return end
+        if math.min(ratio,height*ratio/535,(top-8)/535,(right-left)/compactWidth)<ratio*.90 then hidePageButton(f);return end
+        f.pageMode=true
+        if not pageButton(f,parent,ratio,rail,room,left-8) then hidePageButton(f);return end
+        f.dockOwner=parent
+        if not f.pageOpen then hideOwn(f);return "pageClosed" end
+        a,b="TOPLEFT","TOPLEFT"
+        room=(right-left)
+    else
+        resetPage(f)
+    end
+    if not f.pageMode and room<compactWidth*ratio*.9 and left-8>room then
         room=left-8;a,b="TOPRIGHT","TOPLEFT"
     end
-    local scale=math.min(ratio,height*ratio/535,room/panelWidth,(top-8)/535)
+    local compact=f.pageMode or room<panelWidth*ratio*.90
+    local width=compact and compactWidth or panelWidth
+    local scale=math.min(ratio,height*ratio/535,room/width,(top-8)/535)
     if not finite(scale) or scale<=0 then restoreSideTab(f);return end
     local function attached(x)
         if observed(f,"GetNumPoints")~=1 then return false end
@@ -1314,12 +1453,16 @@ local function dock(f,parent)
     end
     local function position(x)
         local actual=observed(f,"GetScale")
-        if not attached(x) or not finite(actual) or math.abs(actual-scale)>.0001 then
+        if not f.normalStrata then f.normalStrata=observed(f,"GetFrameStrata") end
+        local strata=f.pageMode and "DIALOG" or f.normalStrata
+        if f.compact~=compact or not attached(x) or not finite(actual) or math.abs(actual-scale)>.0001
+            or observed(f,"GetFrameStrata")~=strata then
             if combat then return end
             -- Hide before changing either frame's geometry, so even a
             -- refused relocation can never paint over the native rail.
             if not hideOwn(f) then return end
-            if not ownWrite(f,"SetScale",scale) then return end
+            if not layoutPanel(f,compact) or not ownWrite(f,"SetScale",scale) then return end
+            if strata and observed(f,"GetFrameStrata")~=strata and not ownWrite(f,"SetFrameStrata",strata) then return end
             actual=observed(f,"GetScale")
             if not finite(actual) or math.abs(actual-scale)>.0001 then return end
             if not attached(x) then
@@ -1329,8 +1472,12 @@ local function dock(f,parent)
         end
         return true
     end
+    if f.pageMode then
+        if not position(0) or not browseVisible() then return end
+        f.dockOwner=parent;return true
+    end
     if a=="TOPLEFT" and movable then
-        local x=panelWidth*scale/railScale
+        local x=width*scale/railScale
         if position(0) then
             local setter=writableTab(first,parent)
             if setter and (ownsPoint(first,parent,"TOPRIGHT",0,-60)
@@ -1367,7 +1514,7 @@ local function dock(f,parent)
             if finite(ts) and ts>0 and finite(tr) then rail=math.max(rail,tr*ts/us-right+8*ratio) end
         end
         room=w-right-8-rail
-        scale=math.min(scale,room/panelWidth)
+        scale=math.min(scale,room/width)
     end
     if not finite(scale) or scale<=0 or not position(a=="TOPLEFT" and rail/scale or 0) then return end
     if not public(LFGParentFrame) or parent~=LFGParentFrame or not browseVisible() then return end
@@ -1554,7 +1701,7 @@ repaint=function(force)
     f.footer:SetText("Select a player to invite or ask to join.")
 end
 
-local function observe(force)
+observe=function(force)
     if not enabled() then return end
     local browse,category,raid,categoryState=knownBrowse()
     if not browse then
@@ -1568,7 +1715,7 @@ local function observe(force)
                 clearListingSelection(panel)
                 for _,row in ipairs(panel.rows) do retireListingRow(row,panel) end
             end
-            hideOwn(panel);restoreSideTab(panel);panel.sideRailDenied=nil;panel.dockOwner=nil
+            hideOwn(panel);resetPage(panel);restoreSideTab(panel);panel.sideRailDenied=nil;panel.dockOwner=nil
         end
         return
     end
@@ -1577,6 +1724,7 @@ local function observe(force)
         panel=makePanel()
     end
     local f=panel
+    if f.wasNative and f.wasNative~=browse or f.dockOwner and f.dockOwner~=LFGParentFrame then resetPage(f) end
     local changed=f.observedCategory~=category or f.wasNative~=browse or f.categoryState~=categoryState
         or f.dockOwner~=LFGParentFrame
     if f.wasNative~=browse or categoryState=="unsupported" then f.hadSupported=nil end
@@ -1594,7 +1742,9 @@ local function observe(force)
     -- Dungeons switches to Raids. Keep the filter shell and choices open,
     -- but never keep the old results or their actions during the gap.
     if (category or categoryState=="loading" and f.hadSupported) and not f.dismissed then
-        if not dock(f,LFGParentFrame) then hideOwn(f);f.dockOwner=nil;return end
+        local docked=dock(f,LFGParentFrame)
+        if not docked then hideOwn(f);hidePageButton(f);f.dockOwner=nil;return end
+        if docked=="pageClosed" then return end
         local wasShown=shown(f)
         if not wasShown then showOwn(f) end
         -- The existing three-second expiry used by repaint must also
@@ -1608,7 +1758,7 @@ local function observe(force)
         if force or changed or stateChanged or not wasShown or expired then repaint(true) end
     else
         if shown(f) then repaint(true);hideOwn(f) end
-        restoreSideTab(f);f.sideRailDenied=nil
+        resetPage(f);restoreSideTab(f);f.sideRailDenied=nil
     end
 end
 local enableHint="Select Enable LFG Filters in NQT Settings under General."
@@ -1617,7 +1767,7 @@ function AT.OpenDungeonFinderTools()
     if not enabled() then AT.Say(enableHint);return end
     if not knownBrowse() then AT.Say("Open Browse in Group Finder to show filters.");return end
     if not panel then panel=makePanel() end
-    panel.dismissed=nil;panel.sideRailDenied=nil
+    panel.dismissed=nil;panel.sideRailDenied=nil;panel.pageOpen=true
     if wakeWatch then wakeWatch() end
     observe(true)
 end
@@ -1678,7 +1828,7 @@ local function observeParentHooks()
                     if current~=self or currentProvider~=record.provider then return end
                     local actual=observed(self,"IsShown")
                     if actual~=(event=="OnShow") then return end
-                    if event=="OnHide" and panel and panel.dockOwner==self then hideOwn(panel) end
+                    if event=="OnHide" and panel and panel.dockOwner==self then hideOwn(panel);resetPage(panel) end
                     ticket.observed=true
                     wakeWatch()
                 end)
@@ -1845,7 +1995,7 @@ function AT.RefreshDungeonFinderTools()
         if watch then stopWatch() end
         clock,dirty,lastBrowseCategory=0,false,nil
         local f=panel
-        if f then hideOwn(f);restoreSideTab(f);f.sideRailDenied=nil end
+        if f then hideOwn(f);resetPage(f);restoreSideTab(f);f.sideRailDenied=nil end
         if f and not f.paused then
             f.paused=true
             -- Retain choices only. A listing ID can be reused by a new search.

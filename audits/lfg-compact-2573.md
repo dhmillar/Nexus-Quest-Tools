@@ -1,0 +1,15 @@
+# LFG .2572 compact usability follow-up (offline candidate, not released)
+
+Exact .2572 runtime SHA256 8f19687e1924ea6cb04959ac2f5a53764d5b7da6b1297220c0416f6a4671c4ba, candidate c306912250c49e5d405ee6c55a1b72eecac3519fa96b094bcfdc4f7c76b18b64. One runtime source changed, DungeonFinderTools.lua: 1910 → 2060 lines, +169/-19.
+
+Native 71619 geometry provenance and existing presentation safety: see ../../nqt-lfg2572-candidate/audits/lfg-dock-2572.md (same baseline/source pins). Measurements are scaled UI units in a modeled 950x720 viewport, native 458x535, scale 1, native rail 68 including artwork margin. Role/class dropdown height modeled from 22-unit native-template geometry at own dropdown scale 1.2; actual hit dimensions depend on native frame template and user's client scale.
+
+| Native placement | Baseline panel footprint/scale | Baseline role/class, search, count button heights | Candidate panel footprint/scale | Candidate role/class, search, count heights |
+|---|---|---|---|---|
+| x=20 ordinary | 396x309.7 / .579 | 15.28, 15.05, 18.53 | 392x535 / 1 | 26.4, 26, 32 |
+| x=20 protected/refused | same baseline size, x=546 gutter | same | 392x535 / 1, x=546 gutter | 26.4, 26, 32 |
+| x=246 | 238x186.2 / .348, left x=8 | 9.19, 9.05, 11.13 | 392x535 / 1 explicit page x=246, not auto displayed | 26.4, 26, 32 |
+
+The narrow compact right panel rearranges existing role/class dropdowns, search, zone, clickable role counts, seven list rows and contact buttons; same listing filters, receipt semantics and native permissions. Native tab relocation eligibility remains unchanged. Compact page threshold is insufficient side width for readable 392-unit panel. In that case, only an NQT-created 112x34 Filters launcher appears outside the measured native rail when there is room, with no automatic coverage of stock Browse. Explicit user click opens an NQT-owned compact page contained horizontally inside native parent, DIALOG strata, stock tabs remain visible/disjoint. Back to Browse and X hide page and give native content back; native tab switch closes page and launcher, returning to Browse requires a fresh click. If insufficient viewport room for readable page and launcher, no illegible page is shown. Native stock actions, frames and handlers are unmodified in page mode. No native client or PC activity.
+
+Validation: exact baseline fails red-exact.log (pointer rect usability) and red-exactcenter.log (explicit page opt-in). green.log records 17 cases: 14 main and 3 supplemental. Model calls actual addon Init, watches actual event-driven scripts, role/class menu actions, Tank/DPS/Healer buttons, search edits, real listing row paint, native handler identity/dispatch, close, reopen, Listing/Who/Browse handoffs, disable, transitions, protection/denial receipts. All six exact 950 geometry cases satisfy effective control widths ≥90 and heights ≥24, visual centers don't intersect other controls, page launcher no overlap with native tabs; native click handlers remain unchanged and callable. Actual client native text/clipping/strata/hit geometry not established. Lua 5.1 syntax check passed. Not published, not installed.

@@ -1,1141 +1,517 @@
 --- a/NQT/FlightCountdown.lua
 +++ b/NQT/FlightCountdown.lua
-@@ -478,13 +478,16 @@
-     local unit=trip.crossing and "SINCE LOAD" or trip.partial and not trip.resumed and "SINCE RELOAD" or "ELAPSED"
-     local note
-     local hasCountdown=trip.duration and elapsed<trip.duration and not trip.early
-+    local exceeded=trip.duration and elapsed>=trip.duration and not trip.early
-     if trip.early then
-         note="Early landing requested"
-     elseif hasCountdown then
-         seconds=trip.duration-elapsed
-         value=1-elapsed/trip.duration
-         unit=(trip.observedETA or trip.community or trip.departureObserved==false or trip.speedVerifiedLate) and "EST. TIME LEFT" or "TIME LEFT"
--        if trip.timingKind=="compatible" then
-+        if trip.restoredReload then
-+            note="Flight countdown restored after reload"
-+        elseif trip.timingKind=="compatible" then
-             note=trip.departureObserved==false and "Prior build; departure estimated"
-                 or "Prior-build route estimate"
-         elseif trip.departureObserved==false then
-@@ -510,9 +513,11 @@
-         else
-             note="Previous rides"
-         end
--    elseif trip.duration then
--        -- An exhausted observation is neither a live ETA nor evidence of
--        -- arrival. Keep elapsed time and the taxi lifecycle intact.
-+    elseif exceeded then
-+        -- Show the overrun relative to the known estimate, not a misleading
-+        -- fresh elapsed-only timer. Native arrival still owns termination.
-+        seconds=elapsed-trip.duration
-+        unit="OVER ESTIMATE"
-         note="Still in flight"
-     elseif trip.crossing then
-         note="Flight continued after loading"
-@@ -544,7 +549,7 @@
-     end
-     local whole=math.max(0,hasCountdown and math.ceil(seconds) or math.floor(seconds))
-     local prefix=hasCountdown and (unit=="EST. TIME LEFT" and "~" or "")
--        or (unit=="SINCE LOAD" and "Since load " or unit=="SINCE RELOAD" and "Since reload " or "Elapsed ")
-+        or (exceeded and "Over +" or unit=="SINCE LOAD" and "Since load " or unit=="SINCE RELOAD" and "Since reload " or "Elapsed ")
-     if not setText(widgets.time,prefix..textTime(whole)) then
-         unavailableDisplay();return
-     end
-@@ -678,7 +683,81 @@
-     end
- end
- 
--local function endTrip()
-+-- Save only positively observed, same-character display data. The saved
-+-- receipt carries no native action, frame pointer or recording key.
-+function nativeSelection.clearActiveRide()
-+    nativeSelection.savedAtLeave,nativeSelection.savedAtLogout=nil,nil
-+    if type(NQT.char)=="table" then NQT.char.foreverTaxiActiveRide=nil end
-+end
-+function nativeSelection.activeName(v)
-+    return not (type(issecretvalue)=="function" and issecretvalue(v))
-+        and type(v)=="string" and #v>0 and #v<=160 and v~="INVALID"
-+end
-+function nativeSelection.activeTime(v)
-+    return not (type(issecretvalue)=="function" and issecretvalue(v))
-+        and type(v)=="number" and v==v and v>=0 and v<math.huge
-+end
-+function nativeSelection.clockKind(reader)
-+    if reader==GetTimePreciseSec then return "precise" end
-+    if reader==GetTime then return "ordinary" end
-+end
-+function nativeSelection.saveActiveRide(ride,t,reader,force)
-+    local char=NQT.char
-+    if not (currentBuild and build=="71619" and enabled() and type(char)=="table"
-+        and ride and ride.confirmed and not ride.cancelled and not ride.early and not ride.dismissed
-+        and not ride.absent and not ride.ownerGap and not ride.arrivalUnknown and not ride.gainedAt
-+        and not ride.clockInvalid and ride.booking and onTaxi()==true
-+        and nativeSelection.activeName(ride.fromName) and nativeSelection.activeName(ride.toName)
-+        and nativeSelection.activeTime(ride.since) and nativeSelection.activeTime(t)
-+        and t>=ride.since and t-ride.since<=5500 and ride.clockReader==reader) then return false end
-+    local guid,side,wall=safe(UnitGUID,"player"),faction(),safe(GetServerTime)
-+    if not (type(guid)=="string" and guid~="" and side and nativeSelection.activeTime(wall)
-+        and ride.booking.guid==guid and ride.booking.side==side and rawequal(ride.booking.character,char)
-+        and rawequal(ride.booking.settings,NQT.db)) then return false end
-+    local kind=nativeSelection.clockKind(reader)
-+    if not kind then return false end
-+    local old=char.foreverTaxiActiveRide
-+    if not force and type(old)=="table" and old.guid==guid and old.side==side and old.since==ride.since
-+        and old.fromName==ride.fromName and old.toName==ride.toName and old.duration==ride.duration
-+        and old.timingKind==ride.timingKind and old.factor==ride.factor and old.tbd==(ride.suppliedBase==false)
-+        and nativeSelection.activeTime(old.seen) and t>=old.seen and t-old.seen<5 then return true end
-+    char.foreverTaxiActiveRide={version=1,build=build,guid=guid,side=side,clock=kind,
-+        since=ride.since,seen=t,wall=wall,fromName=ride.fromName,toName=ride.toName,
-+        duration=nativeSelection.activeTime(ride.duration) and ride.duration>0 and ride.duration<=5400 and ride.duration or nil,
-+        timingKind=type(ride.timingKind)=="string" and ride.timingKind or nil,
-+        factor=(ride.factor==1 or ride.factor==1/1.2) and ride.factor or nil,tbd=ride.suppliedBase==false}
+@@ -910,7 +910,7 @@
+                 trip.key = trip.side and factor and chain and id(tonumber(build))
+                     and table.concat({build, trip.side, boost, chain}, ":") or nil
+                 if not trip.key and build=="71619" and trip.suppliedEndpoints==true and trip.booking
+-                    and sameBookingOwner(trip.booking) and factor and id(trip.from) and id(trip.to)
++                    and sameBookingOwner(trip.booking) and not trip.modernDisplayOnly and factor and id(trip.from) and id(trip.to)
+                     and trip.from~=trip.to and not chain then
+                     trip.endpointOnly=true
+                     trip.key=table.concat({build,trip.side,boost,"endpoint",trip.from..">"..trip.to},":")
+@@ -1061,7 +1061,52 @@
+ -- the existing open-map snapshot. Both endpoint slots of each leg must be
+ -- readable and connect in order. Neither display names nor a guessed hop
+ -- (including an inferred final destination) can qualify this source.
+-local function exactObservedChain(slots, originSlot, lastSlot, legs, legRows)
++-- The native modern FlightMap draws its route from numbered numeric
++-- C_TaxiMap rows. Classic slot names/count are supplementary, not the
++-- authority for that surface. A populated conflicting legacy read
++-- invalidates this path; ordinary missing data does not.
++function nativeSelection.modernRow(slots,index)
++    local row=slots[index]
++    if not row or not row.ordinary or (row.state~=0 and row.state~=1 and row.state~=2) then return false end
++    local name,nr=ordinaryRead(TaxiNodeName,index)
++    local kind,kr=ordinaryRead(TaxiNodeGetType,index)
++    if not nr or not kr then return false end
++    if name~=nil and name~="" and name~="INVALID" and
++        (type(name)~="string" or name~=row.name and row.name:match("^[^,]+")~=name) then return false end
++    if kind~=nil and kind~="NONE" then
++        if row.state==0 and kind~="CURRENT" or row.state==1 and kind~="REACHABLE"
++            or row.state==2 and kind~="DISTANT" and kind~="UNREACHABLE" then return false end
++    end
 +    return true
 +end
-+function nativeSelection.reloadRide(t,reader,taxiReader)
-+    local char=NQT.char
-+    local r=type(char)=="table" and char.foreverTaxiActiveRide
-+    local guid,side,wall=safe(UnitGUID,"player"),faction(),safe(GetServerTime)
-+    local clockKind=nativeSelection.clockKind(reader)
-+    if not (currentBuild and build=="71619" and enabled() and type(r)=="table" and r.version==1
-+        and r.build==build and type(guid)=="string" and guid~="" and r.guid==guid and side==r.side
-+        and (side=="Alliance" or side=="Horde") and clockKind and r.clock==clockKind
-+        and nativeSelection.activeName(r.fromName) and nativeSelection.activeName(r.toName)
-+        and nativeSelection.activeTime(r.since) and nativeSelection.activeTime(r.seen) and nativeSelection.activeTime(r.wall)
-+        and nativeSelection.activeTime(wall) and nativeSelection.activeTime(t) and r.since<=r.seen and r.seen<=t
-+        and t-r.since<=5500 and t-r.seen<=180 and wall>=r.wall
-+        and math.abs((t-r.seen)-(wall-r.wall))<=4
-+        and (r.duration==nil or nativeSelection.activeTime(r.duration) and r.duration>0 and r.duration<=5400)
-+        and (r.factor==nil or r.factor==1 or r.factor==1/1.2)
-+        and type(r.tbd)=="boolean") then return end
-+    local kinds={supplied=true,["supplied-endpoint"]=true,mixed=true,legs=true,compatible=true,
-+        ["speed-normalized"]=true,endpoint=true,measured=true,estimated=true}
-+    if safe(taxiReader,"player")~=true then return end
-+    local restored={since=r.since,confirmed=true,restoredReload=true,departureObserved=false,
-+        fromName=r.fromName,toName=r.toName,side=side,duration=r.duration,
-+        timingKind=kinds[r.timingKind] and r.timingKind or nil,community=true,
-+        factor=r.factor,booking={guid=guid,side=side,character=char,settings=NQT.db},
-+        clockReader=reader,taxiReader=taxiReader,lastClock=t,ownerAt=t,
-+        guidReader=UnitGUID,sideReader=UnitFactionGroup}
-+    if r.tbd then restored.suppliedBase=false end
-+    return restored
-+end
-+local function endTrip(preserveActive)
-+    if not preserveActive then nativeSelection.clearActiveRide() end
-     trip, pending, dormant, unidentifiedAt, resumeProbe, unidentifiedReader,unidentifiedTaxi = nil, nil, nil, nil, nil,nil,nil
-     hideEndedDisplay(nil)
-     taxiCompatibility(false)
-@@ -704,6 +783,24 @@
-     if not t or not enabled() then endTrip(); return end
-     local taxiReader=UnitOnTaxi
-     local taxi = safe(taxiReader,"player")
-+    if resumeProbe and resumeProbe.reloadReceipt then
-+        -- Initial UI-reload state may briefly report ordinary ground before
-+        -- the taxi state settles. Never paint until a fresh positive sample;
-+        -- no user booking or control-return event may inherit this receipt.
-+        if taxi==false then
-+            if t-resumeProbe.at>1.5 then endTrip() end
-+            return
++local function exactObservedChain(slots, originSlot, lastSlot, legs, legRows, modern)
++    if modern then
++        -- Every actual native modern hop must explicitly identify both
++        -- numeric chart rows; no missing leg, inferred waypoint, or
++        -- synthetic itinerary receives a duration or learned key.
++        local order,seen={},{}
++        for i=1,legs do
++            local a,ar=ordinaryRead(TaxiGetNodeSlot,lastSlot,i,true)
++            local d,dr=ordinaryRead(TaxiGetNodeSlot,lastSlot,i,false)
++            if not ar or not dr or not id(a) or not id(d)
++                or not nativeSelection.modernRow(slots,a) or not nativeSelection.modernRow(slots,d)
++                or (i==1 and a~=originSlot or i>1 and a~=order[i])
++                or (i==legs and d~=lastSlot or i<legs and slots[d].state==0) then return end
++            order[i],order[i+1]=a,d
 +        end
-+        if taxi==true then
-+            local restored=nativeSelection.reloadRide(t,source,taxiReader)
-+            if restored then
-+                trip, resumeProbe, pending, dormant, unidentifiedAt=restored,nil,nil,nil,nil
-+            else
-+                nativeSelection.clearActiveRide()
-+                resumeProbe.reloadReceipt=nil
++        local chain,total={},legRows and 0
++        for i,index in ipairs(order) do
++            local node=slots[index].id
++            if seen[node] then return end
++            seen[node]=true;chain[i]=node
++            if i>1 and total then
++                local from=legRows[chain[i-1]]
++                local seconds=from and from[node]
++                total=minutes(seconds) and total+seconds or nil
 +            end
 +        end
++        return table.concat(chain,">"),total and minutes(total) and total or nil
 +    end
-     if not trip and pending and (pending.requestClock and pending.requestClock~=source or pending.requestTaxi and pending.requestTaxi~=taxiReader) then
-         -- The selected route remains a historical request, but its age
-         -- and any departure timestamp now belong to another clock.
-@@ -920,6 +1017,9 @@
-             and (earlyAttemptFn~=TaxiRequestEarlyLanding or not earlyAttemptAt or t-earlyAttemptAt>=3) then
-             getEarlyHook(t)
-         end
-+        -- A small display-only receipt, updated only when changed or five
-+        -- seconds have passed. No learned sample is valid through a reload.
-+        nativeSelection.saveActiveRide(trip,t,source,false)
-         -- The first drawable frame may follow a stall. since already
-         -- holds the departure witness; sample the display at frame time.
-         draw(t)
-@@ -1132,7 +1232,8 @@
- -- ordered slot receipt before booking clears the board; never route-plan.
- function nativeSelection.routeOrder(names, master, destination, count, allowSingle)
-     local n,ok=ordinaryRead(GetNumRoutes,destination)
--    if not ok or not id(n) then return end
-+    if not ok then return end
-+    if not id(n) then return nil,false,n==nil or n==0 end
-     if n==1 then
-         if not allowSingle then return end
-         -- This weaker chart only earns a name-bound display estimate if
-@@ -1140,7 +1241,10 @@
-         local a,ar=ordinaryRead(TaxiGetNodeSlot,destination,1,true)
-         local d,dr=ordinaryRead(TaxiGetNodeSlot,destination,1,false)
-         if ar and dr and a==master and d==destination then return {master,destination},true end
--        return nil,true
-+        -- Ordinary missing values, not contradictory or secret slots,
-+        -- may support a display-only *endpoint* time from the workbook.
-+        return nil,true,ar and dr and (a==nil or a==0 or a==master)
-+            and (d==nil or d==0 or d==destination)
-     end
-     if n>32 or n>=count then return nil,true end
-     local order={[1]=master,[n+1]=destination}
-@@ -1226,14 +1330,23 @@
-     -- ID is independent optional evidence. Partial map rows can bind an
-     -- exact ordinary slot without requiring every other node/hop to load.
-     -- If no ID is proven, the label is still valid, but never learn an ETA.
--    local proofRows,projection
-+    local proofRows,projection,emptyChart
-     local ordinaryChart=true
-     local api=C_TaxiMap
-     if id(chart) and type(api)=="table" then
-         local rows,ok=ordinaryRead(api.GetAllTaxiNodes,chart)
--        if ok and type(rows)=="table" and #rows<=512 then
--            if #rows>0 then proofRows=rows
--            else proofRows,projection=classicBoardRows(chart) end
-+        if ok and (rows==nil or type(rows)=="table" and #rows<=512) then
-+            if rows and next(rows)~=nil then proofRows=rows
-+            else
-+                proofRows,projection=classicBoardRows(chart)
-+                if not proofRows then
-+                    local registry,read=ordinaryRead(api.GetTaxiNodesForMap,chart)
-+                    -- Explicitly empty ordinary numeric providers do not
-+                    -- contradict the visible native CURRENT/REACHABLE labels.
-+                    -- An unreadable or positive rejected registry is NOT empty.
-+                    emptyChart=read and (registry==nil or type(registry)=="table" and next(registry)==nil)
-+                end
+     local count = safe(NumTaxiNodes)
+     if not id(count) or count > 512 or originSlot > count or lastSlot > count
+         or legs > count - 1 or slots[originSlot].state ~= 0 or slots[lastSlot].state ~= 1
+@@ -1664,23 +1709,41 @@
+     if not (legRows and legRows[origin]) then legRows = nil end
+     local incomplete
+     local nativeCount=safe(NumTaxiNodes)
++    local modernCount,modernCountRead=ordinaryRead(NumTaxiNodes)
++    local modernMap=build=="71619" and currentBuild and not classicProjection
++        and not duplicateNode and FlightMapFrame
++        and safe(FlightMapFrame.IsShown,FlightMapFrame)==true and safe(getMap,FlightMapFrame)==map
++        and modernCountRead and (modernCount==nil or modernCount==0 or id(modernCount) and modernCount<=512)
++        and slots[originSlot].state==0 and nativeSelection.modernRow(slots,originSlot)
+     for slot, dst in pairs(slots) do
+         if (not expected or slot==expected.slot or retry and retry[slot]) and dst.id ~= origin
+             and (dst.state == 1 or safe(TaxiNodeGetType, slot) == "REACHABLE") then
+             local n,readable=ordinaryRead(GetNumRoutes,slot)
+             local partial
++            local modern=modernMap and dst.state==1 and nativeSelection.modernRow(slots,slot)
++                and (not id(modernCount) or originSlot<=modernCount and slot<=modernCount)
++            if modern and readable and (n==nil or n==0) then
++                -- Ordinary cold modern route count: exact faction/direction
++                -- endpoint row may supply a clearly labeled nominal ETA,
++                -- never a recording key for undisclosed legs.
++                dst.suppliedEndpoints,dst.modernDisplayOnly=true,true
 +            end
-         else ordinaryChart=false end
-     end
-     -- Complete, ordinary rows on a sparse chart can witness that a
-@@ -1272,18 +1385,20 @@
-         character=NQT.char,settings=NQT.db,side=side,guid=guid,taxiFrame=TaxiFrame,flightFrame=FlightMapFrame,
-         mapReader=mapReader,fallbackReader=GetTaxiMapID,api=api,reader=api and api.GetAllTaxiNodes,classicProjection=projection,
-         nodeType=TaxiNodeGetType,nodeName=TaxiNodeName,nodeCount=NumTaxiNodes,routeCount=GetNumRoutes,nodeSlot=TaxiGetNodeSlot}
--    local routes,multi,partialSingle={},{},{}
-+    local routes,multi,partialSingle,nominalEndpoint={},{},{},{}
-     if ordinaryChart then
-         for slot,r in pairs(names) do
-             if r.type=="REACHABLE" and (not selectedSlot or slot==selectedSlot) then
--                local allowSingle=coherent and (not id(names[master].id) or not id(r.id))
--                local order,known=nativeSelection.routeOrder(names,master,slot,count,allowSingle)
-+                local allowSingle=(coherent or emptyChart) and (not id(names[master].id) or not id(r.id))
-+                local order,known,missing=nativeSelection.routeOrder(names,master,slot,count,allowSingle)
-                 routes[slot]=order;multi[slot]=known
-                 partialSingle[slot]=allowSingle and order and #order==2 or nil
--            end
--        end
--    end
--    nativeSelection.board={booking=b,slots=names,routes=routes,multi=multi,partialSingle=partialSingle,at=t,generation=nativeSelection.generation}
-+                nominalEndpoint[slot]=(coherent or emptyChart) and missing==true or nil
-+            end
-+        end
-+    end
-+    nativeSelection.board={booking=b,slots=names,routes=routes,multi=multi,partialSingle=partialSingle,
-+        nominalEndpoint=nominalEndpoint,at=t,generation=nativeSelection.generation}
-     if nativeSelection.hookLegacyButtons then nativeSelection.hookLegacyButtons(names) end
- end
- function nativeSelection.selected(slot,t,source)
-@@ -1302,7 +1417,27 @@
-         if not ok or type(name)=="string" and name~="INVALID" and name~="" and name~=d.name then return end
-     end
-     local order=nativeSelection.confirmRoute(b,slot)
--    return a,d,b.booking,b.slots,order,b.multi and b.multi[slot]==true,order and b.partialSingle and b.partialSingle[slot]==true
-+    local nominal=b.nominalEndpoint and b.nominalEndpoint[slot]==true
-+    if nominal then
-+        local function unchanged(i,row)
-+            local name,read=ordinaryRead(TaxiNodeName,i)
-+            local kind,readKind=ordinaryRead(TaxiNodeGetType,i)
-+            return read and readKind and (name==nil or name=="" or name=="INVALID" or name==row.name)
-+                and (kind==nil or kind=="NONE" or kind==row.type)
-+        end
-+        local n,read=ordinaryRead(GetNumRoutes,slot)
-+        -- An ordinary close may erase the route. A later positively
-+        -- contradictory active route or endpoint must not earn a fallback.
-+        nominal=unchanged(b.booking.masterSlot,a) and unchanged(slot,d) and read
-+            and (n==nil or n==0 or n==1 and boardOpen==true)
-+        if nominal and n==1 then
-+            local x,xr=ordinaryRead(TaxiGetNodeSlot,slot,1,true)
-+            local y,yr=ordinaryRead(TaxiGetNodeSlot,slot,1,false)
-+            nominal=xr and yr and (x==nil or x==0 or x==b.booking.masterSlot)
-+                and (y==nil or y==0 or y==slot)
-+        end
-+    end
-+    return a,d,b.booking,b.slots,order,b.multi and b.multi[slot]==true,order and b.partialSingle and b.partialSingle[slot]==true,nominal
- end
- -- A classic board can legitimately expose only native names. If there is
- -- no chart identity at all, compare the two actual ordinary labels to the
-@@ -1334,7 +1469,11 @@
- function nativeSelection.nameEstimate(a,d,slots,side,directOnly)
-     if safe(GetLocale)~="enUS" or type(NQT.ForeverSuppliedTaxiRows)~="table" then return end
-     local from,to=nativeSelection.uniqueName(a,slots,side),nativeSelection.uniqueName(d,slots,side)
--    if not from or not to or from==to then return end
-+    if not from or not to or from==to or a.idConflict or d.idConflict then return end
-+    if type(NQT.GetSuppliedTaxiNameNode)=="function" then
-+        local aID,dID=NQT.GetSuppliedTaxiNameNode(side,from),NQT.GetSuppliedTaxiNameNode(side,to)
-+        if id(a.id) and id(aID) and a.id~=aID or id(d.id) and id(dID) and d.id~=dID then return end
-+    end
-     local value,priority,matched,leg=nil,0,false,false
-     for _,r in ipairs(NQT.ForeverSuppliedTaxiRows) do
-         if (r[2]==side or r[2]=="Neutral") and (r[3]==a.name or r[3]==from)
-@@ -2041,6 +2180,16 @@
-     return prior,nil,{at=t,proof=proof,chart=proof.map}
- end
- 
-+function nativeSelection.bindSuppliedAtSelection(tr)
-+    if not (build=="71619" and tr and tr.booking and sameBookingOwner(tr.booking)
-+        and tr.side==faction() and id(tr.from) and id(tr.to) and tr.from~=tr.to
-+        and (tr.chain or not tr.namedLegs) and type(NQT.GetSuppliedTaxiEstimate)=="function") then return end
-+    local base,kind,row=NQT.GetSuppliedTaxiEstimate(tr.side,tr.from,tr.to,tr.chain,tr.suppliedEndpoints==true)
-+    if base~=nil then
-+        tr.suppliedBase,tr.suppliedKind,tr.suppliedRow=base,kind,row
-+        tr.suppliedEndpointOnly=tr.chain==nil and kind=="endpoint"
-+    end
-+end
- local function take(slot)
-     loadingRide=nil
-     local status=statusColdBooking
-@@ -2065,10 +2214,10 @@
-     if not id(slot) then return end
-     if not t then t,source=clock() end
-     if not t then return end
--    local fallbackFrom,fallbackTo,fallbackProof,fallbackSlots,fallbackOrder,fallbackMulti,fallbackSingle=nativeSelection.selected(slot,t,source)
-+    local fallbackFrom,fallbackTo,fallbackProof,fallbackSlots,fallbackOrder,fallbackMulti,fallbackSingle,fallbackEndpoint=nativeSelection.selected(slot,t,source)
-     local fullBefore=current or status and status.board
-     local function partialSingleUsable()
--        if not fallbackSingle then return false end
-+        if not (fallbackSingle or fallbackEndpoint) then return false end
-         if not fullBefore then return true end
-         -- A previous richer snapshot may have been complete for another
-         -- destination, but not this selected slot. Do not override a
-@@ -2104,10 +2253,12 @@
-                 pending.suppliedBase,pending.namedLegs,pending.suppliedKind=named,true,kind
-                 if fallbackSingle then pending.suppliedEndpointOnly=true end
-             end
--        elseif not fallbackMulti and not exact and not fullBefore and not id(fallbackProof.map) then
-+        elseif not exact and (fallbackEndpoint and (not fullBefore or partialSingleUsable())
-+            or not fallbackMulti and not fullBefore and not id(fallbackProof.map)) then
-             pending.suppliedBase=nativeSelection.nameEstimate(fallbackFrom,fallbackTo,fallbackSlots,fallbackProof.side)
-             pending.suppliedEndpointOnly=pending.suppliedBase~=nil
-         end
-+        nativeSelection.bindSuppliedAtSelection(pending)
-         current,dormant,resumeProbe=nil,nil,nil
-         nativeSelection.board=nil
-         -- Actual boarding still requires native UnitOnTaxi true. The
-@@ -2201,6 +2352,7 @@
-         if recovered then pending.chain,pending.legEstimate=recovered,estimate
-         elseif named~=nil then pending.suppliedBase,pending.namedLegs,pending.suppliedKind=named,true,kind end
-     end
-+    nativeSelection.bindSuppliedAtSelection(pending)
-     current, dormant, resumeProbe = nil, nil, nil
-     nativeSelection.board=nil
-     armTicks()
-@@ -2302,6 +2454,35 @@
-     if not exact or type(issecretvalue)=="function" and issecretvalue(mapped) or not rawequal(mapped,pin)
-         or safe(getMap,owner)~=FlightMapFrame then return end
-     return slot,node,name
-+end
-+-- 71619's native FlightPointPin_OnMouseEnter calls the data provider's
-+-- HighlightRouteToPin, which reads the actual native ordered route.
-+-- A route may only settle when that tooltip/preview is built. Observe
-+-- that positively matched pin AFTER the ordinary native hover, before
-+-- TakeTaxiNode can clear the map. Never generate a click or invoke a
-+-- protected booking function.
-+function nativeSelection.observePinHover(pin)
-+    if type(pin)~="table" or type(issecretvalue)=="function" and issecretvalue(pin) then return end
-+    if not (currentBuild and build=="71619" and enabled() and boardOpen==true
-+        and onTaxi()==false and safe(pin and pin.IsVisible,pin)==true) then return end
-+    local slot,node,name=pinIdentity(pin)
-+    if not slot or safe(TaxiNodeGetType,slot)~="REACHABLE" then return end
-+    local label=safe(TaxiNodeName,slot)
-+    if type(label)~="string" or (label~=name and name:match("^[^,]+")~=label) then return end
-+    local t,reader=clock()
-+    if not t then return end
-+    local last=nativeSelection.pinHoverSeen
-+    if last and last.generation==nativeSelection.generation and rawequal(last.pin,pin)
-+        and last.slot==slot and last.reader==reader and t>=last.at and t-last.at<=.01 then return end
-+    nativeSelection.pinHoverSeen={generation=nativeSelection.generation,pin=pin,slot=slot,reader=reader,at=t}
-+    nativeSelection.capture(false,slot)
-+    local b=nativeSelection.board
-+    local row=b and b.slots[slot]
-+    if not (b and b.generation==nativeSelection.generation and row and (not row.id or row.id==node)
-+        and (row.name==name or name:match("^[^,]+")==row.name) and b.routes[slot]) then return end
-+    local chain=nativeSelection.routeEstimate(b.routes[slot],b.slots,b.booking.side)
-+    local prior=current and current.slots[slot]
-+    if not (prior and chain and prior.chain==chain and prior.id==node) then snapshot() end
- end
- local function pinBooking(pin,button)
-     -- Forever's stock FlightMap pin calls TakeTaxiNode(slotIndex).
-@@ -2340,6 +2521,7 @@
- -- reachable pins from the current ordinary native board. A weak receipt
- -- keeps one successful secure hook per actual callable across pool reuse.
- local flightPinHooks=setmetatable({},{__mode="k"})
-+nativeSelection.flightPinHoverHooks=setmetatable({},{__mode="k"})
- hookFlightPins=function(b)
-     local host=FlightMapFrame
-     if not (currentBuild and enabled() and boardOpen==true and onTaxi()~=true and b and b.booking
-@@ -2357,6 +2539,22 @@
-                 local slot,node,name=pinIdentity(pin)
-                 local dst=slot and b.slots[slot]
-                 if dst and dst.ordinary and dst.reachable and dst.id==node and dst.name==name then
-+                    local hover=pin.OnMouseEnter
-+                    if type(hover)=="function" and not (type(issecretvalue)=="function" and issecretvalue(hover))
-+                        and hover~=nativeSelection.pinHoverMethod then
-+                        local old=nativeSelection.flightPinHoverHooks[pin]
-+                        if not old or old.method~=hover or not old.token and old.generation~=pinGeneration
-+                            or not old.token and old.attempts<2 then
-+                            local token={}
-+                            local n=old and old.method==hover and old.generation==pinGeneration and old.attempts+1 or 1
-+                            local installed=acceptedHook(pin,"OnMouseEnter",function(self)
-+                                if type(issecretvalue)=="function" and issecretvalue(self) or type(self)~="table" then return end
-+                                local r=nativeSelection.flightPinHoverHooks[self]
-+                                if r and r.token==token and self.OnMouseEnter==r.method then nativeSelection.observePinHover(self) end
-+                            end)
-+                            nativeSelection.flightPinHoverHooks[pin]={method=pin.OnMouseEnter,token=installed and token or nil,generation=pinGeneration,attempts=n}
+             if build=="71619" and currentBuild and not duplicateNode and dst.ordinary and dst.state==1
+                 and slots[originSlot].ordinary and slots[originSlot].state==0
+                 and safe(TaxiNodeGetType,originSlot)=="CURRENT" and slots[originSlot].classicName
+                 and safe(TaxiNodeGetType,slot)=="REACHABLE" and dst.classicName
+                 and id(nativeCount) and originSlot<=nativeCount and slot<=nativeCount
+-                then dst.suppliedEndpoints=true end
++                then dst.suppliedEndpoints,dst.modernDisplayOnly=true,nil end
+             if id(n) and n <= 32 then
+                 if currentBuild then
+                     -- A partial slot sequence cannot key a previous ride,
+                     -- legacy estimate, new sample or same-build duration.
+                     if not duplicateNode then
+                         dst.observedChain, dst.legEstimate, partial = exactObservedChain(slots, originSlot, slot, n, legRows)
++                        if not dst.observedChain and modern then
++                            dst.observedChain,dst.legEstimate=exactObservedChain(slots,originSlot,slot,n,legRows,true)
++                            if dst.observedChain then dst.suppliedEndpoints=true;partial=nil end
 +                        end
-+                    end
-                     local method=pin.OnClick
-                     if type(method)=="function" and not (type(issecretvalue)=="function" and issecretvalue(method)) then
-                         local old=flightPinHooks[pin]
-@@ -2446,7 +2644,7 @@
-     -- A new actual board is a fresh native booking opportunity. A
-     -- bounded refusal on an earlier board must not disable future rides.
-     if freshBoard then
--        hookAttempts.booking,hookAttempts.map,hookAttempts.pin,hookAttempts.landing=nil,nil,nil,nil
-+        hookAttempts.booking,hookAttempts.map,hookAttempts.pin,hookAttempts.landing,hookAttempts.pinHover=nil,nil,nil,nil,nil
-         pinGeneration=pinGeneration+1;pinArmTicket,pinSeen,lastGlobalBooking=nil,nil,nil
-     end
-     -- A later flight addon may wrap the already-hooked native global.
-@@ -2498,6 +2696,24 @@
-             else hookFailed(attempt,pinHost.OnClick) end
-         end
-     end
-+    if currentBuild and type(pinHost)=="table" and not (type(issecretvalue)=="function" and issecretvalue(pinHost))
-+        and type(pinHost.OnMouseEnter)=="function"
-+        and (nativeSelection.pinHoverHost~=pinHost or nativeSelection.pinHoverMethod~=pinHost.OnMouseEnter) then
-+        local attempt=hookAttempt("pinHover",pinHost,pinHost.OnMouseEnter,clock())
-+        if attempt then
-+            local token={}
-+            local ok=acceptedHook(pinHost,"OnMouseEnter",function(pin)
-+                if nativeSelection.pinHoverToken==token and nativeSelection.pinHoverHost==pinHost
-+                    and FlightMap_FlightPointPinMixin==pinHost and pinHost.OnMouseEnter==nativeSelection.pinHoverMethod then
-+                    nativeSelection.observePinHover(pin)
+                         dst.chain = dst.observedChain
+                         local pooled = pooledRows and pooledRows[dst.id]
+                         if pooled and dst.chain==pooled.chain then dst.pooled=pooled end
+@@ -1964,6 +2027,11 @@
+                 if agree then board.slots[slot]=dst end
+                 request[slot]=nil
+             else
++                -- A once-cold modern endpoint must not outlive a newly
++                -- disclosed but inconsistent/missing itinerary witness.
++                if board.slots[slot].modernDisplayOnly and not dst.modernDisplayOnly then
++                    board.slots[slot]=dst
 +                end
-+            end)
-+            if ok then
-+                nativeSelection.pinHoverHost,nativeSelection.pinHoverMethod,nativeSelection.pinHoverToken=pinHost,pinHost.OnMouseEnter,token
-+                hookAttempts.pinHover=nil
-+            else hookFailed(attempt,pinHost.OnMouseEnter) end
-+        end
+                 local nextProof=fresh.incomplete and fresh.incomplete[slot]
+                 if partial==true then request[slot]=nextProof
+                 elseif type(nextProof)~="table" then request[slot]=nil
+@@ -2148,12 +2216,17 @@
+     local function endpoint(index,row,kind)
+         local name,nok=ordinaryRead(proof.nodeName,index)
+         local state,sok=ordinaryRead(proof.nodeType,index)
+-        return nok and sok and (name==nil or name=="" or name=="INVALID" or name==row.classicName)
++        return nok and sok and (name==nil or name=="" or name=="INVALID" or name==(row.classicName or row.name)
++            or dst.modernDisplayOnly and row.name:match("^[^,]+")==name)
+             and (state==nil or state=="NONE" or state==kind)
+     end
+     if not endpoint(proof.masterSlot,master,"CURRENT") or not endpoint(slot,dst,"REACHABLE") then return end
+     -- A cached exact itinerary remains useful through unavailable leg
+     -- queries, but any positively contradictory hop retires the receipt.
++    if dst.modernDisplayOnly then
++        local n,nok=ordinaryRead(proof.routeCount,slot)
++        if not nok or n~=nil and n~=0 then return end
 +    end
-     getEarlyHook(clock())
- end
- 
-@@ -2515,6 +2731,7 @@
-     local ok=acceptedHook("TaxiRequestEarlyLanding",function()
-         if landingHookToken~=token or TaxiRequestEarlyLanding~=earlyHook then return end
-         loadingRide=nil
-+        nativeSelection.clearActiveRide()
-         if trip then trip.cancelled,trip.early,trip.duration=true,true,nil end
-         if pending then pending.cancelled,pending.early=true,true end
-         if dormant then dormant.cancelled,dormant.early=true,true end
-@@ -2610,13 +2827,14 @@
-     elseif event == "TAXIMAP_OPENED" then
-         statusBookingRevision=statusBookingRevision+1
-         statusColdBooking=nil
-+        if onTaxi()==false then nativeSelection.clearActiveRide() end
-         getHooks(boardOpen~=true)
-         if currentBuild and trip then
-             local ground = onTaxi()
-             trip.boardAt = (ground == false or ground == nil and trip.absent) and clock() or nil
-             separateBoard()
-         end
--        if resumeProbe and (resumeProbe.nativeBoard or resumeProbe.boardClose or resumeProbe.dormantRecovery) then endTrip() end
-+        if resumeProbe and (resumeProbe.nativeBoard or resumeProbe.boardClose or resumeProbe.dormantRecovery or resumeProbe.reloadReceipt) then endTrip() end
-         current, dormant, boardOpen = nil, nil, true
-         nativeSelection.generation=nativeSelection.generation+1
-         nativeSelection.board=nil
-@@ -2880,6 +3098,25 @@
-         loadingRide=nil
-         if riding and (type(issecretvalue)=="function" and (issecretvalue(initialLogin) or issecretvalue(reloading))
-             or initialLogin~=false or reloading~=false) then riding=nil end
-+        local lifecycleOrdinary=not (type(issecretvalue)=="function" and (issecretvalue(initialLogin) or issecretvalue(reloading)))
-+        local reload=lifecycleOrdinary and initialLogin==false and reloading==true
-+        local t,reader=clock()
-+        local taxiReader=UnitOnTaxi
-+        local taxi=safe(taxiReader,"player")
-+        nativeSelection.savedAtLeave,nativeSelection.savedAtLogout=nil,nil
-+        if reload and t and (not trip or trip.partial) and not pending then
-+            local restored=nativeSelection.reloadRide(t,reader,taxiReader)
-+            if restored then
-+                trip,pending,dormant,unidentifiedAt,resumeProbe,crossing=restored,nil,nil,nil,nil,nil
-+                armTicks()
-+                return
-+            elseif (taxi==nil or taxi==false) and currentBuild and build=="71619" and type(NQT.char)=="table"
-+                and type(NQT.char.foreverTaxiActiveRide)=="table" then
-+                trip,pending,dormant,unidentifiedAt,crossing=nil,nil,nil,nil,nil
-+                resumeProbe={at=t,wait=true,resumed=true,reloadReceipt=true}
-+                armTicks(true);return
-+            else nativeSelection.clearActiveRide() end
-+        elseif lifecycleOrdinary and initialLogin==true then nativeSelection.clearActiveRide() end
-         if crossing and not trip and not pending and continuing(riding) then
-             crossing=nil
-             riding.displayKey=riding.key or riding.displayKey
-@@ -2891,6 +3128,12 @@
-             waitForRide(clock(),crossing)
-             crossing=nil
-         else resumePartial() end
-+    elseif event == "PLAYER_LOGOUT" then
-+        local t,reader=clock()
-+        if trip then
-+            nativeSelection.savedAtLogout=nativeSelection.saveActiveRide(trip,t,reader,true)
-+            if not nativeSelection.savedAtLogout and not nativeSelection.savedAtLeave then nativeSelection.clearActiveRide() end
-+        elseif not nativeSelection.savedAtLeave and onTaxi()~=true then nativeSelection.clearActiveRide() end
-     elseif event == "PLAYER_LEAVING_WORLD" or event == "PLAYER_DEAD" then
-         if event=="PLAYER_LEAVING_WORLD" then
-             -- A positive control-loss event arms the next update. A loading
-@@ -2910,14 +3153,20 @@
-         end
-         crossing=event=="PLAYER_LEAVING_WORLD" and trip and onTaxi()==true
-             and (trip.dismissed and "dismissed" or "active")
-+        local preserve=false
-+        if event=="PLAYER_LEAVING_WORLD" then
-+            local t,reader=clock()
-+            preserve=nativeSelection.saveActiveRide(trip,t,reader,true) or nativeSelection.savedAtLogout==true
-+            nativeSelection.savedAtLeave=preserve
-+        end
-         current, boardOpen, coldBoard = nil, nil, nil
--        endTrip()
-+        endTrip(preserve)
-     end
- end
- syncNativeScript("OnEvent",flightEvent)
- local events = {"ADDON_LOADED","TAXIMAP_OPENED","TAXIMAP_CLOSED",
-     "TAXI_NODE_STATUS_CHANGED","ZONE_CHANGED_NEW_AREA","PLAYER_CONTROL_LOST","PLAYER_CONTROL_GAINED",
--    "PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_DEAD"}
-+    "PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_DEAD","PLAYER_LOGOUT"}
- 
- local observerTicket,observerTries
- local function repairObservers(wanted,ready)
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -30290,7 +30290,11 @@
-             w.openCensus=nil;cover:Hide()
-             if onReady then onReady(result) else update(nil,reopenArt,nil,nil,result) end
-         end,function(reason)
--            w.openCensus=nil;cover.note:SetText("Guide data unavailable. Reopen to retry.")
-+            w.openCensus=nil
-+            -- A failed refresh must release the input shield. An existing
-+            -- coherent pane remains usable; only a cold open needs the notice.
-+            if background then cover:Hide()
-+            else cover.note:SetText("Guide data unavailable. Reopen to retry.") end
-             error(reason)
-         end)
-     end
+     if dst.chain then
+         local byID,seq={},{}
+         for index,row in pairs(prior.slots) do byID[row.id]=index end
+@@ -2341,7 +2414,7 @@
+     pending = { at=lost or t, from=map.origin, fromName=map.originName, to=dst.id, toName=dst.name,
+         side=side, profiles=profiles, chain=chain, pooled=dst.pooled, compatible=dst.compatible, legEstimate=dst.legEstimate,
+         requestClock=source,requestTaxi=taxiReader,lostAt=lost,lostClock=lost and source or nil,closing=closing,booking=map.booking,
+-        suppliedEndpoints=dst.suppliedEndpoints==true }
++        suppliedEndpoints=dst.suppliedEndpoints==true,modernDisplayOnly=dst.modernDisplayOnly==true }
+     -- The rich snapshot can have valid endpoints but lack one ordinary
+     -- interior row. If the same actual board's independently witnessed
+     -- native itinerary is intact, use it without reopening a rejected map.
+@@ -2466,7 +2539,20 @@
+     if not (currentBuild and build=="71619" and enabled() and boardOpen==true
+         and onTaxi()==false and safe(pin and pin.IsVisible,pin)==true) then return end
+     local slot,node,name=pinIdentity(pin)
+-    if not slot or safe(TaxiNodeGetType,slot)~="REACHABLE" then return end
++    if not slot then return end
++    local kind,read=ordinaryRead(TaxiNodeGetType,slot)
++    if read and (kind==nil or kind=="NONE") then
++        -- Modern pins are positively identified by their native owner,
++        -- slot and numeric data, not by the classic tooltip label. The
++        -- stock hover may be the first disclosure of the actual hops.
++        local b=current
++        local dst=b and b.slots[slot]
++        if b and b.booking and sameBookingOwner(b.booking)
++            and dst and dst.id==node and dst.name==name and dst.state==1
++            and nativeSelection.modernRow(b.slots,slot) then snapshot() end
++        return
++    end
++    if not read or kind~="REACHABLE" then return end
+     local label=safe(TaxiNodeName,slot)
+     if type(label)~="string" or (label~=name and name:match("^[^,]+")~=label) then return end
+     local t,reader=clock()
 --- a/NQT/DungeonFinderTools.lua
 +++ b/NQT/DungeonFinderTools.lua
-@@ -807,7 +807,9 @@
-     return true,"Ready-check whisper submitted."
- end
- -- Group Finder's stock Search, category selection, results provider,
---- native buttons, layouts and search scripts are intentionally left untouched.
-+-- native button handlers and search scripts are left untouched. Only the
-+-- ordinary native side-tab presentation may move; a reserved gutter is
-+-- used instead when the stock anchor cannot be safely changed.
+@@ -812,7 +812,7 @@
+ -- used instead when the stock anchor cannot be safely changed.
  -- This independent panel only reads successful results and does not
  -- click a stock row or trigger a search, even from a hardware event.
- local repaint
-@@ -878,7 +880,7 @@
-         and observed(row.selectionArt,"IsShown")==receipt.selected
+-local repaint
++local repaint,observe
+ local function readableFinder(frame)
+     return public(frame) and frame and observed(frame,"IsForbidden")==false
+         and observed(frame,"CanBeAccessedInContext")==true and observed(frame,"IsProtected")==false
+@@ -981,7 +981,7 @@
  end
- local function clearListingSelection(f)
--    f.filteredIdentity=nil
-+    f.filteredIdentity=nil
-     f.selected,f.selectedIdentity=nil,nil
-     for _,action in ipairs({f.ready,f.invite}) do
-         action.entry=nil
-@@ -977,30 +979,38 @@
-         end
-     end)
- end
---- The viewport is bounded. Its row buttons are rebound to exact listing
---- receipts, never used as identities. Scroll only through the filtered data.
+ -- The viewport is bounded. Its row buttons are rebound to exact listing
+ -- receipts, never used as identities. Scroll only through the filtered data.
 -local panelWidth,rowPitch=684,44
--local function larger(region)
--    local font,height,flags=region:GetFont()
--    if public(font) and public(height) and public(flags) and type(font)=="string" and finite(height) and height>0 then
--        region:SetFont(font,height*1.20,flags or "")
++local panelWidth,compactWidth,rowPitch=684,392,44
+ local function larger(region)
+     local font,height,flags=region:GetFont()
+     if public(font) and public(height) and public(flags) and type(font)=="string" and finite(height) and height>0 then
+@@ -1029,14 +1029,16 @@
+     stone:SetPoint("TOPLEFT",f,"TOPLEFT",5,-27)
+     stone:SetPoint("BOTTOMRIGHT",f,"TOPRIGHT",-5,-147)
+     themeAtlas(stone,"groupfinder-Stat-StoneBG",.12,.095,.075,1)
++    f.stone=stone;f.dividers={}
+     for _,y in ipairs({-146,-barY+4}) do
+         local line=f:CreateTexture(nil,"ARTWORK")
+         line:SetPoint("TOPLEFT",f,"TOPLEFT",6,y)
+         line:SetPoint("TOPRIGHT",f,"TOPRIGHT",-6,y)
+         line:SetHeight(3)
+         themeAtlas(line,"groupfinder-ScrollLine",.42,.30,.16,1)
 -    end
--end
--local function classSymbol(key)
--    local t=field(CLASS_ICON_TCOORDS,key)
--    if t==nil then
--        for _,token in ipairs(classes) do
--            if token==key then return "|A:classicon-"..token:lower()..":28:28|a " end
--        end
--        return ""
--    end
--    local a,b,c,d=field(t,1),field(t,2),field(t,3),field(t,4)
--    if finite(a) and finite(b) and finite(c) and finite(d) and a>=0 and a<b and b<=1 and c>=0 and c<d and d<=1 then
--        return ("|TInterface\\GLUES\\CHARACTERCREATE\\UI-CharacterCreate-Classes:28:28:0:0:256:256:%d:%d:%d:%d|t "):format(
--            math.floor(a*256),math.floor(b*256),math.floor(c*256),math.floor(d*256))
--    end
--    return ""
--end
-+-- The viewport is bounded. Its row buttons are rebound to exact listing
-+-- receipts, never used as identities. Scroll only through the filtered data.
-+local panelWidth,rowPitch=684,44
-+local function larger(region)
-+    local font,height,flags=region:GetFont()
-+    if public(font) and public(height) and public(flags) and type(font)=="string" and finite(height) and height>0 then
-+        region:SetFont(font,height*1.20,flags or "")
+-    f.offset=1;f.rows={};f.buttons={};f.allowed={"ALL"}
++        f.dividers[#f.dividers+1]=line
 +    end
-+end
-+local function classSymbol(key)
-+    local t=field(CLASS_ICON_TCOORDS,key)
-+    if t==nil then
-+        for _,token in ipairs(classes) do
-+            if token==key then return "|A:classicon-"..token:lower()..":28:28|a " end
-+        end
-+        return ""
-+    end
-+    local a,b,c,d=field(t,1),field(t,2),field(t,3),field(t,4)
-+    if finite(a) and finite(b) and finite(c) and finite(d) and a>=0 and a<b and b<=1 and c>=0 and c<d and d<=1 then
-+        return ("|TInterface\\GLUES\\CHARACTERCREATE\\UI-CharacterCreate-Classes:28:28:0:0:256:256:%d:%d:%d:%d|t "):format(
-+            math.floor(a*256),math.floor(b*256),math.floor(c*256),math.floor(d*256))
-+    end
-+    return ""
-+end
-+local restoreSideTab
-+local function themeAtlas(texture,atlas,r,g,b,a)
-+    -- The exact stock Browse XML supplies these ordinary atlas names.
-+    -- If the game cannot resolve one, preserve a readable warm fallback.
-+    local info=call(C_Texture and C_Texture.GetAtlasInfo,atlas)
-+    if type(info)=="table" and accepted(method(texture,"SetAtlas"),texture,atlas) then return end
-+    texture:SetColorTexture(r,g,b,a or 1)
-+end
- local function makePanel()
-     local f=CreateFrame("Frame",nil,UIParent,"BasicFrameTemplateWithInset")
-     f:Hide()
-@@ -1009,6 +1019,23 @@
-     local barY=160+count*rowPitch
-     f:SetSize(panelWidth,barY+67)
-     f:EnableMouse(true);f:EnableMouseWheel(true)
-+    -- Match LFGBrowseFrame's stone filter header, dark Group Finder list
-+    -- backing and native warm divider art, rather than purple flat rows.
-+    local artwork=f:CreateTexture(nil,"BACKGROUND",nil,1)
-+    artwork:SetPoint("TOPLEFT",f,"TOPLEFT",5,-26)
-+    artwork:SetPoint("BOTTOMRIGHT",f,"BOTTOMRIGHT",-5,5)
-+    themeAtlas(artwork,"groupfinder-background",.10,.075,.044,1)
-+    local stone=f:CreateTexture(nil,"BACKGROUND",nil,2)
-+    stone:SetPoint("TOPLEFT",f,"TOPLEFT",5,-27)
-+    stone:SetPoint("BOTTOMRIGHT",f,"TOPRIGHT",-5,-147)
-+    themeAtlas(stone,"groupfinder-Stat-StoneBG",.12,.095,.075,1)
-+    for _,y in ipairs({-146,-barY+4}) do
-+        local line=f:CreateTexture(nil,"ARTWORK")
-+        line:SetPoint("TOPLEFT",f,"TOPLEFT",6,y)
-+        line:SetPoint("TOPRIGHT",f,"TOPRIGHT",-6,y)
-+        line:SetHeight(3)
-+        themeAtlas(line,"groupfinder-ScrollLine",.42,.30,.16,1)
-+    end
-     f.offset=1;f.rows={};f.buttons={};f.allowed={"ALL"}
++    f.compact=false;f.offset=1;f.rows={};f.buttons={};f.allowed={"ALL"}
      local function label(font,x,y)
          local l=f:CreateFontString(nil,"OVERLAY",font)
-@@ -1018,13 +1045,13 @@
-     local function button(name,width,x,y,fn)
-         local b=CreateFrame("Button",nil,f,"UIPanelButtonTemplate")
-         b:SetSize(width,32);b:SetPoint("TOPLEFT",f,"TOPLEFT",x,y);b:SetText(name)
--        local text=call(b.GetFontString,b)
--        if text then larger(text);text:SetWordWrap(false) end
-+        local text=call(b.GetFontString,b)
-+        if text then larger(text);text:SetWordWrap(false) end
-         b:SetScript("OnClick",function() if active() then fn() end end)
-         return b
-     end
+         l:SetPoint("TOPLEFT",f,"TOPLEFT",x,y)
+@@ -1053,7 +1055,11 @@
      local title=f.TitleText
--    title:SetText("Group Finder Filters");larger(title)
-+    title:SetText("Group Finder Filters");larger(title);title:SetTextColor(1,.82,0)
+     title:SetText("Group Finder Filters");larger(title);title:SetTextColor(1,.82,0)
      local close=f.CloseButton
-     close:SetScript("OnClick",function() if not active() then return end;f.dismissed=true;hideOwn(f) end)
-     f.subtitle=label("GameFontHighlightSmall",16,-44)
-@@ -1070,36 +1097,38 @@
-         end)
-         f.buttons[key]={button=b,label="|A:"..spec[3]..":24:24|a  "..labelText}
-     end
--    local slider=CreateFrame("Slider",nil,f)
--    f.slider=slider
--    slider:SetPoint("TOPRIGHT",f,"TOPRIGHT",-14,-151)
--    slider:SetSize(16,count*rowPitch-2);slider:SetOrientation("VERTICAL")
--    slider:EnableMouse(true);slider:SetValueStep(1);slider:SetObeyStepOnDrag(true)
--    local track=slider:CreateTexture(nil,"BACKGROUND")
--    track:SetAllPoints(slider);track:SetColorTexture(.16,.13,.12,1)
--    local thumb=slider:CreateTexture(nil,"OVERLAY")
--    thumb:SetSize(14,36);thumb:SetColorTexture(.84,.63,.29,1)
--    slider:SetThumbTexture(thumb)
--    local function scroll(offset)
--        if f.syncing or not active() or not f.maxOffset then return end
--        local nextRow=math.max(1,math.min(f.maxOffset,offset))
--        if nextRow==f.offset then return end
--        f.offset=nextRow;f.scrollAnchor=nil;repaint(false)
--    end
--    slider:SetScript("OnValueChanged",function(_,value)
--        if public(value) and finite(value) then scroll(math.floor(value+.5)) end
--    end)
--    local function wheel(_,delta)
--        if public(delta) and finite(delta) and delta~=0 then scroll(f.offset+(delta>0 and -1 or 1)) end
--    end
--    f:SetScript("OnMouseWheel",wheel)
--    slider:EnableMouseWheel(true);slider:SetScript("OnMouseWheel",wheel)
-+    local slider=CreateFrame("Slider",nil,f)
-+    f.slider=slider
-+    slider:SetPoint("TOPRIGHT",f,"TOPRIGHT",-14,-151)
-+    slider:SetSize(16,count*rowPitch-2);slider:SetOrientation("VERTICAL")
-+    slider:EnableMouse(true);slider:SetValueStep(1);slider:SetObeyStepOnDrag(true)
-+    local track=slider:CreateTexture(nil,"BACKGROUND")
-+    track:SetAllPoints(slider);track:SetColorTexture(.16,.13,.12,1)
-+    local thumb=slider:CreateTexture(nil,"OVERLAY")
-+    thumb:SetSize(14,36);thumb:SetColorTexture(.84,.63,.29,1)
-+    slider:SetThumbTexture(thumb)
-+    local function scroll(offset)
-+        if f.syncing or not active() or not f.maxOffset then return end
-+        local nextRow=math.max(1,math.min(f.maxOffset,offset))
-+        if nextRow==f.offset then return end
-+        f.offset=nextRow;f.scrollAnchor=nil;repaint(false)
-+    end
-+    slider:SetScript("OnValueChanged",function(_,value)
-+        if public(value) and finite(value) then scroll(math.floor(value+.5)) end
+-    close:SetScript("OnClick",function() if not active() then return end;f.dismissed=true;hideOwn(f) end)
++    close:SetScript("OnClick",function()
++        if not active() then return end
++        if f.pageMode then f.pageOpen=false;hideOwn(f);observe(false)
++        else f.dismissed=true;hideOwn(f) end
 +    end)
-+    local function wheel(_,delta)
-+        if public(delta) and finite(delta) and delta~=0 then scroll(f.offset+(delta>0 and -1 or 1)) end
-+    end
-+    f:SetScript("OnMouseWheel",wheel)
-+    slider:EnableMouseWheel(true);slider:SetScript("OnMouseWheel",wheel)
-     for i=1,count do
-         local b=CreateFrame("Button",nil,f)
-         b:SetPoint("TOPLEFT",f,"TOPLEFT",14,-151-(i-1)*rowPitch)
-         b:SetSize(632,rowPitch-2);b:EnableMouseWheel(true);b:SetScript("OnMouseWheel",wheel)
--        local back=b:CreateTexture(nil,"BACKGROUND");back:SetAllPoints();back:SetColorTexture(.13,.11,.15,.68)
--        local selected=b:CreateTexture(nil,"ARTWORK");selected:SetAllPoints(b);selected:SetColorTexture(.35,.44,.65,.70);selected:Hide()
-+        local back=b:CreateTexture(nil,"BACKGROUND");back:SetAllPoints()
-+        themeAtlas(back,"groupfinder-highlightbar",.13,.09,.055,.88)
-+        local selected=b:CreateTexture(nil,"ARTWORK");selected:SetAllPoints(b)
-+        themeAtlas(selected,"groupfinder-highlightbar-yellow",.34,.24,.078,.82);selected:Hide()
-         b.selectionArt=selected
-         local hover=b:CreateTexture(nil,"HIGHLIGHT");hover:SetAllPoints();hover:SetColorTexture(.49,.34,.20,.38)
-         local icons=b:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-@@ -1111,7 +1140,7 @@
-         location:SetTextColor(.64,.73,.76)
-         local activity=b:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-         activity:SetPoint("LEFT",b,"LEFT",380,0);activity:SetWidth(244);activity:SetJustifyH("LEFT");activity:SetWordWrap(false)
--        larger(name);larger(location);larger(activity)
-+        larger(name);larger(location);larger(activity)
-         b.caption,b.activity,b.roleIcons,b.location=name,activity,icons,location
-         b:SetScript("OnClick",function(self)
-             local entry=self.entry
-@@ -1134,8 +1163,8 @@
-         f.rows[i]=b
-     end
-     f.empty=label("GameFontDisable",19,-164)
--    f.summary=label("GameFontHighlightSmall",17,-barY-9)
--    f.summary:SetWidth(380);f.summary:SetWordWrap(false)
-+    f.summary=label("GameFontHighlightSmall",17,-barY-9)
-+    f.summary:SetWidth(380);f.summary:SetWordWrap(false)
-     f.ready=button("Ask to join",146,522,-barY,function()
-         local row=f.ready.entry
-         -- A presently visible selected row must still show its data. An
-@@ -1157,6 +1186,7 @@
-     f.footer=label("GameFontDisableSmall",17,-barY-42)
-     f.footer:SetWidth(650);f.footer:SetWordWrap(false)
-     f:SetScript("OnHide",function()
-+        if restoreSideTab then restoreSideTab(f) end
-         f.raidLeaderHints=nil
-         accepted(method(f.search,"ClearFocus"),f.search)
-     end)
-@@ -1164,8 +1194,66 @@
+     f.subtitle=label("GameFontHighlightSmall",16,-44)
+     f.subtitle:SetWidth(650);f.subtitle:SetWordWrap(false)
+     local function pick(x,w)
+@@ -1083,7 +1089,7 @@
+     zone:SetSize(26,26);zone:SetPoint("TOPLEFT",f,"TOPLEFT",15,-110)
+     zone:SetHitRectInsets(0,-64,0,0);zone:SetChecked(inZone)
+     local scope=label("GameFontHighlightSmall",44,-116);scope:SetText("In Zone")
+-    f.zone=zone
++    f.zone,f.scope=zone,scope
+     zone:SetScript("OnClick",function(self)
+         if not active() then return end
+         local value=call(self.GetChecked,self)
+@@ -1194,6 +1200,80 @@
      return f
  end
  
---- Only the NQT side owns a point. Native movement follows the relative
---- anchor immediately. Scale and edge selection use the existing Browse watch.
-+-- Exact stock 71619 side rail: the three actual native tabs follow the
-+-- first tab, which owns one TOPLEFT -> LFGParentFrame TOPRIGHT point at
-+-- (0,-60). No native script, size, parent, mouse action or result is modified.
-+local function nativePoint(frame)
-+    if not frame or observed(frame,"GetNumPoints")~=1 then return end
-+    local get=method(frame,"GetPoint")
-+    if type(get)~="function" then return end
-+    local ok,a,b,c,x,y=pcall(get,frame,1)
-+    if ok and public(a) and public(b) and public(c) and public(x) and public(y)
-+        and type(a)=="string" and type(c)=="string" and finite(x) and finite(y) then
-+        return a,b,c,x,y
-+    end
-+end
-+local function ownsPoint(frame,parent,relative,x,y)
-+    local a,b,c,px,py=nativePoint(frame)
-+    return a=="TOPLEFT" and b==parent and c==relative
-+        and math.abs(px-x)<.0001 and math.abs(py-y)<.0001
-+end
-+local function ordinaryTab(tab,parent)
-+    return public(tab) and tab and tab~=false and observed(tab,"GetParent")==parent
-+        and observed(tab,"IsForbidden")==false and observed(tab,"CanBeAccessedInContext")==true
-+end
-+local function writableTab(tab,parent)
-+    if not ordinaryTab(tab,parent) or observed(tab,"IsProtected")~=false
-+        or observed(tab,"CanChangeProtectedState")~=true
-+        or observed(tab,"IsAnchoringRestricted")~=false or observed(tab,"IsAnchoringSecret")~=false then return end
-+    local setter=method(tab,"SetPoint")
-+    if type(setter)~="function" or type(issecurevariable)=="function"
-+        and call(issecurevariable,tab,"SetPoint")~=true then return end
-+    return setter
-+end
-+local function sideRail(parent)
-+    local first,second,third=method(parent,"ListingTab"),method(parent,"BrowsingTab"),method(parent,"WhoListingTab")
-+    if not ordinaryTab(first,parent) or not ordinaryTab(second,parent) or not ordinaryTab(third,parent) then return end
-+    if observed(first,"GetID")~=1 or observed(second,"GetID")~=2 or observed(third,"GetID")~=3
-+        or not ownsPoint(second,first,"BOTTOMLEFT",0,-2)
-+        or not ownsPoint(third,second,"BOTTOMLEFT",0,-2) then return end
-+    return first,second,third
-+end
-+restoreSideTab=function(f)
-+    local r=f.sideRailReceipt
-+    if not r then return true end
-+    -- Restore only the exact point this addon owns. A foreign/native
-+    -- reanchor retires the receipt, rather than fighting another owner.
-+    if method(r.parent,"ListingTab")~=r.tab or not ordinaryTab(r.tab,r.parent) then
-+        f.sideRailReceipt=nil;return false
-+    end
-+    if ownsPoint(r.tab,r.parent,"TOPRIGHT",0,-60) then f.sideRailReceipt=nil;return true end
-+    if not ownsPoint(r.tab,r.parent,"TOPRIGHT",r.x,-60) then
-+        if nativePoint(r.tab) then f.sideRailReceipt=nil end
++-- Reflow the same widgets rather than shrink a desktop layout until its
++-- hit targets and type are unreadable. No replacement of listing receipts,
++-- events, radio menus, or native controls.
++local function layoutPanel(f,compact)
++    if f.compact==compact then return true end
++    if not writable(f) or call(InCombatLockdown)~=false then return false end
++    local function write(region,key,...)
++        if region==f then return ownWrite(f,key,...) end
++        if not public(region) or not region or observed(region,"IsForbidden")==true
++            or observed(region,"CanBeAccessedInContext")==false then return false end
++        if method(region,"CanChangeProtectedState") and observed(region,"CanChangeProtectedState")~=true then return false end
++        local parent=observed(region,"GetParent")
++        for _=1,3 do
++            if parent==f then return accepted(method(region,key),region,...) end
++            parent=parent and observed(parent,"GetParent")
++        end
 +        return false
 +    end
-+    local setter=writableTab(r.tab,r.parent)
-+    if not setter then return false end
-+    -- Restoring this exact ordinary, non-protected presentation point is
-+    -- permitted only if the native accessor positively allows the write.
-+    accepted(setter,r.tab,"TOPLEFT",r.parent,"TOPRIGHT",0,-60)
-+    if not ownsPoint(r.tab,r.parent,"TOPRIGHT",0,-60) then return false end
-+    f.sideRailReceipt=nil;return true
-+end
- local function dock(f,parent)
-     if not public(parent) or not parent or not writable(f)
-         or observed(parent,"IsAnchoringRestricted")~=false or observed(parent,"IsAnchoringSecret")~=false then return end
-@@ -1179,33 +1267,109 @@
-     local ratio=ps/us
-     left,right,top=left*ratio,right*ratio,top*ratio
-     if left>=w or right<=0 or top<=8 or top>h+0.5 then return end
--    local room=w-right-8
-+    local first,second,third=sideRail(parent)
-+    local railScale=first and observed(first,"GetEffectiveScale")
-+    railScale=finite(railScale) and railScale>0 and railScale/us or nil
-+    local r=f.sideRailReceipt
-+    if r and (r.parent~=parent or r.tab~=first or not ownsPoint(r.tab,r.parent,"TOPRIGHT",r.x,-60)) then
-+        restoreSideTab(f);r=f.sideRailReceipt
-+    end
-+    local combat=call(InCombatLockdown)~=false
-+    local version,build=call(GetBuildInfo)
-+    local deny=f.sideRailDenied
-+    local refused=deny and deny.parent==parent and deny.tab==first and deny.setter==method(first,"SetPoint")
-+    local movable=not refused and version=="1.60.1" and tonumber(build)==71619 and first and railScale and writableTab(first,parent)
-+        and (ownsPoint(first,parent,"TOPRIGHT",0,-60) or r and r.parent==parent and r.tab==first)
-+        and (not combat or r~=nil)
-+    local rail=0
-+    -- Reserve the measured native tab/atlas envelope (with a small art
-+    -- margin); opaque/restricted tab geometry has a conservative gutter.
-+    for _,key in ipairs({"ListingTab","BrowsingTab","WhoListingTab"}) do
-+        local tab=method(parent,key)
-+        if tab and tab~=false then
-+            local ts=observed(tab,"GetEffectiveScale")
-+            ts=finite(ts) and ts>0 and ts/us or ratio
-+            local tw=observed(tab,"GetWidth")
-+            local bg=method(tab,"Background")
-+            local bw=bg and observed(bg,"GetWidth")
-+            local width=math.max(finite(tw) and tw or 70,finite(bw) and bw or 0,0)*ts+8*ratio
-+            local tr=observed(tab,"GetRight")
-+            if not movable and finite(tr) then width=math.max(width,tr*ts-right+8*ratio) end
-+            rail=math.max(rail,width)
-+        end
-+    end
-+    -- Right-side room always accounts for the native rail, whether the
-+    -- actual tab can move to the outer edge or must remain in its gutter.
-+    local room=w-right-8-rail
-     local a,b="TOPLEFT","TOPRIGHT"
--    -- Mirror only when the right side is cramped and the other edge is wider.
-     if room<panelWidth*ratio*.65 and left-8>room then
--        room=left-8
--        a,b="TOPRIGHT","TOPLEFT"
-+        room=left-8;a,b="TOPRIGHT","TOPLEFT"
-     end
-     local scale=math.min(ratio,height*ratio/535,room/panelWidth,(top-8)/535)
--    if not finite(scale) or scale<=0 then return end
--    local function attached()
-+    if not finite(scale) or scale<=0 then restoreSideTab(f);return end
-+    local function attached(x)
-         if observed(f,"GetNumPoints")~=1 then return false end
--        local ok,p,owner,q,x,y=pcall(method(f,"GetPoint"),f,1)
--        return ok and public(p) and public(owner) and public(q) and public(x) and public(y)
--            and p==a and owner==parent and q==b and x==0 and y==0
--    end
--    local actual=observed(f,"GetScale")
--    if not attached() or not finite(actual) or math.abs(actual-scale)>.0001 then
--        if call(InCombatLockdown)~=false then return end
--        if not attached() then
-+        local p,owner,q,px,py=nativePoint(f)
-+        return p==a and owner==parent and q==b and finite(px) and math.abs(px-x)<.0001 and py==0
-+    end
-+    local function position(x)
-+        local actual=observed(f,"GetScale")
-+        if not attached(x) or not finite(actual) or math.abs(actual-scale)>.0001 then
-+            if combat then return end
-+            -- Hide before changing either frame's geometry, so even a
-+            -- refused relocation can never paint over the native rail.
-             if not hideOwn(f) then return end
--            if observed(f,"GetNumPoints")~=0 and not ownWrite(f,"ClearAllPoints") then return end
--            if observed(f,"GetNumPoints")~=0 or not ownWrite(f,"SetPoint",a,parent,b,0,0) or not attached() then return end
--        end
--        if not ownWrite(f,"SetScale",scale) then return end
--        actual=observed(f,"GetScale")
--        if not finite(actual) or math.abs(actual-scale)>.0001 then return end
--    end
-+            if not ownWrite(f,"SetScale",scale) then return end
-+            actual=observed(f,"GetScale")
-+            if not finite(actual) or math.abs(actual-scale)>.0001 then return end
-+            if not attached(x) then
-+                if observed(f,"GetNumPoints")~=0 and not ownWrite(f,"ClearAllPoints") then return end
-+                if observed(f,"GetNumPoints")~=0 or not ownWrite(f,"SetPoint",a,parent,b,x,0) or not attached(x) then return end
-+            end
-+        end
++    local function place(region,parent,a,x,y,w,h,relative)
++        if not write(region,"ClearAllPoints") or not write(region,"SetPoint",a,parent,relative or a,x,y) then return false end
++        if w and not write(region,"SetWidth",w) then return false end
++        if h and not write(region,"SetHeight",h) then return false end
 +        return true
 +    end
-+    if a=="TOPLEFT" and movable then
-+        local x=panelWidth*scale/railScale
-+        if position(0) then
-+            local setter=writableTab(first,parent)
-+            if setter and (ownsPoint(first,parent,"TOPRIGHT",0,-60)
-+                or f.sideRailReceipt and f.sideRailReceipt.tab==first
-+                and ownsPoint(first,parent,"TOPRIGHT",f.sideRailReceipt.x,-60)) then
-+                local placed=ownsPoint(first,parent,"TOPRIGHT",x,-60)
-+                if not placed and not combat then
-+                    placed=accepted(setter,first,"TOPLEFT",parent,"TOPRIGHT",x,-60)
-+                end
-+                if ownsPoint(first,parent,"TOPRIGHT",x,-60) then
-+                    -- A changed readback from a refused setter is owned
-+                    -- only for rollback, never proof that relocation is usable.
-+                    f.sideRailReceipt={tab=first,parent=parent,x=x}
-+                    if placed and public(LFGParentFrame) and parent==LFGParentFrame and browseVisible() then
-+                        f.dockOwner=parent;return true
-+                    end
-+                end
-+            end
-+        end
-+        -- A rejected/changed native point must not become an overlapping
-+        -- own panel; restore our receipt and reserve the live gutter.
-+        if not combat then
-+            -- A refused native relocation stays in the measured gutter for
-+            -- this visible session; never flash/retry once per watch tick.
-+            f.sideRailDenied={parent=parent,tab=first,setter=method(first,"SetPoint")}
-+        end
-+        restoreSideTab(f)
-+    else restoreSideTab(f) end
-+    if a=="TOPLEFT" then
-+        for _,key in ipairs({"ListingTab","BrowsingTab","WhoListingTab"}) do
-+            local tab=method(parent,key)
-+            local ts=tab and observed(tab,"GetEffectiveScale")
-+            local tr=tab and observed(tab,"GetRight")
-+            if finite(ts) and ts>0 and finite(tr) then rail=math.max(rail,tr*ts/us-right+8*ratio) end
-+        end
-+        room=w-right-8-rail
-+        scale=math.min(scale,room/panelWidth)
++    local function font(region,compactHeight)
++        -- Retain the existing font flags and original wide font size.
++        local ok,n,sz,fl=pcall(region.GetFont,region)
++        if not ok or not public(n) or not public(sz) or not public(fl) or type(n)~="string" or not finite(sz) then return false end
++        f.wideFontSizes=f.wideFontSizes or {}
++        if not f.wideFontSizes[region] then f.wideFontSizes[region]=sz end
++        return write(region,"SetFont",n,compact and compactHeight or f.wideFontSizes[region],fl or "")
 +    end
-+    if not finite(scale) or scale<=0 or not position(a=="TOPLEFT" and rail/scale or 0) then return end
-     if not public(LFGParentFrame) or parent~=LFGParentFrame or not browseVisible() then return end
-     f.dockOwner=parent
-     return true
-@@ -1293,52 +1457,52 @@
-         x.button:SetText(x.label..(role==k and " *" or "")..": "..(totals and totals[k] or "--"))
-     end
-     rows=rows or {}
--    local selected,top,selectedIndex
--    local identity=f.selectedIdentity or f.filteredIdentity
--    local anchor=f.scrollAnchor
--    local waiting=searching and browse and cat and not locked()
--    local restore=anchor and anchor.key==key
--    if identity or (restore and anchor.entry) then
--        for index,entry in ipairs(rows) do
--            if identity and selectedIdentity(entry,identity) then selected,selectedIndex=entry,index end
--            if restore and selectedIdentity(entry,anchor.entry) then top=index end
--        end
--    end
--    f.filteredIdentity=nil
--    if selected then
--        f.selected,f.selectedIdentity=selected.id,identity
--        if anchor and anchor.key~=key then
--            f.offset=math.max(1,selectedIndex-1)
--        end
--    else
--        -- A filtered-out row has no actionable selection. Only remember it
--        -- while the exact native party still exists in this category.
--        if identity and waiting then
--            f.filteredIdentity=identity
--        elseif identity and not mode and f.evidence and not locked() then
--            for _,entry in ipairs(f.evidence.data.all) do
--                if selectedIdentity(entry,identity) then f.filteredIdentity=identity;break end
--            end
--        end
--        f.selected,f.selectedIdentity=nil,nil
--    end
--    f.maxOffset=math.max(1,#rows-#f.rows+1)
--    if restore and selectedIndex and anchor.selectedSlot and anchor.selected==selected.id then
--        top=math.max(1,selectedIndex-anchor.selectedSlot+1)
--    end
--    f.offset=math.min(top or f.offset,f.maxOffset)
--    local slot=selectedIndex and selectedIndex-f.offset+1
--    if not waiting then
--        f.scrollAnchor={key=key,entry=rows[f.offset],selected=f.selected,
--            selectedSlot=slot and slot>=1 and slot<=#f.rows and slot or nil}
--    end
--    f.syncing=true
--    if f.sliderMax~=f.maxOffset then
--        f.sliderMax=f.maxOffset
--        f.slider:SetMinMaxValues(1,math.max(2,f.maxOffset))
--        f.slider:SetShown(f.maxOffset>1)
--    end
--    if call(f.slider.GetValue,f.slider)~=f.offset then f.slider:SetValue(f.offset) end
-+    local selected,top,selectedIndex
-+    local identity=f.selectedIdentity or f.filteredIdentity
-+    local anchor=f.scrollAnchor
-+    local waiting=searching and browse and cat and not locked()
-+    local restore=anchor and anchor.key==key
-+    if identity or (restore and anchor.entry) then
-+        for index,entry in ipairs(rows) do
-+            if identity and selectedIdentity(entry,identity) then selected,selectedIndex=entry,index end
-+            if restore and selectedIdentity(entry,anchor.entry) then top=index end
-+        end
++    local width=compact and compactWidth or panelWidth
++    local start=compact and 169 or 151
++    local barY=compact and 481 or 468
++    local h=535
++    if not ownWrite(f,"SetSize",width,h) then return false end
++    if not write(f.stone,"SetPoint","BOTTOMRIGHT",f,"TOPRIGHT",-5,-start+4) then return false end
++    for idx,line in ipairs(f.dividers) do
++        local y=idx==1 and -start+5 or -barY+4
++        if not write(line,"SetPoint","TOPLEFT",f,"TOPLEFT",6,y)
++            or not write(line,"SetPoint","TOPRIGHT",f,"TOPRIGHT",-6,y) then return false end
 +    end
-+    f.filteredIdentity=nil
-+    if selected then
-+        f.selected,f.selectedIdentity=selected.id,identity
-+        if anchor and anchor.key~=key then
-+            f.offset=math.max(1,selectedIndex-1)
-+        end
++    if not place(f.subtitle,f,"TOPLEFT",16,-44,width-34)
++        or not place(f.role,f,"TOPLEFT",15/1.2,-66/1.2,148/1.2)
++        or not place(f.class,f,"TOPLEFT",171/1.2,-66/1.2,(compact and 205 or 182)/1.2)
++        or not place(f.search,f,"TOPLEFT",compact and 15 or 364,compact and -100 or -69,compact and 256 or 304,26)
++        or not place(f.zone,f,"TOPLEFT",compact and 283 or 15,compact and -100 or -110,26,26)
++        or not place(f.scope,f,"TOPLEFT",compact and 311 or 44,compact and -106 or -116)
++        or not place(f.slider,f,"TOPRIGHT",-14,-start,16,#f.rows*rowPitch-2) then return false end
++    for i,spec in ipairs(roleTotals) do
++        local b=f.buttons[spec[1]].button
++        if not place(b,f,"TOPLEFT",compact and (12+(i-1)*123) or (122+(i-1)*185),compact and -132 or -107,compact and 120 or 176,32)
++            or not font(b:GetFontString(),12) then return false end
++    end
++    for i,b in ipairs(f.rows) do
++        if not place(b,f,"TOPLEFT",14,-start-(i-1)*rowPitch,compact and 344 or 632,rowPitch-2)
++            or not place(b.roleIcons,b,"LEFT",8,0,compact and 118 or 128)
++            or not place(b.caption,b,"LEFT",compact and 132 or 142,compact and 13 or 9,compact and 203 or 226)
++            or not place(b.location,b,"LEFT",compact and 132 or 142,compact and 0 or -9,compact and 203 or 226)
++            or not place(b.activity,b,"LEFT",compact and 132 or 380,compact and -13 or 0,compact and 203 or 244)
++            or not font(b.caption,13) or not font(b.location,11) or not font(b.activity,11) then return false end
++    end
++    if not place(f.empty,f,"TOPLEFT",19,-start-13,width-38)
++        or not place(f.summary,f,"TOPLEFT",17,-barY-9,compact and 135 or 380)
++        or not place(f.invite,f,"TOPLEFT",compact and 158 or 404,-barY,compact and 94 or 110,32)
++        or not place(f.ready,f,"TOPLEFT",compact and 257 or 522,-barY,compact and 119 or 146,32)
++        or not place(f.footer,f,"TOPLEFT",17,compact and -516 or -barY-42,width-34)
++        or not font(f.subtitle,12) or not font(f.summary,11) or not font(f.footer,11)
++        or not font(f.invite:GetFontString(),12) or not font(f.ready:GetFontString(),12) then return false end
++    f.compact=compact
++    return true
++end
++
+ -- Exact stock 71619 side rail: the three actual native tabs follow the
+ -- first tab, which owns one TOPLEFT -> LFGParentFrame TOPRIGHT point at
+ -- (0,-60). No native script, size, parent, mouse action or result is modified.
+@@ -1253,6 +1333,50 @@
+     accepted(setter,r.tab,"TOPLEFT",r.parent,"TOPRIGHT",0,-60)
+     if not ownsPoint(r.tab,r.parent,"TOPRIGHT",0,-60) then return false end
+     f.sideRailReceipt=nil;return true
++end
++-- A narrow viewport may have no usable side space even after reflow.
++-- Offer an explicit independent Filters/Back button outside the measured
++-- native rail, never automatically cover the stock Browse window.
++local function hidePageButton(f)
++    if f.pageButton then hideOwn(f.pageButton) end
++end
++local function resetPage(f)
++    hidePageButton(f)
++    f.pageMode,f.pageOpen=nil,nil
++end
++local function pageButton(f,parent,ratio,rail,rightRoom,leftRoom)
++    local combat=call(InCombatLockdown)~=false
++    local width=112
++    local a,b,x="TOPLEFT","TOPRIGHT",rail/ratio
++    if rightRoom<width*ratio then
++        if leftRoom<width*ratio then return false end
++        a,b,x="TOPRIGHT","TOPLEFT",0
++    end
++    local page=f.pageButton
++    if not page then
++        if combat then return false end
++        page=CreateFrame("Button",nil,UIParent,"UIPanelButtonTemplate")
++        f.pageButton=page;hideOwn(page)
++        if not ownWrite(page,"SetSize",width,34) or not ownWrite(page,"SetFrameStrata","DIALOG") then return false end
++        page:SetScript("OnClick",function()
++            if not enabled() or not browseVisible() or not f.pageMode or f.dockOwner~=LFGParentFrame
++                or f.wasNative~=LFGBrowseFrame or call(InCombatLockdown)~=false then return end
++            f.pageOpen=not f.pageOpen
++            if not f.pageOpen then hideOwn(f) end
++            observe(true)
++        end)
++    end
++    local _,owner,relative,px,py=nativePoint(page)
++    local point=observed(page,"GetNumPoints")==1 and owner==parent and relative==b and px==x and py==0
++        and nativePoint(page)==a
++    if not point or observed(page,"GetScale")~=ratio then
++        if combat or not hideOwn(page) or not ownWrite(page,"SetScale",ratio)
++            or not ownWrite(page,"ClearAllPoints") or not ownWrite(page,"SetPoint",a,parent,b,x,0) then return false end
++    end
++    local label=f.pageOpen and "Back to Browse" or "Filters"
++    if observed(page,"GetText")~=label and (combat or not ownWrite(page,"SetText",label)) then return false end
++    if combat then return shown(page) end
++    return showOwn(page)
+ end
+ local function dock(f,parent)
+     if not public(parent) or not parent or not writable(f)
+@@ -1302,10 +1426,25 @@
+     -- actual tab can move to the outer edge or must remain in its gutter.
+     local room=w-right-8-rail
+     local a,b="TOPLEFT","TOPRIGHT"
+-    if room<panelWidth*ratio*.65 and left-8>room then
++    if room<compactWidth*ratio*.90 and left-8<compactWidth*ratio*.90 then
++        -- The user must explicitly open the compact page; no native write.
++        if not restoreSideTab(f) or f.sideRailReceipt then hidePageButton(f);return end
++        if math.min(ratio,height*ratio/535,(top-8)/535,(right-left)/compactWidth)<ratio*.90 then hidePageButton(f);return end
++        f.pageMode=true
++        if not pageButton(f,parent,ratio,rail,room,left-8) then hidePageButton(f);return end
++        f.dockOwner=parent
++        if not f.pageOpen then hideOwn(f);return "pageClosed" end
++        a,b="TOPLEFT","TOPLEFT"
++        room=(right-left)
 +    else
-+        -- A filtered-out row has no actionable selection. Only remember it
-+        -- while the exact native party still exists in this category.
-+        if identity and waiting then
-+            f.filteredIdentity=identity
-+        elseif identity and not mode and f.evidence and not locked() then
-+            for _,entry in ipairs(f.evidence.data.all) do
-+                if selectedIdentity(entry,identity) then f.filteredIdentity=identity;break end
-+            end
-+        end
-+        f.selected,f.selectedIdentity=nil,nil
++        resetPage(f)
 +    end
-+    f.maxOffset=math.max(1,#rows-#f.rows+1)
-+    if restore and selectedIndex and anchor.selectedSlot and anchor.selected==selected.id then
-+        top=math.max(1,selectedIndex-anchor.selectedSlot+1)
++    if not f.pageMode and room<compactWidth*ratio*.9 and left-8>room then
+         room=left-8;a,b="TOPRIGHT","TOPLEFT"
+     end
+-    local scale=math.min(ratio,height*ratio/535,room/panelWidth,(top-8)/535)
++    local compact=f.pageMode or room<panelWidth*ratio*.90
++    local width=compact and compactWidth or panelWidth
++    local scale=math.min(ratio,height*ratio/535,room/width,(top-8)/535)
+     if not finite(scale) or scale<=0 then restoreSideTab(f);return end
+     local function attached(x)
+         if observed(f,"GetNumPoints")~=1 then return false end
+@@ -1314,12 +1453,16 @@
+     end
+     local function position(x)
+         local actual=observed(f,"GetScale")
+-        if not attached(x) or not finite(actual) or math.abs(actual-scale)>.0001 then
++        if not f.normalStrata then f.normalStrata=observed(f,"GetFrameStrata") end
++        local strata=f.pageMode and "DIALOG" or f.normalStrata
++        if f.compact~=compact or not attached(x) or not finite(actual) or math.abs(actual-scale)>.0001
++            or observed(f,"GetFrameStrata")~=strata then
+             if combat then return end
+             -- Hide before changing either frame's geometry, so even a
+             -- refused relocation can never paint over the native rail.
+             if not hideOwn(f) then return end
+-            if not ownWrite(f,"SetScale",scale) then return end
++            if not layoutPanel(f,compact) or not ownWrite(f,"SetScale",scale) then return end
++            if strata and observed(f,"GetFrameStrata")~=strata and not ownWrite(f,"SetFrameStrata",strata) then return end
+             actual=observed(f,"GetScale")
+             if not finite(actual) or math.abs(actual-scale)>.0001 then return end
+             if not attached(x) then
+@@ -1329,8 +1472,12 @@
+         end
+         return true
+     end
++    if f.pageMode then
++        if not position(0) or not browseVisible() then return end
++        f.dockOwner=parent;return true
 +    end
-+    f.offset=math.min(top or f.offset,f.maxOffset)
-+    local slot=selectedIndex and selectedIndex-f.offset+1
-+    if not waiting then
-+        f.scrollAnchor={key=key,entry=rows[f.offset],selected=f.selected,
-+            selectedSlot=slot and slot>=1 and slot<=#f.rows and slot or nil}
-+    end
-+    f.syncing=true
-+    if f.sliderMax~=f.maxOffset then
-+        f.sliderMax=f.maxOffset
-+        f.slider:SetMinMaxValues(1,math.max(2,f.maxOffset))
-+        f.slider:SetShown(f.maxOffset>1)
-+    end
-+    if call(f.slider.GetValue,f.slider)~=f.offset then f.slider:SetValue(f.offset) end
-     f.syncing=nil
-     local selectedPaintFailed=false
-     -- A cached, previously public label must not survive a newly locked
-@@ -1377,7 +1541,7 @@
-         or (zoneUnavailable and "Your current zone is unavailable.")
-         or (cat and #rows==0 and (raid and "No raid listings match these filters." or "No dungeon listings match these filters."))
-     f.empty:SetText(msg or "");f.empty:SetShown(type(msg)=="string")
--    f.summary:SetText(("%d listing%s"):format(#rows,#rows==1 and "" or "s")..
-+    f.summary:SetText(("%d listing%s"):format(#rows,#rows==1 and "" or "s")..
-         (selected and displayReadable and ("   /   Selected: "..selected.name) or ""))
-     f.ready.entry=selected and selected.solo and not selected.recoveredOnly and selected.contactGUID and selected.destination and selected or nil
-     if listingWritable(f.ready,f) then
-@@ -1399,12 +1563,12 @@
-             panel.wasNative,panel.dismissed,panel.observedCategory,panel.categoryState,panel.hadSupported=nil,nil,nil,nil,nil
-             if lostBrowse then
-                 panel.raidLeaderHints=nil
--                panel.scrollAnchor,panel.filteredIdentity=nil,nil
-+                panel.scrollAnchor,panel.filteredIdentity=nil,nil
-                 panel.offset,panel.selected,panel.selectedIdentity,panel.cache,panel.cacheKey,panel.evidence,panel.refreshRetryAt=1,nil,nil,nil,nil,nil,nil
+     if a=="TOPLEFT" and movable then
+-        local x=panelWidth*scale/railScale
++        local x=width*scale/railScale
+         if position(0) then
+             local setter=writableTab(first,parent)
+             if setter and (ownsPoint(first,parent,"TOPRIGHT",0,-60)
+@@ -1367,7 +1514,7 @@
+             if finite(ts) and ts>0 and finite(tr) then rail=math.max(rail,tr*ts/us-right+8*ratio) end
+         end
+         room=w-right-8-rail
+-        scale=math.min(scale,room/panelWidth)
++        scale=math.min(scale,room/width)
+     end
+     if not finite(scale) or scale<=0 or not position(a=="TOPLEFT" and rail/scale or 0) then return end
+     if not public(LFGParentFrame) or parent~=LFGParentFrame or not browseVisible() then return end
+@@ -1554,7 +1701,7 @@
+     f.footer:SetText("Select a player to invite or ask to join.")
+ end
+ 
+-local function observe(force)
++observe=function(force)
+     if not enabled() then return end
+     local browse,category,raid,categoryState=knownBrowse()
+     if not browse then
+@@ -1568,7 +1715,7 @@
                  clearListingSelection(panel)
                  for _,row in ipairs(panel.rows) do retireListingRow(row,panel) end
              end
--            hideOwn(panel);panel.dockOwner=nil
-+            hideOwn(panel);restoreSideTab(panel);panel.sideRailDenied=nil;panel.dockOwner=nil
+-            hideOwn(panel);restoreSideTab(panel);panel.sideRailDenied=nil;panel.dockOwner=nil
++            hideOwn(panel);resetPage(panel);restoreSideTab(panel);panel.sideRailDenied=nil;panel.dockOwner=nil
          end
          return
      end
-@@ -1422,7 +1586,7 @@
-     f.nativeState=state
-     if changed then
-         f.raidLeaderHints=nil
--        f.scrollAnchor,f.filteredIdentity=nil,nil
-+        f.scrollAnchor,f.filteredIdentity=nil,nil
-         f.offset,f.selected,f.selectedIdentity,f.cache,f.cacheKey,f.evidence,f.refreshRetryAt=1,nil,nil,nil,nil,nil,nil
+@@ -1577,6 +1724,7 @@
+         panel=makePanel()
      end
-     f.wasNative,f.observedCategory,f.categoryState=browse,category,categoryState
-@@ -1444,6 +1608,7 @@
+     local f=panel
++    if f.wasNative and f.wasNative~=browse or f.dockOwner and f.dockOwner~=LFGParentFrame then resetPage(f) end
+     local changed=f.observedCategory~=category or f.wasNative~=browse or f.categoryState~=categoryState
+         or f.dockOwner~=LFGParentFrame
+     if f.wasNative~=browse or categoryState=="unsupported" then f.hadSupported=nil end
+@@ -1594,7 +1742,9 @@
+     -- Dungeons switches to Raids. Keep the filter shell and choices open,
+     -- but never keep the old results or their actions during the gap.
+     if (category or categoryState=="loading" and f.hadSupported) and not f.dismissed then
+-        if not dock(f,LFGParentFrame) then hideOwn(f);f.dockOwner=nil;return end
++        local docked=dock(f,LFGParentFrame)
++        if not docked then hideOwn(f);hidePageButton(f);f.dockOwner=nil;return end
++        if docked=="pageClosed" then return end
+         local wasShown=shown(f)
+         if not wasShown then showOwn(f) end
+         -- The existing three-second expiry used by repaint must also
+@@ -1608,7 +1758,7 @@
          if force or changed or stateChanged or not wasShown or expired then repaint(true) end
      else
          if shown(f) then repaint(true);hideOwn(f) end
-+        restoreSideTab(f);f.sideRailDenied=nil
+-        restoreSideTab(f);f.sideRailDenied=nil
++        resetPage(f);restoreSideTab(f);f.sideRailDenied=nil
      end
  end
  local enableHint="Select Enable LFG Filters in NQT Settings under General."
-@@ -1452,7 +1617,7 @@
+@@ -1617,7 +1767,7 @@
      if not enabled() then AT.Say(enableHint);return end
      if not knownBrowse() then AT.Say("Open Browse in Group Finder to show filters.");return end
      if not panel then panel=makePanel() end
--    panel.dismissed=nil
-+    panel.dismissed=nil;panel.sideRailDenied=nil
+-    panel.dismissed=nil;panel.sideRailDenied=nil
++    panel.dismissed=nil;panel.sideRailDenied=nil;panel.pageOpen=true
      if wakeWatch then wakeWatch() end
      observe(true)
  end
-@@ -1668,17 +1833,23 @@
-     end
-     if pending then accepted(method(watch,"UnregisterAllEvents"),watch) end
-     watchPending,watchRetryAt=false,nil
-+    -- A disabled pane normally retires all listeners. If an earlier
-+    -- ordinary tab point becomes restricted, listen only for regen and
-+    -- attempt the exact owned restore again; no idle scanning or bypass.
-+    if panel and panel.sideRailReceipt and not restoreSideTab(panel) then
-+        accepted(method(watch,"RegisterEvent"),watch,"PLAYER_REGEN_ENABLED")
-+    end
- end
- function AT.RefreshDungeonFinderTools()
-     if not enabled() then
+@@ -1678,7 +1828,7 @@
+                     if current~=self or currentProvider~=record.provider then return end
+                     local actual=observed(self,"IsShown")
+                     if actual~=(event=="OnShow") then return end
+-                    if event=="OnHide" and panel and panel.dockOwner==self then hideOwn(panel) end
++                    if event=="OnHide" and panel and panel.dockOwner==self then hideOwn(panel);resetPage(panel) end
+                     ticket.observed=true
+                     wakeWatch()
+                 end)
+@@ -1845,7 +1995,7 @@
          if watch then stopWatch() end
          clock,dirty,lastBrowseCategory=0,false,nil
          local f=panel
--        if f then hideOwn(f) end
-+        if f then hideOwn(f);restoreSideTab(f);f.sideRailDenied=nil end
+-        if f then hideOwn(f);restoreSideTab(f);f.sideRailDenied=nil end
++        if f then hideOwn(f);resetPage(f);restoreSideTab(f);f.sideRailDenied=nil end
          if f and not f.paused then
              f.paused=true
              -- Retain choices only. A listing ID can be reused by a new search.
--            f.scrollAnchor,f.filteredIdentity=nil,nil
-+            f.scrollAnchor,f.filteredIdentity=nil,nil
-             f.offset,f.selected,f.selectedIdentity,f.cache,f.cacheKey,f.evidence,f.refreshRetryAt=1,nil,nil,nil,nil,nil,nil
-             f.wasNative,f.observedCategory,f.dismissed,f.nativeState,f.categoryState,f.hadSupported=nil,nil,nil,nil,nil,nil
-             clearListingSelection(f)
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2571
-+## Version: 1.5.2572
+-## Version: 1.5.2572
++## Version: 1.5.2573
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal

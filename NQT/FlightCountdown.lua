@@ -910,7 +910,7 @@ tick=function(_, elapsed, departing)
                 trip.key = trip.side and factor and chain and id(tonumber(build))
                     and table.concat({build, trip.side, boost, chain}, ":") or nil
                 if not trip.key and build=="71619" and trip.suppliedEndpoints==true and trip.booking
-                    and sameBookingOwner(trip.booking) and factor and id(trip.from) and id(trip.to)
+                    and sameBookingOwner(trip.booking) and not trip.modernDisplayOnly and factor and id(trip.from) and id(trip.to)
                     and trip.from~=trip.to and not chain then
                     trip.endpointOnly=true
                     trip.key=table.concat({build,trip.side,boost,"endpoint",trip.from..">"..trip.to},":")
@@ -1061,7 +1061,52 @@ end
 -- the existing open-map snapshot. Both endpoint slots of each leg must be
 -- readable and connect in order. Neither display names nor a guessed hop
 -- (including an inferred final destination) can qualify this source.
-local function exactObservedChain(slots, originSlot, lastSlot, legs, legRows)
+-- The native modern FlightMap draws its route from numbered numeric
+-- C_TaxiMap rows. Classic slot names/count are supplementary, not the
+-- authority for that surface. A populated conflicting legacy read
+-- invalidates this path; ordinary missing data does not.
+function nativeSelection.modernRow(slots,index)
+    local row=slots[index]
+    if not row or not row.ordinary or (row.state~=0 and row.state~=1 and row.state~=2) then return false end
+    local name,nr=ordinaryRead(TaxiNodeName,index)
+    local kind,kr=ordinaryRead(TaxiNodeGetType,index)
+    if not nr or not kr then return false end
+    if name~=nil and name~="" and name~="INVALID" and
+        (type(name)~="string" or name~=row.name and row.name:match("^[^,]+")~=name) then return false end
+    if kind~=nil and kind~="NONE" then
+        if row.state==0 and kind~="CURRENT" or row.state==1 and kind~="REACHABLE"
+            or row.state==2 and kind~="DISTANT" and kind~="UNREACHABLE" then return false end
+    end
+    return true
+end
+local function exactObservedChain(slots, originSlot, lastSlot, legs, legRows, modern)
+    if modern then
+        -- Every actual native modern hop must explicitly identify both
+        -- numeric chart rows; no missing leg, inferred waypoint, or
+        -- synthetic itinerary receives a duration or learned key.
+        local order,seen={},{}
+        for i=1,legs do
+            local a,ar=ordinaryRead(TaxiGetNodeSlot,lastSlot,i,true)
+            local d,dr=ordinaryRead(TaxiGetNodeSlot,lastSlot,i,false)
+            if not ar or not dr or not id(a) or not id(d)
+                or not nativeSelection.modernRow(slots,a) or not nativeSelection.modernRow(slots,d)
+                or (i==1 and a~=originSlot or i>1 and a~=order[i])
+                or (i==legs and d~=lastSlot or i<legs and slots[d].state==0) then return end
+            order[i],order[i+1]=a,d
+        end
+        local chain,total={},legRows and 0
+        for i,index in ipairs(order) do
+            local node=slots[index].id
+            if seen[node] then return end
+            seen[node]=true;chain[i]=node
+            if i>1 and total then
+                local from=legRows[chain[i-1]]
+                local seconds=from and from[node]
+                total=minutes(seconds) and total+seconds or nil
+            end
+        end
+        return table.concat(chain,">"),total and minutes(total) and total or nil
+    end
     local count = safe(NumTaxiNodes)
     if not id(count) or count > 512 or originSlot > count or lastSlot > count
         or legs > count - 1 or slots[originSlot].state ~= 0 or slots[lastSlot].state ~= 1
@@ -1664,23 +1709,41 @@ local function snapshot(opening,expected)
     if not (legRows and legRows[origin]) then legRows = nil end
     local incomplete
     local nativeCount=safe(NumTaxiNodes)
+    local modernCount,modernCountRead=ordinaryRead(NumTaxiNodes)
+    local modernMap=build=="71619" and currentBuild and not classicProjection
+        and not duplicateNode and FlightMapFrame
+        and safe(FlightMapFrame.IsShown,FlightMapFrame)==true and safe(getMap,FlightMapFrame)==map
+        and modernCountRead and (modernCount==nil or modernCount==0 or id(modernCount) and modernCount<=512)
+        and slots[originSlot].state==0 and nativeSelection.modernRow(slots,originSlot)
     for slot, dst in pairs(slots) do
         if (not expected or slot==expected.slot or retry and retry[slot]) and dst.id ~= origin
             and (dst.state == 1 or safe(TaxiNodeGetType, slot) == "REACHABLE") then
             local n,readable=ordinaryRead(GetNumRoutes,slot)
             local partial
+            local modern=modernMap and dst.state==1 and nativeSelection.modernRow(slots,slot)
+                and (not id(modernCount) or originSlot<=modernCount and slot<=modernCount)
+            if modern and readable and (n==nil or n==0) then
+                -- Ordinary cold modern route count: exact faction/direction
+                -- endpoint row may supply a clearly labeled nominal ETA,
+                -- never a recording key for undisclosed legs.
+                dst.suppliedEndpoints,dst.modernDisplayOnly=true,true
+            end
             if build=="71619" and currentBuild and not duplicateNode and dst.ordinary and dst.state==1
                 and slots[originSlot].ordinary and slots[originSlot].state==0
                 and safe(TaxiNodeGetType,originSlot)=="CURRENT" and slots[originSlot].classicName
                 and safe(TaxiNodeGetType,slot)=="REACHABLE" and dst.classicName
                 and id(nativeCount) and originSlot<=nativeCount and slot<=nativeCount
-                then dst.suppliedEndpoints=true end
+                then dst.suppliedEndpoints,dst.modernDisplayOnly=true,nil end
             if id(n) and n <= 32 then
                 if currentBuild then
                     -- A partial slot sequence cannot key a previous ride,
                     -- legacy estimate, new sample or same-build duration.
                     if not duplicateNode then
                         dst.observedChain, dst.legEstimate, partial = exactObservedChain(slots, originSlot, slot, n, legRows)
+                        if not dst.observedChain and modern then
+                            dst.observedChain,dst.legEstimate=exactObservedChain(slots,originSlot,slot,n,legRows,true)
+                            if dst.observedChain then dst.suppliedEndpoints=true;partial=nil end
+                        end
                         dst.chain = dst.observedChain
                         local pooled = pooledRows and pooledRows[dst.id]
                         if pooled and dst.chain==pooled.chain then dst.pooled=pooled end
@@ -1964,6 +2027,11 @@ recoverSlots=function(board)
                 if agree then board.slots[slot]=dst end
                 request[slot]=nil
             else
+                -- A once-cold modern endpoint must not outlive a newly
+                -- disclosed but inconsistent/missing itinerary witness.
+                if board.slots[slot].modernDisplayOnly and not dst.modernDisplayOnly then
+                    board.slots[slot]=dst
+                end
                 local nextProof=fresh.incomplete and fresh.incomplete[slot]
                 if partial==true then request[slot]=nextProof
                 elseif type(nextProof)~="table" then request[slot]=nil
@@ -2148,12 +2216,17 @@ local function selectedBoard(prior,slot,t,source,status)
     local function endpoint(index,row,kind)
         local name,nok=ordinaryRead(proof.nodeName,index)
         local state,sok=ordinaryRead(proof.nodeType,index)
-        return nok and sok and (name==nil or name=="" or name=="INVALID" or name==row.classicName)
+        return nok and sok and (name==nil or name=="" or name=="INVALID" or name==(row.classicName or row.name)
+            or dst.modernDisplayOnly and row.name:match("^[^,]+")==name)
             and (state==nil or state=="NONE" or state==kind)
     end
     if not endpoint(proof.masterSlot,master,"CURRENT") or not endpoint(slot,dst,"REACHABLE") then return end
     -- A cached exact itinerary remains useful through unavailable leg
     -- queries, but any positively contradictory hop retires the receipt.
+    if dst.modernDisplayOnly then
+        local n,nok=ordinaryRead(proof.routeCount,slot)
+        if not nok or n~=nil and n~=0 then return end
+    end
     if dst.chain then
         local byID,seq={},{}
         for index,row in pairs(prior.slots) do byID[row.id]=index end
@@ -2341,7 +2414,7 @@ local function take(slot)
     pending = { at=lost or t, from=map.origin, fromName=map.originName, to=dst.id, toName=dst.name,
         side=side, profiles=profiles, chain=chain, pooled=dst.pooled, compatible=dst.compatible, legEstimate=dst.legEstimate,
         requestClock=source,requestTaxi=taxiReader,lostAt=lost,lostClock=lost and source or nil,closing=closing,booking=map.booking,
-        suppliedEndpoints=dst.suppliedEndpoints==true }
+        suppliedEndpoints=dst.suppliedEndpoints==true,modernDisplayOnly=dst.modernDisplayOnly==true }
     -- The rich snapshot can have valid endpoints but lack one ordinary
     -- interior row. If the same actual board's independently witnessed
     -- native itinerary is intact, use it without reopening a rejected map.
@@ -2466,7 +2539,20 @@ function nativeSelection.observePinHover(pin)
     if not (currentBuild and build=="71619" and enabled() and boardOpen==true
         and onTaxi()==false and safe(pin and pin.IsVisible,pin)==true) then return end
     local slot,node,name=pinIdentity(pin)
-    if not slot or safe(TaxiNodeGetType,slot)~="REACHABLE" then return end
+    if not slot then return end
+    local kind,read=ordinaryRead(TaxiNodeGetType,slot)
+    if read and (kind==nil or kind=="NONE") then
+        -- Modern pins are positively identified by their native owner,
+        -- slot and numeric data, not by the classic tooltip label. The
+        -- stock hover may be the first disclosure of the actual hops.
+        local b=current
+        local dst=b and b.slots[slot]
+        if b and b.booking and sameBookingOwner(b.booking)
+            and dst and dst.id==node and dst.name==name and dst.state==1
+            and nativeSelection.modernRow(b.slots,slot) then snapshot() end
+        return
+    end
+    if not read or kind~="REACHABLE" then return end
     local label=safe(TaxiNodeName,slot)
     if type(label)~="string" or (label~=name and name:match("^[^,]+")~=label) then return end
     local t,reader=clock()
