@@ -1,0 +1,10 @@
+RESULT 9 / 9
+PASS SELECTION V8	completed-provider-replaced-under-cooldown	3	127
+PASS SELECTION V8	completed-member-replaced-with-nil-census	4	0
+PASS SELECTION V8	provider-replaced-during-native-census	2	127
+PASS SELECTION V8	provider-replaced-during-host-read	3	127
+PASS SELECTION V8	generation-pause-native-add-pending	3	0
+PASS SELECTION V8	generation-pending-positive-direct-still-draws	3	0
+PASS SELECTION V8	generation-pending-positive-alias-still-draws	3	0
+PASS SELECTION V8	generation-pending-true-world-reset	3	0
+PASS SELECTION V8	provider-replacement-prior-direct-proof-recovery	2	0

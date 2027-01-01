@@ -1,0 +1,295 @@
+GREEN exact native+secret trace pin101-repin-minidraft stock (40208, 1058370814, 105848, 841749641, 14, 314, 144, 12, 366, 211, 114, 8, '-1', 'waypoint', 'routed')
+GREEN exact native+secret trace pin101-repin-minidraft openmap-own (40250, 61373303, 110497, 136541776, 14, 316, 144, 12, 366, 211, 114, 8, '-1', 'waypoint', 'routed')
+GREEN exact native+secret trace pin101-repin-worlddraft stock (40824, 1707439156, 107293, 1002596569, 14, 319, 147, 13, 400, 228, 114, 8, '-1', 'waypoint', 'routed')
+GREEN exact native+secret trace pin101-repin-worlddraft openmap-own (40875, 806296895, 112199, 943358114, 14, 321, 147, 13, 400, 228, 114, 8, '-1', 'waypoint', 'routed')
+GREEN exact native+secret trace pin101-same-minidraft stock (36963, 62110572, 102600, 1907028717, 14, 314, 144, 12, 330, 193, 108, 8, '-1', 'waypoint', 'routed')
+GREEN exact native+secret trace pin101-same-minidraft openmap-own (37005, 799479442, 107219, 883657378, 14, 316, 144, 12, 330, 193, 108, 8, '-1', 'waypoint', 'routed')
+GREEN exact native+secret trace pin101-double-worlddraft stock (40263, 1916417199, 107782, 1647873363, 14, 321, 148, 13, 372, 220, 112, 9, '-1', 'waypoint', 'routed')
+GREEN exact native+secret trace pin101-double-worlddraft openmap-own (40302, 1253589332, 112678, 558785228, 14, 323, 148, 13, 372, 220, 112, 9, '-1', 'waypoint', 'routed')
+GREEN exact native+secret trace pin101-clear-minidraft stock (12041, 529329497, 49091, 122137439, 14, 401, 119, 13, 188, 108, 92, 9, '999991', 'nearby', 'routed')
+GREEN exact native+secret trace pin101-clear-minidraft openmap-own (12363, 1372880840, 52937, 599277387, 14, 405, 119, 13, 188, 108, 92, 9, '999991', 'nearby', 'routed')
+GREEN exact native+secret trace pin101-opaque-worlddraft stock (7993, 815134570, 27821, 395586665, 14, 153, 50, 14, 222, 142, 108, 18, '-1', 'waypoint', 'objective_missing')
+GREEN exact native+secret trace pin101-opaque-worlddraft openmap-own (8207, 1017438584, 30206, 660644421, 14, 155, 50, 14, 222, 142, 108, 18, '-1', 'waypoint', 'objective_missing')
+initial	routed	routed	12	2
+PIN101CHECK	pin101-repin-minidraft	stock	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-repin-minidraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-repin-minidraft	stock	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-repin-minidraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-repin-minidraft	openmap-own	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-repin-minidraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-repin-minidraft	openmap-own	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-repin-minidraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-repin-worlddraft	stock	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-repin-worlddraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-repin-worlddraft	stock	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-repin-worlddraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-repin-worlddraft	openmap-own	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-repin-worlddraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-repin-worlddraft	openmap-own	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-repin-worlddraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-same-minidraft	stock	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-same-minidraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-same-minidraft	stock	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-same-minidraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-same-minidraft	openmap-own	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-same-minidraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-same-minidraft	openmap-own	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-same-minidraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-double-worlddraft	stock	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-double-worlddraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-double-worlddraft	stock	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-double-worlddraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-double-worlddraft	openmap-own	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-double-worlddraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-double-worlddraft	openmap-own	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-double-worlddraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-clear-minidraft	stock	3	2	3	2	routed	999991	nearby
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-clear-minidraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-clear-minidraft	stock	3	2	3	2	routed	999991	nearby
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-clear-minidraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-clear-minidraft	openmap-own	3	2	3	2	routed	999991	nearby
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-clear-minidraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-clear-minidraft	openmap-own	3	2	3	2	routed	999991	nearby
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-clear-minidraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-opaque-worlddraft	stock	29	2	29	2	objective_missing	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-opaque-worlddraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-opaque-worlddraft	stock	29	2	29	2	objective_missing	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-opaque-worlddraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-opaque-worlddraft	openmap-own	29	2	29	2	objective_missing	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-opaque-worlddraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-opaque-worlddraft	openmap-own	29	2	29	2	objective_missing	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-opaque-worlddraft
+initial	routed	routed	12	2
+RGREEN exact native+secret trace receipt106-hit-repin stock (48775, 541753887, 218374, 1045365869, 30, 1443, 668, 29, 237, 151, 114, 7, '-1', 'waypoint', 'routed')
+GREEN exact native+secret trace receipt106-hit-repin openmap-own (48797, 1154330684, 224982, 658096280, 30, 1444, 668, 29, 237, 151, 114, 7, '-1', 'waypoint', 'routed')
+GREEN exact native+secret trace receipt106-scoped-move stock (42477, 2099562530, 202416, 1054947064, 30, 1389, 639, 29, 221, 143, 106, 5, '-1', 'waypoint', 'routed')
+GREEN exact native+secret trace receipt106-scoped-move openmap-own (42547, 1671248817, 208959, 1328423637, 30, 1390, 639, 29, 221, 143, 106, 5, '-1', 'waypoint', 'routed')
+GREEN exact native+secret trace receipt106-hit-off stock (14388, 414520180, 93640, 881368800, 6, 900, 343, 11, 188, 106, 90, 4, '-1', 'waypoint', 'position')
+GREEN exact native+secret trace receipt106-hit-off openmap-own (14488, 1045321658, 95937, 517740482, 6, 901, 343, 11, 188, 106, 90, 4, '-1', 'waypoint', 'position')
+GREEN exact native+secret trace receipt106-opaque-scoped stock (14388, 414520180, 93650, 500381827, 6, 900, 343, 11, 188, 106, 90, 4, '-1', 'waypoint', 'position')
+GREEN exact native+secret trace receipt106-opaque-scoped openmap-own (14488, 1045321658, 95947, 95000949, 6, 901, 343, 11, 188, 106, 90, 4, '-1', 'waypoint', 'position')
+GREEN exact native+secret trace receipt106-reader stock (14388, 414520180, 93506, 146189714, 6, 898, 342, 11, 188, 106, 90, 4, '-1', 'waypoint', 'position')
+GREEN exact native+secret trace receipt106-reader openmap-own (14488, 1045321658, 95803, 1992911087, 6, 899, 342, 11, 188, 106, 90, 4, '-1', 'waypoint', 'position')
+GREEN exact native+secret trace receipt106-clear stock (14344, 1932685902, 93755, 1635087784, 6, 897, 342, 10, 187, 106, 90, 8, 'nil', 'nil', 'no_quest')
+GREEN exact native+secret trace receipt106-clear openmap-own (14444, 725761180, 96052, 1516539976, 6, 898, 342, 10, 187, 106, 90, 8, 'nil', 'nil', 'no_quest')
+GREEN exact native+secret trace fresh69-third-during-mini-draft stock (25079, 1633673851, 77380, 1536393769, 10, 245, 79, 6, 237, 151, 114, 7, '-1', 'waypoint', 'routed')
+ECEIPT106	receipt106-hit-repin	stock	2	1	0	4	6	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-hit-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-hit-repin	stock	2	1	0	4	6	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-hit-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-hit-repin	openmap-own	2	1	0	4	6	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-hit-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-hit-repin	openmap-own	2	1	0	4	6	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-hit-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-scoped-move	stock	2	1	0	4	4	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-scoped-move
+initial	routed	routed	12	2
+RECEIPT106	receipt106-scoped-move	stock	2	1	0	4	4	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-scoped-move
+initial	routed	routed	12	2
+RECEIPT106	receipt106-scoped-move	openmap-own	2	1	0	4	4	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-scoped-move
+initial	routed	routed	12	2
+RECEIPT106	receipt106-scoped-move	openmap-own	2	1	0	4	4	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-scoped-move
+initial	routed	routed	12	2
+RECEIPT106	receipt106-hit-off	stock	2	1	12	4	4	position	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-hit-off
+initial	routed	routed	12	2
+RECEIPT106	receipt106-hit-off	stock	2	1	12	4	4	position	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-hit-off
+initial	routed	routed	12	2
+RECEIPT106	receipt106-hit-off	openmap-own	2	1	12	4	4	position	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-hit-off
+initial	routed	routed	12	2
+RECEIPT106	receipt106-hit-off	openmap-own	2	1	12	4	4	position	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-hit-off
+initial	routed	routed	12	2
+RECEIPT106	receipt106-opaque-scoped	stock	6	1	12	4	4	position	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-opaque-scoped
+initial	routed	routed	12	2
+RECEIPT106	receipt106-opaque-scoped	stock	6	1	12	4	4	position	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-opaque-scoped
+initial	routed	routed	12	2
+RECEIPT106	receipt106-opaque-scoped	openmap-own	6	1	12	4	4	position	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-opaque-scoped
+initial	routed	routed	12	2
+RECEIPT106	receipt106-opaque-scoped	openmap-own	6	1	12	4	4	position	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-opaque-scoped
+initial	routed	routed	12	2
+RECEIPT106	receipt106-reader	stock	6	1	12	4	4	position	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-reader
+initial	routed	routed	12	2
+RECEIPT106	receipt106-reader	stock	6	1	12	4	4	position	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-reader
+initial	routed	routed	12	2
+RECEIPT106	receipt106-reader	openmap-own	6	1	12	4	4	position	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-reader
+initial	routed	routed	12	2
+RECEIPT106	receipt106-reader	openmap-own	6	1	12	4	4	position	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-reader
+initial	routed	routed	12	2
+RECEIPT106	receipt106-clear	stock	6	1	12	4	8	no_quest	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-clear
+initial	routed	routed	12	2
+RECEIPT106	receipt106-clear	stock	6	1	12	4	8	no_quest	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-clear
+initial	routed	routed	12	2
+RECEIPT106	receipt106-clear	openmap-own	6	1	12	4	8	no_quest	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-clear
+initial	routed	routed	12	2
+RECEIPT106	receipt106-clear	openmap-own	6	1	12	4	8	no_quest	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-clear
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh69-third-during-mini-draft
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh69-third-during-mini-draft
+initial	routed	routeGREEN exact native+secret trace fresh69-third-during-mini-draft openmap-own (25196, 613999829, 81171, 1840855125, 10, 245, 78, 6, 237, 151, 114, 7, '-1', 'waypoint', 'routed')
+GREEN exact native+secret trace fresh69-third-during-world-draft stock (27522, 658820567, 84704, 1023186922, 11, 261, 88, 7, 271, 168, 114, 7, '-1', 'waypoint', 'routed')
+GREEN exact native+secret trace fresh69-third-during-world-draft openmap-own (27612, 1047673304, 88767, 965657695, 11, 261, 87, 7, 271, 168, 114, 7, '-1', 'waypoint', 'routed')
+GREEN exact native+secret trace pin108-taxi-normal stock (14097, 750696477, 47139, 1109828087, 13, 260, 121, 13, 226, 145, 108, 8, '-1', 'waypoint', 'routed')
+GREEN exact native+secret trace pin108-taxi-normal openmap-own (14362, 1400868044, 50878, 1600816862, 13, 262, 121, 13, 226, 145, 108, 8, '-1', 'waypoint', 'routed')
+GREEN exact native+secret trace pin108-taxi-triple stock (20694, 496306315, 114551, 1084792407, 15, 1022, 428, 16, 191, 110, 90, 7, '-1', 'waypoint', 'routed')
+GREEN exact native+secret trace pin108-taxi-triple openmap-own (20857, 1634052341, 118197, 62439507, 15, 1023, 428, 16, 191, 110, 90, 7, '-1', 'waypoint', 'routed')
+GREEN exact native+secret trace motion80-native-shape stock (1128457, 3790494, 2451214, 1062311946, 181, 5196, 1483, 399, 20675, 1656, 116, 3, '999991', 'nearby', 'routed')
+GREEN exact native+secret trace motion80-native-shape openmap-own (726201, 1326702723, 1636059, 315282174, 242, 5147, 1242, 461, 25661, 560, 92, 3, '999991', 'nearby', 'routed')
+GREEN exact native+secret trace motion80-hidden-layout stock (1117781, 500896841, 2421177, 325655371, 181, 5157, 1483, 360, 21257, 1842, 114, 3, '999991', 'nearby', 'routed')
+GREEN exact native+secret trace motion80-hidden-layout openmap-own (710638, 618356833, 1580482, 1441064413, 242, 5107, 1242, 421, 25833, 568, 92, 3, '999991', 'nearby', 'routed')
+d	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh69-third-during-mini-draft
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh69-third-during-mini-draft
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh69-third-during-world-draft
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh69-third-during-world-draft
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh69-third-during-world-draft
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh69-third-during-world-draft
+initial	routed	routed	12	2
+PIN108TAXI	stock	pin108-taxi-normal	4	4	4	4	4	4
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin108-taxi-normal
+initial	routed	routed	12	2
+PIN108TAXI	stock	pin108-taxi-normal	4	4	4	4	4	4
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin108-taxi-normal
+initial	routed	routed	12	2
+PIN108TAXI	openmap-own	pin108-taxi-normal	4	4	4	4	4	4
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin108-taxi-normal
+initial	routed	routed	12	2
+PIN108TAXI	openmap-own	pin108-taxi-normal	4	4	4	4	4	4
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin108-taxi-normal
+initial	routed	routed	12	2
+PIN108TAXI	stock	pin108-taxi-triple	6	6	6	7	7	7
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin108-taxi-triple
+initial	routed	routed	12	2
+PIN108TAXI	stock	pin108-taxi-triple	6	6	6	7	7	7
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin108-taxi-triple
+initial	routed	routed	12	2
+PIN108TAXI	openmap-own	pin108-taxi-triple	6	6	6	7	7	7
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin108-taxi-triple
+initial	routed	routed	12	2
+PIN108TAXI	openmap-own	pin108-taxi-triple	6	6	6	7	7	7
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin108-taxi-triple
+initial	routed	routed	12	2
+LONG109-REGIONS	stock	motion80-native-shape	600	26
+LONG109	stock	motion80-native-shape	26	2	181
+MOTION80	motion80-native-shape	stock	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	motion80-native-shape
+initial	routed	routed	12	2
+LONG109-REGIONS	stock	motion80-native-shape	600	26
+LONG109	stock	motion80-native-shape	26	2	181
+MOTION80	motion80-native-shape	stock	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	motion80-native-shape
+initial	routed	routed	12	2
+LONG109-REGIONS	openmap-own	motion80-native-shape	600	2
+LONG109	openmap-own	motion80-native-shape	2	2	242
+MOTION80	motion80-native-shape	openmap-own	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	motion80-native-shape
+initial	routed	routed	12	2
+LONG109-REGIONS	openmap-own	motion80-native-shape	600	2
+LONG109	openmap-own	motion80-native-shape	2	2	242
+MOTION80	motion80-native-shape	openmap-own	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	motion80-native-shape
+initial	routed	routed	12	2
+LONG109-REGIONS	stock	motion80-hidden-layout	600	24
+LONG109	stock	motion80-hidden-layout	24	2	181
+MOTION80	motion80-hidden-layout	stock	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	motion80-hidden-layout
+initial	routed	routed	12	2
+LONG109-REGIONS	stock	motion80-hidden-layout	600	24
+LONG109	stock	motion80-hidden-layout	24	2	181
+MOTION80	motion80-hidden-layout	stock	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	motion80-hidden-layout
+initial	routed	routed	12	2
+LONG109-REGIONS	openmap-own	motion80-hidden-layout	600	2
+LONG109	openmap-own	motion80-hidden-layout	2	2	242
+MOTION80	motion80-hidden-layout	openmap-own	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	motion80-hidden-layout
+initial	routed	routed	12	2
+LONG109-REGIONS	openmap-own	motion80-hidden-layout	600	2
+LONG109	openmap-own	motion80-hidden-layout	2	2	242
+MOTION80	motion80-hidden-layout	openmap-own	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	motion80-hidden-layout
+initial	routed	routed	12	2
+LONG109-REGIONS	stock	motion80-endpoint-pin	600	28
+LONG109	stock	motion80-endpoint-pin	28	2	765
+MOTION80	motion80-endpoint-pin	stock	0	0	0	3	3	publisGREEN exact native+secret trace motion80-endpoint-pin stock (1727429, 64168939, 4792624, 1894125534, 765, 19589, 5535, 919, 28415, 2050, 118, 3, '999991', 'nearby', 'routed')
+GREEN exact native+secret trace motion80-endpoint-pin openmap-own (1197005, 817820554, 3691019, 1057518741, 675, 16237, 4303, 883, 27759, 592, 92, 3, '999991', 'nearby', 'routed')
+TOTAL exact native/secret callback trace parity 38 0
+hed	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	motion80-endpoint-pin
+initial	routed	routed	12	2
+LONG109-REGIONS	stock	motion80-endpoint-pin	600	28
+LONG109	stock	motion80-endpoint-pin	28	2	765
+MOTION80	motion80-endpoint-pin	stock	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	motion80-endpoint-pin
+initial	routed	routed	12	2
+LONG109-REGIONS	openmap-own	motion80-endpoint-pin	600	2
+LONG109	openmap-own	motion80-endpoint-pin	2	2	675
+MOTION80	motion80-endpoint-pin	openmap-own	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	motion80-endpoint-pin
+initial	routed	routed	12	2
+LONG109-REGIONS	openmap-own	motion80-endpoint-pin	600	2
+LONG109	openmap-own	motion80-endpoint-pin	2	2	675
+MOTION80	motion80-endpoint-pin	openmap-own	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	motion80-endpoint-pin

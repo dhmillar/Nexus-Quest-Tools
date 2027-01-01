@@ -1,0 +1,621 @@
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-new
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-new
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-refuse
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-refuse
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-closed
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-closed
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-reopen
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-reopen
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-off
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-off
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-floor
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-floor
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-abandon
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-abandon
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-complete
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-complete
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-reader
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-reader
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-opaque
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-opaque
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-clear
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-clear
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-disable
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-disable
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-taxi
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-taxi
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-crosschart
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-crosschart
+initial	routed	routed	12	2
+PIN101CHECK	pin101-new	stock	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-new
+initial	routed	routed	12	2
+PIN101CHECK	pin101-new	openmap-own	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-new
+initial	routed	routed	12	2
+PIN101CHECK	pin101-refuse	stock	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-refuse
+initial	routed	routed	12	2
+PIN101CHECK	pin101-refuse	openmap-own	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-refuse
+initial	routed	routed	12	2
+PIN101CHECK	pin101-closed	stock	0	0	0	12	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-closed
+initial	routed	routed	12	2
+PIN101CHECK	pin101-closed	openmap-own	0	0	0	12	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-closed
+initial	routed	routed	12	2
+PIN101CHECK	pin101-reopen	stock	0	0	0	12	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-reopen
+initial	routed	routed	12	2
+PIN101CHECK	pin101-reopen	openmap-own	0	0	0	12	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-reopen
+initial	routed	routed	12	2
+NEG101	pin101-off	stock	8	8	0	-1	routed	false	false
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-off
+initial	routed	routed	12	2
+NEG101	pin101-off	openmap-own	8	8	0	-1	routed	false	false
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-off
+initial	routed	routed	12	2
+NEG101	pin101-floor	stock	0	0	0	-1	provider_missing	false	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-floor
+initial	routed	routed	12	2
+NEG101	pin101-floor	openmap-own	0	0	0	-1	provider_missing	false	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-floor
+initial	routed	routed	12	2
+NEG101	pin101-abandon	stock	8	8	1	-1	routed	false	false
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-abandon
+initial	routed	routed	12	2
+NEG101	pin101-abandon	openmap-own	8	8	1	-1	routed	false	false
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-abandon
+initial	routed	routed	12	2
+NEG101	pin101-complete	stock	8	8	1	-1	routed	false	false
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-complete
+initial	routed	routed	12	2
+NEG101	pin101-complete	openmap-own	8	8	1	-1	routed	false	false
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-complete
+initial	routed	routed	12	2
+NEG101	pin101-reader	stock	8	8	1	-1	routed	false	false
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-reader
+initial	routed	routed	12	2
+NEG101	pin101-reader	openmap-own	8	8	1	-1	routed	false	false
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-reader
+initial	routed	routed	12	2
+NEG101	pin101-opaque	stock	0	0	0	-1	loading	false	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-opaque
+initial	routed	routed	12	2
+NEG101	pin101-opaque	openmap-own	0	0	0	-1	loading	false	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-opaque
+initial	routed	routed	12	2
+NEG101	pin101-clear	stock	12	12	2	999991	routed	true	false
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-clear
+initial	routed	routed	12	2
+NEG101	pin101-clear	openmap-own	12	12	2	999991	routed	true	false
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-clear
+initial	routed	routed	12	2
+NEG101	pin101-disable	stock	0	0	0	-1	disabled	false	true
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-disable
+initial	routed	routed	12	2
+NEG101	pin101-disable	openmap-own	0	0	0	-1	disabled	false	true
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-disable
+initial	routed	routed	12	2
+NEG101	pin101-taxi	stock	0	0	0	-1	not_walking	false	true
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-taxi
+initial	routed	routed	12	2
+NEG101	pin101-taxi	openmap-own	0	0	0	-1	not_walking	false	true
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-taxi
+initial	routed	routed	12	2
+NEG101	pin101-crosschart	stock	0	0	0	-1	offmesh	false	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-crosschart
+initial	routed	routed	12	2
+NEG101	pin101-crosschart	openmap-own	0	0	0	-1	offmesh	false	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-crosschart
+initial	routed	routed	12	2
+PRESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-repin
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-repin
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-repin-minidraft
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-repin-minidraft
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-repin-worlddraft
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-repin-worlddraft
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-same-minidraft
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-same-minidraft
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-same-worlddraft
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-same-worlddraft
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-double-minidraft
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-double-minidraft
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-double-worlddraft
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-double-worlddraft
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-clear-minidraft
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-clear-minidraft
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-opaque-worlddraft
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-opaque-worlddraft
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-crosschart-minidraft
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-crosschart-minidraft
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-off-worlddraft
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-off-worlddraft
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-dual-gap
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-dual-gap
+IN101CHECK	pin101-repin	stock	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-repin
+initial	routed	routed	12	2
+PIN101CHECK	pin101-repin	openmap-own	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-repin
+initial	routed	routed	12	2
+PIN101CHECK	pin101-repin-minidraft	stock	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-repin-minidraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-repin-minidraft	openmap-own	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-repin-minidraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-repin-worlddraft	stock	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-repin-worlddraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-repin-worlddraft	openmap-own	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-repin-worlddraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-same-minidraft	stock	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-same-minidraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-same-minidraft	openmap-own	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-same-minidraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-same-worlddraft	stock	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-same-worlddraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-same-worlddraft	openmap-own	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-same-worlddraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-double-minidraft	stock	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-double-minidraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-double-minidraft	openmap-own	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-double-minidraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-double-worlddraft	stock	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-double-worlddraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-double-worlddraft	openmap-own	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-double-worlddraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-clear-minidraft	stock	3	2	3	2	routed	999991	nearby
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-clear-minidraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-clear-minidraft	openmap-own	3	2	3	2	routed	999991	nearby
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-clear-minidraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-opaque-worlddraft	stock	29	2	29	2	objective_missing	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-opaque-worlddraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-opaque-worlddraft	openmap-own	29	2	29	2	objective_missing	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-opaque-worlddraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-crosschart-minidraft	stock	29	2	29	2	offmesh	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-crosschart-minidraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-crosschart-minidraft	openmap-own	29	2	29	2	offmesh	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-crosschart-minidraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-off-worlddraft	stock	10	4	4	4	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-off-worlddraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-off-worlddraft	openmap-own	10	4	4	4	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-off-worlddraft
+initial	routed	routed	12	2
+PIN101CHECK	pin101-dual-gap	stock	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-dual-gap
+initial	routed	routed	12	2
+PIN101CHECK	pin101-dual-gap	openmap-own	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-dual-gap
+initial	routed	routed	12	2
+PIN101CHECK	pin101-triple-gap	stock	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-triRESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-triple-gap
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-triple-gap
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-triple-gap-closed
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-triple-gap-closed
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-triple-gap-reopen
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-triple-gap-reopen
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-triple-gap-hit
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-triple-gap-hit
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-triple-gap-chart-reader
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-triple-gap-chart-reader
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-triple-gap-off
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-triple-gap-off
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-triple-gap-floor
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-triple-gap-floor
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-triple-gap-pin-reader
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-triple-gap-pin-reader
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-triple-gap-opaque
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-triple-gap-opaque
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-triple-gap-chart-first
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-triple-gap-chart-first
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-triple-gap-scoped-first
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-triple-gap-scoped-first
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-triple-gap-repin
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-triple-gap-repin
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	pin101-quest-pending
+ple-gap
+initial	routed	routed	12	2
+PIN101CHECK	pin101-triple-gap	openmap-own	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-triple-gap
+initial	routed	routed	12	2
+PIN101CHECK	pin101-triple-gap-closed	stock	0	0	0	12	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-triple-gap-closed
+initial	routed	routed	12	2
+PIN101CHECK	pin101-triple-gap-closed	openmap-own	0	0	0	12	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-triple-gap-closed
+initial	routed	routed	12	2
+PIN101CHECK	pin101-triple-gap-reopen	stock	0	0	0	12	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-triple-gap-reopen
+initial	routed	routed	12	2
+PIN101CHECK	pin101-triple-gap-reopen	openmap-own	0	0	0	12	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-triple-gap-reopen
+initial	routed	routed	12	2
+NEG101	pin101-triple-gap-hit	stock	0	0	0	-1	position	false	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-triple-gap-hit
+initial	routed	routed	12	2
+NEG101	pin101-triple-gap-hit	openmap-own	0	0	0	-1	position	false	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-triple-gap-hit
+initial	routed	routed	12	2
+NEG101	pin101-triple-gap-chart-reader	stock	0	0	0	-1	position	false	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-triple-gap-chart-reader
+initial	routed	routed	12	2
+NEG101	pin101-triple-gap-chart-reader	openmap-own	0	0	0	-1	position	false	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-triple-gap-chart-reader
+initial	routed	routed	12	2
+NEG101	pin101-triple-gap-off	stock	0	0	0	-1	position	false	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-triple-gap-off
+initial	routed	routed	12	2
+NEG101	pin101-triple-gap-off	openmap-own	0	0	0	-1	position	false	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-triple-gap-off
+initial	routed	routed	12	2
+NEG101	pin101-triple-gap-floor	stock	0	0	0	-1	position	false	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-triple-gap-floor
+initial	routed	routed	12	2
+NEG101	pin101-triple-gap-floor	openmap-own	0	0	0	-1	position	false	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-triple-gap-floor
+initial	routed	routed	12	2
+NEG101	pin101-triple-gap-pin-reader	stock	0	0	0	-1	position	false	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-triple-gap-pin-reader
+initial	routed	routed	12	2
+NEG101	pin101-triple-gap-pin-reader	openmap-own	0	0	0	-1	position	false	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-triple-gap-pin-reader
+initial	routed	routed	12	2
+NEG101	pin101-triple-gap-opaque	stock	0	0	0	-1	position	false	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-triple-gap-opaque
+initial	routed	routed	12	2
+NEG101	pin101-triple-gap-opaque	openmap-own	0	0	0	-1	position	false	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-triple-gap-opaque
+initial	routed	routed	12	2
+PIN101CHECK	pin101-triple-gap-chart-first	stock	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-triple-gap-chart-first
+initial	routed	routed	12	2
+PIN101CHECK	pin101-triple-gap-chart-first	openmap-own	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-triple-gap-chart-first
+initial	routed	routed	12	2
+PIN101CHECK	pin101-triple-gap-scoped-first	stock	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-triple-gap-scoped-first
+initial	routed	routed	12	2
+PIN101CHECK	pin101-triple-gap-scoped-first	openmap-own	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-triple-gap-scoped-first
+initial	routed	routed	12	2
+PIN101CHECK	pin101-triple-gap-repin	stock	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-triple-gap-repin
+initial	routed	routed	12	2
+PIN101CHECK	pin101-triple-gap-repin	openmap-own	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-triple-gap-repin
+initial	routed	routed	12	2
+PIN101CHECK	pin101-quest-pending	stock	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-quest-pending
+initial	routed	routed	12	2
+PIN101CHECKRESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	pin101-quest-pending
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	selected101-stationary
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	selected101-stationary
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	selected101-moving
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	selected101-moving
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	stock	selected101-missing-marker
+RESULT PASS	pin101	physical-sweep104-native-pin-transition.lua	openmap-own	selected101-missing-marker
+RESULT PASS	quest-draft-pin	physical-sweep104-quest-draft-pin.lua	stock	fresh69-third-during-mini-draft
+RESULT PASS	quest-draft-pin	physical-sweep104-quest-draft-pin.lua	openmap-own	fresh69-third-during-mini-draft
+RESULT PASS	quest-draft-pin	physical-sweep104-quest-draft-pin.lua	stock	fresh69-third-during-world-draft
+RESULT PASS	quest-draft-pin	physical-sweep104-quest-draft-pin.lua	openmap-own	fresh69-third-during-world-draft
+RESULT PASS	quest-triple-pin	physical-sweep106-independent-pin104.lua	stock	pin104-pending-triple-gap
+RESULT PASS	quest-triple-pin	physical-sweep106-independent-pin104.lua	openmap-own	pin104-pending-triple-gap
+RESULT PASS	receipt106	physical-sweep106-native-pin-receipt.lua	stock	receipt106-move
+RESULT PASS	receipt106	physical-sweep106-native-pin-receipt.lua	openmap-own	receipt106-move
+RESULT PASS	receipt106	physical-sweep106-native-pin-receipt.lua	stock	receipt106-repin
+RESULT PASS	receipt106	physical-sweep106-native-pin-receipt.lua	openmap-own	receipt106-repin
+RESULT PASS	receipt106	physical-sweep106-native-pin-receipt.lua	stock	receipt106-hit-move
+RESULT PASS	receipt106	physical-sweep106-native-pin-receipt.lua	openmap-own	receipt106-hit-move
+	pin101-quest-pending	openmap-own	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-quest-pending
+initial	routed	routed	12	2
+SELECTED101	selected101-stationary	stock	0	0	nil	6	6	999991	999991	routed	999991	quest source: selected; location: unavailable; distance: walking path; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	selected101-stationary
+initial	routed	routed	12	2
+SELECTED101	selected101-stationary	openmap-own	0	0	nil	6	6	999991	999991	routed	999991	quest source: selected; location: native quest coordinates; distance: walking path; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	selected101-stationary
+initial	routed	routed	12	2
+SELECTED101	selected101-moving	stock	0	0	nil	6	6	999991	999991	routed	999991	quest source: selected; location: unavailable; distance: walking path; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	selected101-moving
+initial	routed	routed	12	2
+SELECTED101	selected101-moving	openmap-own	0	0	nil	6	6	999991	999991	routed	999991	quest source: selected; location: native quest coordinates; distance: walking path; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	selected101-moving
+initial	routed	routed	12	2
+SELECTED101	selected101-missing-marker	stock	0	0	nil	6	6	999991	999991	routed	999991	quest source: selected; location: unavailable; distance: unavailable; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	selected101-missing-marker
+initial	routed	routed	12	2
+SELECTED101	selected101-missing-marker	openmap-own	0	0	nil	6	6	999991	999991	routed	999991	quest source: selected; location: native quest coordinates; distance: unavailable; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	selected101-missing-marker
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh69-third-during-mini-draft
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh69-third-during-mini-draft
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh69-third-during-world-draft
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh69-third-during-world-draft
+initial	routed	routed	12	2
+FRESH104	pin104-pending-triple-gap	stock	blank	0	bad	0	hides	14	hook	0	status	routed	nav	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin104-pending-triple-gap
+initial	routed	routed	12	2
+FRESH104	pin104-pending-triple-gap	openmap-own	blank	0	bad	0	hides	14	hook	0	status	routed	nav	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin104-pending-triple-gap
+initial	routed	routed	12	2
+RECEIPT106	receipt106-move	stock	6	1	0	4	4	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-move
+initial	routed	routed	12	2
+RECEIPT106	receipt106-move	openmap-own	6	1	0	4	4	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-move
+initial	routed	routed	12	2
+RECEIPT106	receipt106-repin	stock	6	1	0	4	6	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-repin	openmap-own	6	1	0	4	6	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-hit-move	stock	2	1	0	4	4	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-hit-move
+initial	routed	routed	12	2
+RECEIPT106	receipt106-hit-move	openmap-own	2	1	0	4	4	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-hit-move
+initial	routed	routed	12	2
+RECEIPT106	receipt106-hit-repin	stock	2	1	0	4	6	loading	-1	waypoint
+PASS INDEPENDRESULT PASS	receipt106	physical-sweep106-native-pin-receipt.lua	stock	receipt106-hit-repin
+RESULT PASS	receipt106	physical-sweep106-native-pin-receipt.lua	openmap-own	receipt106-hit-repin
+RESULT PASS	receipt106	physical-sweep106-native-pin-receipt.lua	stock	receipt106-scoped-move
+RESULT PASS	receipt106	physical-sweep106-native-pin-receipt.lua	openmap-own	receipt106-scoped-move
+RESULT PASS	receipt106	physical-sweep106-native-pin-receipt.lua	stock	receipt106-scoped-repin
+RESULT PASS	receipt106	physical-sweep106-native-pin-receipt.lua	openmap-own	receipt106-scoped-repin
+RESULT PASS	receipt106	physical-sweep106-native-pin-receipt.lua	stock	receipt106-best-move
+RESULT PASS	receipt106	physical-sweep106-native-pin-receipt.lua	openmap-own	receipt106-best-move
+RESULT PASS	receipt106	physical-sweep106-native-pin-receipt.lua	stock	receipt106-best-repin
+RESULT PASS	receipt106	physical-sweep106-native-pin-receipt.lua	openmap-own	receipt106-best-repin
+RESULT PASS	receipt106	physical-sweep106-native-pin-receipt.lua	stock	receipt106-clear
+RESULT PASS	receipt106	physical-sweep106-native-pin-receipt.lua	openmap-own	receipt106-clear
+RESULT PASS	receipt106	physical-sweep106-native-pin-receipt.lua	stock	receipt106-crosschart
+RESULT PASS	receipt106	physical-sweep106-native-pin-receipt.lua	openmap-own	receipt106-crosschart
+RESULT PASS	receipt106	physical-sweep106-native-pin-receipt.lua	stock	receipt106-hit-off
+RESULT PASS	receipt106	physical-sweep106-native-pin-receipt.lua	openmap-own	receipt106-hit-off
+RESULT PASS	receipt106	physical-sweep106-native-pin-receipt.lua	stock	receipt106-opaque-scoped
+RESULT PASS	receipt106	physical-sweep106-native-pin-receipt.lua	openmap-own	receipt106-opaque-scoped
+RESULT PASS	receipt106	physical-sweep106-native-pin-receipt.lua	stock	receipt106-body-off
+RESULT PASS	receipt106	physical-sweep106-native-pin-receipt.lua	openmap-own	receipt106-body-off
+RESULT PASS	receipt106	physical-sweep106-native-pin-receipt.lua	stock	receipt106-floor
+RESULT PASS	receipt106	physical-sweep106-native-pin-receipt.lua	openmap-own	receipt106-floor
+RESULT PASS	receipt106	physical-sweep106-native-pin-receipt.lua	stock	receipt106-chart-hit
+RESULT PASS	receipt106	physical-sweep106-native-pin-receipt.lua	openmap-own	receipt106-chart-hit
+RESULT PASS	receipt106	physical-sweep106-native-pin-receipt.lua	stock	receipt106-reader
+ENT NATIVE PROVIDER47	stock	receipt106-hit-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-hit-repin	openmap-own	2	1	0	4	6	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-hit-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-scoped-move	stock	2	1	0	4	4	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-scoped-move
+initial	routed	routed	12	2
+RECEIPT106	receipt106-scoped-move	openmap-own	2	1	0	4	4	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-scoped-move
+initial	routed	routed	12	2
+RECEIPT106	receipt106-scoped-repin	stock	2	1	0	4	6	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-scoped-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-scoped-repin	openmap-own	2	1	0	4	6	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-scoped-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-best-move	stock	2	1	0	4	4	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-best-move
+initial	routed	routed	12	2
+RECEIPT106	receipt106-best-move	openmap-own	2	1	0	4	4	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-best-move
+initial	routed	routed	12	2
+RECEIPT106	receipt106-best-repin	stock	2	1	0	4	6	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-best-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-best-repin	openmap-own	2	1	0	4	6	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-best-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-clear	stock	6	1	12	4	8	no_quest	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-clear
+initial	routed	routed	12	2
+RECEIPT106	receipt106-clear	openmap-own	6	1	12	4	8	no_quest	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-clear
+initial	routed	routed	12	2
+RECEIPT106	receipt106-crosschart	stock	6	1	12	4	8	position	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-crosschart
+initial	routed	routed	12	2
+RECEIPT106	receipt106-crosschart	openmap-own	6	1	12	4	8	position	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-crosschart
+initial	routed	routed	12	2
+RECEIPT106	receipt106-hit-off	stock	2	1	12	4	4	position	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-hit-off
+initial	routed	routed	12	2
+RECEIPT106	receipt106-hit-off	openmap-own	2	1	12	4	4	position	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-hit-off
+initial	routed	routed	12	2
+RECEIPT106	receipt106-opaque-scoped	stock	6	1	12	4	4	position	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-opaque-scoped
+initial	routed	routed	12	2
+RECEIPT106	receipt106-opaque-scoped	openmap-own	6	1	12	4	4	position	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-opaque-scoped
+initial	routed	routed	12	2
+RECEIPT106	receipt106-body-off	stock	6	1	12	4	4	position	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-body-off
+initial	routed	routed	12	2
+RECEIPT106	receipt106-body-off	openmap-own	6	1	12	4	4	position	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-body-off
+initial	routed	routed	12	2
+RECEIPT106	receipt106-floor	stock	6	1	12	4	4	position	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-floor
+initial	routed	routed	12	2
+RECEIPT106	receipt106-floor	openmap-own	6	1	12	4	4	position	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-floor
+initial	routed	routed	12	2
+RECEIPT106	receipt106-chart-hit	stock	6	1	12	4	4	position	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-chart-hit
+initial	routed	routed	12	2
+RECEIPT106	receipt106-chart-hit	openmap-own	6	1	12	4	4	position	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-chart-hit
+initial	routed	routed	12	2
+RECEIPT106	receipt106-reader	stock	6	1	12	4	4	position	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-reader
+initial	routed	routed	12	2
+RECEIPT106	receipt106-reader	openmap-own	6	1	12	4	4	position	-1	waypoint
+PASS INDEPENDENT NARESULT PASS	receipt106	physical-sweep106-native-pin-receipt.lua	openmap-own	receipt106-reader
+RESULT PASS	receipt106	physical-sweep106-native-pin-receipt.lua	stock	receipt106-opaque
+RESULT PASS	receipt106	physical-sweep106-native-pin-receipt.lua	openmap-own	receipt106-opaque
+RESULT PASS	fresh105	public-real-pin105.lua	stock	pin101-fresh105-boundary
+RESULT PASS	fresh105	public-real-pin105.lua	openmap-own	pin101-fresh105-boundary
+RESULT PASS	fresh105	public-real-pin105.lua	stock	pin101-fresh105-camera
+RESULT PASS	fresh105	public-real-pin105.lua	openmap-own	pin101-fresh105-camera
+RESULT PASS	fresh105	public-real-pin105.lua	stock	pin101-fresh105-clear
+RESULT PASS	fresh105	public-real-pin105.lua	openmap-own	pin101-fresh105-clear
+RESULT PASS	fresh105	public-real-pin105.lua	stock	pin101-fresh105-close-reopen
+RESULT PASS	fresh105	public-real-pin105.lua	openmap-own	pin101-fresh105-close-reopen
+RESULT PASS	fresh105	public-real-pin105.lua	stock	pin101-fresh105-old-abandon
+RESULT PASS	fresh105	public-real-pin105.lua	openmap-own	pin101-fresh105-old-abandon
+RESULT PASS	fresh105	public-real-pin105.lua	stock	pin101-fresh105-old-complete
+RESULT PASS	fresh105	public-real-pin105.lua	openmap-own	pin101-fresh105-old-complete
+RESULT PASS	fresh105	public-real-pin105.lua	stock	pin101-fresh105-repin
+RESULT PASS	fresh105	public-real-pin105.lua	openmap-own	pin101-fresh105-repin
+RESULT PASS	fresh105	public-real-pin105.lua	stock	pin101-fresh105-taxi
+RESULT PASS	fresh105	public-real-pin105.lua	openmap-own	pin101-fresh105-taxi
+RESULT PASS	fresh107	public-real-pin107.lua	stock	receipt106-fresh107-same-repin
+RESULT PASS	fresh107	public-real-pin107.lua	openmap-own	receipt106-fresh107-same-repin
+RESULT PASS	fresh107	public-real-pin107.lua	stock	receipt106-fresh107-double-repin
+RESULT PASS	fresh107	public-real-pin107.lua	openmap-own	receipt106-fresh107-double-repin
+RESULT PASS	fresh107	public-real-pin107.lua	stock	receipt106-fresh107-motion-repin
+TIVE PROVIDER47	openmap-own	receipt106-reader
+initial	routed	routed	12	2
+RECEIPT106	receipt106-opaque	stock	6	1	12	4	4	position	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-opaque
+initial	routed	routed	12	2
+RECEIPT106	receipt106-opaque	openmap-own	6	1	12	4	4	position	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-opaque
+initial	routed	routed	12	2
+PIN101CHECK	pin101-fresh105-boundary	stock	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-fresh105-boundary
+initial	routed	routed	12	2
+PIN101CHECK	pin101-fresh105-boundary	openmap-own	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-fresh105-boundary
+initial	routed	routed	12	2
+PIN101CHECK	pin101-fresh105-camera	stock	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-fresh105-camera
+initial	routed	routed	12	2
+PIN101CHECK	pin101-fresh105-camera	openmap-own	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-fresh105-camera
+initial	routed	routed	12	2
+NEG101	pin101-fresh105-clear	stock	10	10	0	999992	routed	false	false
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-fresh105-clear
+initial	routed	routed	12	2
+NEG101	pin101-fresh105-clear	openmap-own	10	10	0	999992	routed	false	false
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-fresh105-clear
+initial	routed	routed	12	2
+PIN101CHECK	pin101-fresh105-close-reopen	stock	0	0	2	0	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-fresh105-close-reopen
+initial	routed	routed	12	2
+PIN101CHECK	pin101-fresh105-close-reopen	openmap-own	0	0	2	0	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-fresh105-close-reopen
+initial	routed	routed	12	2
+NEG101	pin101-fresh105-old-abandon	stock	8	8	1	-1	routed	false	false
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-fresh105-old-abandon
+initial	routed	routed	12	2
+NEG101	pin101-fresh105-old-abandon	openmap-own	8	8	1	-1	routed	false	false
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-fresh105-old-abandon
+initial	routed	routed	12	2
+NEG101	pin101-fresh105-old-complete	stock	8	8	1	-1	routed	false	false
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-fresh105-old-complete
+initial	routed	routed	12	2
+NEG101	pin101-fresh105-old-complete	openmap-own	8	8	1	-1	routed	false	false
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-fresh105-old-complete
+initial	routed	routed	12	2
+PIN101CHECK	pin101-fresh105-repin	stock	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-fresh105-repin
+initial	routed	routed	12	2
+PIN101CHECK	pin101-fresh105-repin	openmap-own	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-fresh105-repin
+initial	routed	routed	12	2
+NEG101	pin101-fresh105-taxi	stock	0	0	0	-1	not_walking	false	true
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-fresh105-taxi
+initial	routed	routed	12	2
+NEG101	pin101-fresh105-taxi	openmap-own	0	0	0	-1	not_walking	false	true
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-fresh105-taxi
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-same-repin	stock	6	1	0	4	6	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-fresh107-same-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-same-repin	openmap-own	6	1	0	4	6	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-fresh107-same-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-double-repin	stock	6	1	0	4	7	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-fresh107-double-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-double-repin	openmap-own	6	1	0	4	7	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-fresh107-double-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-motion-repin	stock	6	1	0	4	6	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-fresh107-motion-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-motion-repin	openmap-own	6	1	0	4	6	loading	-1	waypoint
+PASSRESULT PASS	fresh107	public-real-pin107.lua	openmap-own	receipt106-fresh107-motion-repin
+RESULT PASS	fresh107	public-real-pin107.lua	stock	receipt106-fresh107-hit-double-repin
+RESULT PASS	fresh107	public-real-pin107.lua	openmap-own	receipt106-fresh107-hit-double-repin
+RESULT PASS	fresh107	public-real-pin107.lua	stock	receipt106-fresh107-scoped-same-repin
+RESULT PASS	fresh107	public-real-pin107.lua	openmap-own	receipt106-fresh107-scoped-same-repin
+RESULT PASS	fresh107	public-real-pin107.lua	stock	receipt106-fresh107-best-double-repin
+RESULT PASS	fresh107	public-real-pin107.lua	openmap-own	receipt106-fresh107-best-double-repin
+RESULT PASS	fresh107	public-real-pin107.lua	stock	receipt106-fresh107-taxi
+RESULT PASS	fresh107	public-real-pin107.lua	openmap-own	receipt106-fresh107-taxi
+RESULT PASS	fresh107	public-real-pin107.lua	stock	receipt106-fresh107-abandon
+RESULT PASS	fresh107	public-real-pin107.lua	openmap-own	receipt106-fresh107-abandon
+TOTAL exact Sweep112 extra-pin156: 156 green 0 red
+ INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-fresh107-motion-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-hit-double-repin	stock	2	1	0	4	7	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-fresh107-hit-double-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-hit-double-repin	openmap-own	2	1	0	4	7	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-fresh107-hit-double-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-scoped-same-repin	stock	2	1	0	4	6	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-fresh107-scoped-same-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-scoped-same-repin	openmap-own	2	1	0	4	6	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-fresh107-scoped-same-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-best-double-repin	stock	2	1	0	4	7	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-fresh107-best-double-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-best-double-repin	openmap-own	2	1	0	4	7	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-fresh107-best-double-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-taxi	stock	6	1	12	4	7	not_walking	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-fresh107-taxi
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-taxi	openmap-own	6	1	12	4	7	not_walking	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-fresh107-taxi
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-abandon	stock	6	1	12	4	4	position	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-fresh107-abandon
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-abandon	openmap-own	6	1	12	4	4	position	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-fresh107-abandon

@@ -1,0 +1,55 @@
+RED native trace pin101-repin-minidraft stock nqt-release2595-sweep106-hold/source error loading code: [string "<python>"]:686: main function has more than 200 local variables
+RED native trace pin101-repin-minidraft openmap-own nqt-release2595-sweep106-hold/source error loading code: [string "<python>"]:686: main function has more than 200 local variables
+RED native trace pin101-repin-worlddraft stock nqt-release2595-sweep106-hold/source error loading code: [string "<python>"]:686: main function has more than 200 local variables
+RED native trace pin101-repin-worlddraft openmap-own nqt-release2595-sweep106-hold/source error loading code: [string "<python>"]:686: main function has more than 200 local variables
+RED native trace pin101-same-minidraft stock nqt-release2595-sweep106-hold/source error loading code: [string "<python>"]:686: main function has more than 200 local variables
+RED native trace pin101-same-minidraft openmap-own nqt-release2595-sweep106-hold/source error loading code: [string "<python>"]:686: main function has more than 200 local variables
+RED native trace pin101-double-worlddraft stock nqt-release2595-sweep106-hold/source error loading code: [string "<python>"]:686: main function has more than 200 local variables
+RED native trace pin101-double-worlddraft openmap-own nqt-release2595-sweep106-hold/source error loading code: [string "<python>"]:686: main function has more than 200 local variables
+RED native trace pin101-clear-minidraft stock nqt-release2595-sweep106-hold/source error loading code: [string "<python>"]:686: main function has more than 200 local variables
+RED native trace pin101-clear-minidraft openmap-own nqt-release2595-sweep106-hold/source error loading code: [string "<python>"]:686: main function has more than 200 local variables
+RED native trace pin101-opaque-worlddraft stock nqt-release2595-sweep106-hold/source error loading code: [string "<python>"]:686: main function has more than 200 local variables
+RED native trace pin101-opaque-worlddraft openmap-own nqt-release2595-sweep106-hold/source error loading code: [string "<python>"]:686: main function has more than 200 local variables
+RED native trace receipt106-hit-repin stock nqt-release2595-sweep106-hold/source error loading code: [string "<python>"]:686: main function has more than 200 local variables
+RED native trace receipt106-hit-repin openmap-own nqt-release2595-sweep106-hold/source error loading code: [string "<python>"]:686: main function has more than 200 local variables
+RED native trace receipt106-scoped-move stock nqt-release2595-sweep106-hold/source error loading code: [string "<python>"]:686: main function has more than 200 local variables
+RED native trace receipt106-scoped-move openmap-own nqt-release2595-sweep106-hold/source error loading code: [string "<python>"]:686: main function has more than 200 local variables
+RED native trace receipt106-hit-off stock nqt-release2595-sweep106-hold/source error loading code: [string "<python>"]:686: main function has more than 200 local variables
+RED native trace receipt106-hit-off openmap-own nqt-release2595-sweep106-hold/source error loading code: [string "<python>"]:686: main function has more than 200 local variables
+RED native trace receipt106-opaque-scoped stock nqt-release2595-sweep106-hold/source error loading code: [string "<python>"]:686: main function has more than 200 local variables
+RED native trace receipt106-opaque-scoped openmap-own nqt-release2595-sweep106-hold/source error loading code: [string "<python>"]:686: main function has more than 200 local variables
+RED native trace receipt106-reader stock nqt-release2595-sweep106-hold/source error loading code: [string "<python>"]:686: main function has more than 200 local variables
+RED native trace receipt106-reader openmap-own nqt-release2595-sweep106-hold/source error loading code: [string "<python>"]:686: main function has more than 200 local variables
+RED native trace receipt106-clear stock nqt-release2595-sweep106-hold/source error loading code: [string "<python>"]:686: main function has more than 200 local variables
+RED native trace receipt106-clear openmap-own nqt-release2595-sweep106-hold/source error loading code: [string "<python>"]:686: main function has more than 200 local variables
+GREEN exact native+secret trace fresh69-third-during-mini-draft stock (25079, 399922953, 77380, 1536393769, 10, 245, 79, 6, 237, 151, 114, 7, '-1', 'waypoint', 'routed')
+GREEN exact native+secret trace fresh69-third-during-mini-draft openmap-own (25196, 1908604863, 81171, 1840855125, 10, 245, 78, 6, 237, 151, 114, 7, '-1', 'waypoint', 'routed')
+GREEN exact native+secret trace fresh69-third-during-world-draft stock (27522, 8379585, 84704, 1023186922, 11, 261, 88, 7, 271, 168, 114, 7, '-1', 'waypoint', 'routed')
+GREEN exact native+secret trace fresh69-third-during-world-draft openmap-own (27612, 1291208556, 88767, 965657695, 11, 261, 87, 7, 271, 168, 114, 7, '-1', 'waypoint', 'routed')
+RED native trace pin108-taxi-normal stock nqt-release2595-sweep106-hold/source error loading code: [string "<python>"]:700: main function has more than 200 local variables
+RED native trace pin108-taxi-normal openmap-own nqt-release2595-sweep106-hold/source error loading code: [string "<python>"]:700: main function has more than 200 local variables
+RED native trace pin108-taxi-triple stock nqt-release2595-sweep106-hold/source error loading code: [string "<python>"]:700: main function has more than 200 local variables
+RED native trace pin108-taxi-triple openmap-own nqt-release2595-sweep106-hold/source error loading code: [string "<python>"]:700: main function has more than 200 local variables
+RED native trace motion80-native-shape stock nqt-release2595-sweep106-hold/source error loading code: [string "<python>"]:654: main function has more than 200 local variables
+RED native trace motion80-native-shape openmap-own nqt-release2595-sweep106-hold/source error loading code: [string "<python>"]:654: main function has more than 200 local variables
+RED native trace motion80-hidden-layout stock nqt-release2595-sweep106-hold/source error loading code: [string "<python>"]:654: main function has more than 200 local variables
+RED native trace motion80-hidden-layout openmap-own nqt-release2595-sweep106-hold/source error loading code: [string "<python>"]:654: main function has more than 200 local variables
+RED native trace motion80-endpoint-pin stock nqt-release2595-sweep106-hold/source error loading code: [string "<python>"]:654: main function has more than 200 local variables
+RED native trace motion80-endpoint-pin openmap-own nqt-release2595-sweep106-hold/source error loading code: [string "<python>"]:654: main function has more than 200 local variables
+TOTAL exact native/secret callback trace parity 4 34
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh69-third-during-mini-draft
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh69-third-during-mini-draft
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh69-third-during-mini-draft
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh69-third-during-mini-draft
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh69-third-during-world-draft
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh69-third-during-world-draft
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh69-third-during-world-draft
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh69-third-during-world-draft

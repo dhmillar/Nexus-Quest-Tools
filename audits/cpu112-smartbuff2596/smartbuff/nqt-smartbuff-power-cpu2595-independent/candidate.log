@@ -1,0 +1,10 @@
+SOURCE SHA fac7a3b4ccc8cd5bc912d82ec0901a56721ba4f570ddbb259c99ac7a89e40f63
+RESULT 8 / 8
+PASS SMARTBUFF INDEPENDENT	native-lost-timer-literal-player-repair
+PASS SMARTBUFF INDEPENDENT	native-accepted-before-combat-first-alert
+PASS SMARTBUFF INDEPENDENT	native-combat-opaque-then-regen
+PASS SMARTBUFF INDEPENDENT	native-lockdown-refusal-then-regen
+PASS SMARTBUFF INDEPENDENT	native-profile-unavailable-combat-retirement
+PASS SMARTBUFF INDEPENDENT	native-timer-refusal-only-relevant-rearms
+PASS SMARTBUFF INDEPENDENT	native-debuff-setting-removal-unsubscribes
+PASS SMARTBUFF INDEPENDENT	native-foreign-power-guard-no-secret-token-comparison

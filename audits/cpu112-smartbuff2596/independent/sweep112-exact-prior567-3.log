@@ -1,0 +1,433 @@
+RESULT PASS	prior196	physical-sweep17.lua	openmap-own	real-terrain-native-position-gap
+RESULT PASS	prior196	physical-sweep17.lua	openmap-own	real-terrain-native-timer-corners
+RESULT PASS	prior196	physical-sweep17.lua	openmap-own	real-terrain-taxi-suppression
+RESULT PASS	prior196	physical-sweep18.lua	openmap-own	real-native-target-sampler-gap
+RESULT PASS	prior196	physical-sweep19.lua	openmap-own	native-source-global-marker-missing
+RESULT PASS	prior196	physical-sweep19.lua	openmap-own	native-source-opaque-stock-selection
+RESULT PASS	prior196	physical-sweep19.lua	openmap-own	native-source-quest-ready-role-change
+RESULT PASS	prior196	physical-sweep19.lua	openmap-own	native-source-stock-selection-error
+RESULT PASS	prior196	physical-sweep21.lua	openmap-own	reentrant-native-21
+RESULT PASS	prior196	physical-sweep23.lua	openmap-own	handoff-reentrant-duplicate-native-notice
+RESULT PASS	prior196	physical-sweep23.lua	openmap-own	handoff-reentrant-marker-provider-replaced
+RESULT PASS	prior196	physical-sweep23.lua	openmap-own	handoff-reentrant-ready-role
+RESULT PASS	prior196	physical-sweep23.lua	openmap-own	handoff-reentrant-taxi
+RESULT PASS	prior196	physical-sweep24.lua	openmap-own	native-objective-marker-gap-tagged-credit
+RESULT PASS	prior196	physical-sweep24.lua	openmap-own	native-objective-quest-abandon-new-selection
+RESULT PASS	prior196	physical-sweep24.lua	openmap-own	native-objective-typed-phase-new-target
+RESULT PASS	prior196	physical-sweep25.lua	openmap-own	credit-gap-new-selected-quest
+RESULT PASS	prior196	physical-sweep25.lua	openmap-own	credit-marker-long-ordinary-gap-recovery
+RESULT PASS	prior196	physical-sweep25.lua	openmap-own	credit-objective-opaque-identity
+RESULT PASS	prior196	physical-sweep25.lua	openmap-own	credit-progress-reset-invalidates
+RESULT PASS	prior196	physical-sweep26.lua	openmap-own	credit-gap-backtracking-real-corridor
+RESULT PASS	prior196	physical-sweep26.lua	openmap-own	credit-gap-unreadable-body-provider
+RESULT PASS	prior196	physical-sweep26.lua	openmap-own	credit-native-map-changed
+RESULT PASS	prior196	physical-sweep26.lua	openmap-own	credit-reentrant-objective-owner-retired
+RESULT PASS	prior196	physical-sweep32.lua	openmap-own	auto-native-credit-progress
+RESULT PASS	prior196	physical-sweep32.lua	openmap-own	auto-native-marker-gap-credit
+RESULT PASS	prior196	physical-sweep32.lua	openmap-own	auto-native-taxi-credit-events
+RESULT PASS	prior196	physical-sweep32.lua	openmap-own	multi-explicit-native-other-selection
+RESULT PASS	prior196	physical-sweep32.lua	openmap-own	multi-native-floor-conflict
+RESULT PASS	prior196	physical-sweep32.lua	openmap-own	multi-owner-abandoned
+RESULT PASS	prior196	physical-sweep32.lua	openmap-own	multi-owner-failed
+RESULT PASS	prior196	physical-sweep32.lua	openmap-own	multi-reentrant-native-owner
+RESULT PASS	prior196	physical-sweep32.lua	openmap-own	new-marker-opaque-during-gap
+RESULT PASS	prior196	physical-sweep32.lua	openmap-own	new-positive-recovery-without-event
+RESULT PASS	prior196	physical-sweep32.lua	openmap-own	new-recovered-same-marker-counter-reset
+RESULT PASS	prior196	physical-sweep32.lua	openmap-own	new-recovery-event-rotating-canvas
+RESULT PASS	prior196	public-real-fresh24.lua	openmap-own	actual-source-switch-through-terrain-corners
+initial	routed	routed	12	2
+PASS ACTUAL WALK17	openmap-own	real-terrain-native-position-gap	22	0	2	published	123
+initial	routed	routed	12	2
+PASS ACTUAL WALK17	openmap-own	real-terrain-native-timer-corners	29	0	2	published	123
+initial	routed	routed	12	2
+PASS ACTUAL WALK17	openmap-own	real-terrain-taxi-suppression	4	0	5	published	123
+initial	routed	routed	12	2
+PASS REAL NATIVE18	openmap-own	real-native-target-sampler-gap	2	published	999991
+initial	routed	routed	12	2
+PASS REAL NATIVE19	openmap-own	native-source-global-marker-missing
+initial	routed	routed	12	2
+PASS REAL NATIVE19	openmap-own	native-source-opaque-stock-selection
+initial	routed	routed	12	2
+PASS REAL NATIVE19	openmap-own	native-source-quest-ready-role-change
+initial	routed	routed	12	2
+PASS REAL NATIVE19	openmap-own	native-source-stock-selection-error
+initial	routed	routed	12	2
+PASS REAL NATIVE20	openmap-own	reentrant-native-21	0
+initial	routed	routed	12	2
+PASS REAL NATIVE23	openmap-own	handoff-reentrant-duplicate-native-notice	0
+initial	routed	routed	12	2
+PASS REAL NATIVE23	openmap-own	handoff-reentrant-marker-provider-replaced	0
+initial	routed	routed	12	2
+PASS REAL NATIVE23	openmap-own	handoff-reentrant-ready-role	0
+initial	routed	routed	12	2
+PASS REAL NATIVE23	openmap-own	handoff-reentrant-taxi	0
+initial	routed	routed	12	2
+PASS REAL NATIVE24	openmap-own	native-objective-marker-gap-tagged-credit	35	0	2	published	999991
+initial	routed	routed	12	2
+PASS REAL NATIVE24	openmap-own	native-objective-quest-abandon-new-selection	5	0	4	published	999992
+initial	routed	routed	12	2
+PASS REAL NATIVE24	openmap-own	native-objective-typed-phase-new-target	9	0	4	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT25	openmap-own	credit-gap-new-selected-quest	10	0	6	none	nil
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT25	openmap-own	credit-marker-long-ordinary-gap-recovery	136	0	2	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT25	openmap-own	credit-objective-opaque-identity	6	0	2	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT25	openmap-own	credit-progress-reset-invalidates	6	0	5	none	nil
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT26	openmap-own	credit-gap-backtracking-real-corridor	96	0	2	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT26	openmap-own	credit-gap-unreadable-body-provider	16	0	4	none	nil
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT26	openmap-own	credit-native-map-changed	8	0	2	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT26	openmap-own	credit-reentrant-objective-owner-retired	6	0	5	none	nil
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	auto-native-credit-progress	45	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	auto-native-marker-gap-credit	24	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	auto-native-taxi-credit-events	2	0	4	none	nil
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	multi-explicit-native-other-selection	12	0	5	published	999992
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	multi-native-floor-conflict	6	0	4	none	nil
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	multi-owner-abandoned	11	0	6	published	999992
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	multi-owner-failed	10	0	6	published	999992
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	multi-reentrant-native-owner	11	0	6	published	999992
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	new-marker-opaque-during-gap	6	0	4	none	nil
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	new-positive-recovery-without-event	12	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	new-recovered-same-marker-counter-reset	8	0	6	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	new-recovery-event-rotating-canvas	26	0	3	published	999991
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL SWEEP05	openmap-own	actual-source-switch-through-terrain-corners	2	published	999991
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL SWEEP05	openmap-own	actual-positive-switch-then-nativRESULT PASS	prior196	public-real-fresh24.lua	openmap-own	actual-positive-switch-then-native-goal-update
+RESULT PASS	prior196	public-real-fresh24.lua	openmap-own	actual-conflicting-native-scoped-global-point
+RESULT PASS	prior196	public-real-fresh24.lua	openmap-own	actual-offcorridor-source-switch
+RESULT PASS	prior196	public-real-credit27.lua	openmap-own	credit-simultaneous-two-partial-objectives
+RESULT PASS	prior196	public-real-credit27.lua	openmap-own	credit-stable-objective-ids-reordered
+RESULT PASS	prior196	public-real-credit27.lua	openmap-own	credit-no-id-unique-tokens
+RESULT PASS	prior196	public-real-credit27.lua	openmap-own	credit-positive-contradictory-id-alternate-key
+RESULT PASS	prior196	public-real-credit27.lua	openmap-own	credit-partial-then-required-count-changes
+RESULT PASS	prior196	public-real-credit29.lua	openmap-own	mixed-id-reorder-no-proof
+RESULT PASS	prior196	public-real-credit29.lua	openmap-own	reorder-progress-reset-same-id
+RESULT PASS	prior196	public-real-credit29.lua	openmap-own	reorder-100-native-terrain-motion
+RESULT PASS	prior196	public-real-credit29.lua	openmap-own	reorder-partial-marker-fresh-new-owner
+RESULT PASS	auto33	public-real-auto33.lua	openmap-own	auto-private-alternate-abandoned
+RESULT PASS	auto33	public-real-auto33.lua	openmap-own	auto-private-distance-before-marker
+RESULT PASS	auto33	public-real-auto33.lua	openmap-own	auto-private-marker-before-distance
+RESULT PASS	root41	public-real-root41.lua	stock	private-repeat-positive-root-bounded
+RESULT PASS	root41	public-real-root41.lua	stock	private-new-root-resize-during-reveal
+RESULT PASS	provider47	public-real-provider47.lua	stock	private-new-mini-camera-turn-after-handoff
+RESULT PASS	provider47	public-real-provider47.lua	stock	private-new-mini-round-shape
+RESULT PASS	provider47	public-real-provider47.lua	stock	private-mini-camera-changes-on-native-parent
+RESULT PASS	provider47	public-real-provider47.lua	stock	private-repeated-both-root-switches
+RESULT PASS	matrix185	physical-sweep38.lua	stock	coexist-native-herb-only-write-refusal
+RESULT PASS	matrix185	physical-sweep38.lua	stock	coexist-world-close-open
+RESULT PASS	matrix185	physical-sweep38.lua	stock	fresh-reproject-native-canvas-faded
+RESULT PASS	matrix185	physical-sweep38.lua	stock	fresh-reproject-owner-switch-on-reveal
+RESULT PASS	matrix185	physical-sweep38.lua	stock	park-herb-disabled
+RESULT PASS	matrix185	physical-sweep38.lua	stock	park-native-show-refusal
+RESULT PASS	matrix185	physical-sweep38.lua	stock	park-no-openmap-addon
+RESULT PASS	matrix185	physical-sweep38.lua	stock	view-closed-art-conflict-on-reopen
+RESULT PASS	matrix185	physical-sweep38.lua	stock	view-positive-art-conflict-actual-offcorridor
+RESULT PASS	matrix185	physical-sweep39.lua	stock	private-world-root-recreated-actual
+RESULT PASS	matrix185	physical-sweep40.lua	stock	root-private-new-root-native-id-nil
+RESULT PASS	matrix185	physical-sweep40.lua	stock	root-private-new-root-reentrant-other-owner
+RESULT PASS	matrix185	physical-sweep46.lua	openmap-own	mini-private-both-native-roots-interleaved
+RESULT PASS	matrix185	physical-sweep46.lua	openmap-own	mini-private-native-parent-refusal
+RESULT PASS	matrix185	physical-sweep46.lua	openmap-own	mini-private-new-host-faded
+RESULT PASS	matrix185	physical-sweep46.lua	openmap-own	mini-private-old-host-closed
+RESULT PASS	matrix185	physical-sweep46.lua	openmap-own	mini-private-reentrant-new-owner
+e-goal-update	4	published	999991
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL SWEEP05	openmap-own	actual-conflicting-native-scoped-global-point	4	published	999991
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL SWEEP05	openmap-own	actual-offcorridor-source-switch	4	published	999991
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	openmap-own	credit-simultaneous-two-partial-objectives
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	openmap-own	credit-stable-objective-ids-reordered
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	openmap-own	credit-no-id-unique-tokens
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	openmap-own	credit-positive-contradictory-id-alternate-key
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	openmap-own	credit-partial-then-required-count-changes
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT29	openmap-own	mixed-id-reorder-no-proof
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT29	openmap-own	reorder-progress-reset-same-id
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT29	openmap-own	reorder-100-native-terrain-motion
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT29	openmap-own	reorder-partial-marker-fresh-new-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL AUTO33	openmap-own	auto-private-alternate-abandoned
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL AUTO33	openmap-own	auto-private-distance-before-marker
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL AUTO33	openmap-own	auto-private-marker-before-distance
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL ROOT41	stock	private-repeat-positive-root-bounded
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL ROOT41	stock	private-new-root-resize-during-reveal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	private-new-mini-camera-turn-after-handoff
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	private-new-mini-round-shape
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	private-mini-camera-changes-on-native-parent
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	private-repeated-both-root-switches
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	coexist-native-herb-only-write-refusal	5	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	coexist-world-close-open	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	fresh-reproject-native-canvas-faded	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	fresh-reproject-owner-switch-on-reveal	12	0	5	published	999992
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	park-herb-disabled	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	park-native-show-refusal	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	park-no-openmap-addon	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	view-closed-art-conflict-on-reopen	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	view-positive-art-conflict-actual-offcorridor	6	0	4	none	nil
+initial	routed	routed	12	2
+ROOT-NEW	12	2	0	loading	3	published	999991
+PASS REAL AUTO27	stock	private-world-root-recreated-actual	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	root-private-new-root-native-id-nil	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	root-private-new-root-reentrant-other-owner	11	0	5	published	999992
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	mini-private-both-native-roots-interleaved	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	mini-private-native-parent-refusal	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	mini-private-new-host-faded	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	mini-private-old-host-closed	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	mini-private-reentrant-new-owner	12	0	5	published	999992
+initial	routed	routed	12	2
+PASS REAL ARESULT PASS	matrix185	physical-sweep46.lua	openmap-own	provider-fresh-foreign-own-parent
+RESULT PASS	matrix185	physical-sweep46.lua	openmap-own	provider-fresh-missing-art
+RESULT PASS	matrix185	physical-sweep46.lua	openmap-own	provider-fresh-own-faded
+RESULT PASS	matrix185	physical-sweep46.lua	openmap-own	provider-fresh-projection-failure
+RESULT PASS	matrix185	physical-sweep46.lua	openmap-own	provider-fresh-view-changed-during-reveal
+RESULT PASS	matrix185	physical-sweep46.lua	openmap-own	provider-transition-stock-world
+RESULT PASS	matrix185	physical-sweep46.lua	openmap-own	provider-transition-openmap-mini
+RESULT PASS	matrix185	physical-sweep46.lua	openmap-own	provider-transition-openmap-simul
+RESULT PASS	matrix185	physical-sweep48.lua	openmap-own	fresh48-both-own-layers-and-bodies-hidden
+RESULT PASS	matrix185	physical-sweep48.lua	openmap-own	fresh48-known-native-both-body-anchor-width-vertex
+RESULT PASS	matrix185	physical-sweep48.lua	openmap-own	fresh48-original-mini-camera-motion
+RESULT PASS	matrix185	physical-sweep48.lua	openmap-own	fresh48-subpixel-cumulative-motion
+RESULT PASS	matrix185	physical-sweep48.lua	openmap-own	fresh48-world-opaque-vertex-fail-closed
+RESULT PASS	matrix185	public-real-fresh49.lua	openmap-own	fresh49-closed-recreated-mini
+RESULT PASS	matrix185	public-real-fresh49.lua	openmap-own	fresh49-native-hide-mini-world-resize-recover
+RESULT PASS	matrix185	public-real-fresh49.lua	openmap-own	fresh49-zoom-churn-progress-ordinary-recovery
+RESULT PASS	matrix185	physical-sweep50.lua	openmap-own	fresh50-new-mini-body-alpha-fault-on-reveal
+RESULT PASS	matrix185	physical-sweep50.lua	openmap-own	fresh50-reentrant-mini-root-during-retire
+RESULT PASS	matrix185	physical-sweep50.lua	openmap-own	fresh50-repeated-radius-topology-cadence
+RESULT PASS	matrix185	physical-sweep50.lua	openmap-own	fresh50-root-and-topology-changing-across-census
+RESULT PASS	matrix185	physical-sweep51.lua	openmap-own	fresh51-native-world-ancestor-hidden
+RESULT PASS	matrix185	physical-sweep51.lua	openmap-own	fresh51-world-layer-show-refusal
+RESULT PASS	matrix185	physical-sweep51.lua	openmap-own	fresh51-world-own-layer-alpha
+RESULT PASS	matrix185	public-real-fresh52.lua	openmap-own	fresh52-native-world-canvas-resize-during-retire
+RESULT PASS	matrix185	public-real-fresh52.lua	openmap-own	fresh52-reveal-recovery-plus-camera-and-topology
+RESULT PASS	matrix185	public-real-fresh52.lua	openmap-own	fresh52-world-native-root-recreated-during-retire
+RESULT PASS	matrix185	physical-sweep54.lua	openmap-own	fast-metadata-slide-refusal
+RESULT PASS	matrix185	physical-sweep54.lua	openmap-own	fresh53-fast-repeated-refuse-recover
+RESULT PASS	matrix185	physical-sweep54.lua	openmap-own	fresh53-fast-success-slide
+RESULT PASS	offscreen64	public-real-offscreen55.lua	openmap-own	audit-world-draft-rescale-leading
+RESULT PASS	offscreen64	public-real-offscreen55.lua	openmap-own	audit-world-draft-resize-zoom
+RESULT PASS	offscreen64	public-real-offscreen55.lua	openmap-own	audit-world-offscreen-camera-movement
+RESULT PASS	offscreen64	public-real-offscreen55.lua	openmap-own	audit-world-offscreen-independent-alternate-owner
+RESULT PASS	offscreen64	public-real-offscreen55.lua	openmap-own	audit-world-offscreen-independent-native-root-new-view
+RESULT PASS	offscreen64	public-real-offscreen55.lua	openmap-own	audit-world-offscreen-independent-root-mini-turn
+UTO27	openmap-own	provider-fresh-foreign-own-parent	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	provider-fresh-missing-art	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	provider-fresh-own-faded	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	provider-fresh-projection-failure	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	provider-fresh-view-changed-during-reveal	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	provider-transition-stock-world	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	provider-transition-openmap-mini	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	provider-transition-openmap-simul	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh48-both-own-layers-and-bodies-hidden
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh48-known-native-both-body-anchor-width-vertex
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh48-original-mini-camera-motion
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh48-subpixel-cumulative-motion
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh48-world-opaque-vertex-fail-closed
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh49-closed-recreated-mini
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh49-native-hide-mini-world-resize-recover
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh49-zoom-churn-progress-ordinary-recovery
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh50-new-mini-body-alpha-fault-on-reveal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh50-reentrant-mini-root-during-retire
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh50-repeated-radius-topology-cadence
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh50-root-and-topology-changing-across-census
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh51-native-world-ancestor-hidden
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh51-world-layer-show-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh51-world-own-layer-alpha
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh52-native-world-canvas-resize-during-retire
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh52-reveal-recovery-plus-camera-and-topology
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh52-world-native-root-recreated-during-retire
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fast-metadata-slide-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh53-fast-repeated-refuse-recover
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh53-fast-success-slide
+initial	routed	routed	12	2
+NATIVE DRAFT CHANGE	SetStartPoint	1002	668
+RECOVERED EXACT	0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	audit-world-draft-rescale-leading
+initial	routed	routed	12	2
+NATIVE DRAFT CHANGE	SetThickness	1102.2	734.8
+RECOVERED EXACT	0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	audit-world-draft-resize-zoom
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	audit-world-offscreen-camera-movement
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	audit-world-offscreen-independent-alternate-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	audit-world-offscreen-independent-native-root-new-view
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	audit-world-offscreen-independent-root-mini-turn
+initial	routed	routeRESULT PASS	offscreen64	public-real-offscreen55.lua	openmap-own	audit-world-offscreen-partial-then-outside
+RESULT PASS	offscreen64	public-real-offscreen55.lua	openmap-own	audit-world-offscreen-stationary
+RESULT PASS	offscreen64	public-real-offscreen55.lua	openmap-own	audit-world-positive-offscreen
+RESULT PASS	offscreen64	public-real-fresh54.lua	openmap-own	fresh54-native-art-unavailable
+RESULT PASS	offscreen64	public-real-fresh54.lua	openmap-own	fresh54-reentrant-owner
+RESULT PASS	offscreen64	public-real-fresh54.lua	openmap-own	fresh54-repeat-rectangle-refusal
+RESULT PASS	offscreen64	public-real-noid56.lua	openmap-own	fresh56-changed-literal-numeric-tag
+RESULT PASS	offscreen64	public-real-noid56.lua	openmap-own	fresh56-literal-numbers-prefix
+RESULT PASS	offscreen64	public-real-noid56.lua	openmap-own	fresh56-owner-replaced-in-gap
+RESULT PASS	offscreen64	public-real-noid56.lua	openmap-own	fresh56-unique-two-noid-rows
+RESULT PASS	view45	public-fresh04.lua	openmap-own	stable-path-motion-churn
+RESULT PASS	view45	physical-sweep57.lua	stock	different-view-positive-chart-camera
+RESULT PASS	view45	physical-sweep57.lua	stock	fresh57-incompatible-new-mini-root
+RESULT PASS	view45	physical-sweep57.lua	stock	fresh57-incompatible-stationary-no-write
+RESULT PASS	view45	physical-sweep57.lua	stock	fresh57-incompatible-then-ordinary-unknown
+RESULT PASS	view45	physical-sweep58.lua	stock	fresh58-incompatible-ordinary-objective-credit
+RESULT PASS	view45	physical-sweep58.lua	stock	fresh58-incompatible-world-hide-refusal-recovery
+RESULT PASS	view45	physical-sweep58.lua	stock	fresh58-positive-art-succession
+RESULT PASS	view45	physical-sweep59.lua	openmap-own	fresh59-foreign-reshown-layer-no-write
+RESULT PASS	view45	physical-sweep59.lua	openmap-own	fresh59-opaque-chart-reshown-layer-no-write
+RESULT PASS	view45	physical-sweep59.lua	openmap-own	fresh59-reshown-layer-hide-refusal
+RESULT PASS	supplement28	physical-sweep55.lua	stock	fresh55-changed-literal-target
+RESULT PASS	supplement28	physical-sweep55.lua	stock	fresh55-duplicate-count-mismatch
+RESULT PASS	supplement28	physical-sweep55.lua	stock	fresh55-opaque-display
+RESULT PASS	supplement28	physical-sweep55.lua	stock	fresh55-required-count-changed
+RESULT PASS	supplement28	physical-sweep55.lua	stock	fresh55-two-progress-pairs
+RESULT PASS	supplement28	native-rollback.lua	stock	audit-world-inplace-leading-resize
+RESULT PASS	supplement28	native-rollback.lua	stock	audit-world-inplace-leading-same-view
+RESULT PASS	fresh60	public-real-view60.lua	stock	fresh60-compatible-mapchange-stationary-and-facing
+RESULT PASS	fresh60	public-real-view60.lua	stock	fresh60-different-view-to-known-offscreen-to-visible
+RESULT PASS	fresh60	public-real-view60.lua	stock	fresh60-incompatible-chart-reopen-native-canvas
+TOTAL exact Sweep112 prior567-3: 141 green 0 red
+d	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	audit-world-offscreen-partial-then-outside
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	audit-world-offscreen-stationary
+initial	routed	routed	12	2
+SIGNED PATH Y	0.17991600586714	0.20701455660973
+OUTSIDE VIEW	0.17035667957037	old pixel max	138.2857238153	new pixel min	154.72776504574
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	audit-world-positive-offscreen
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh54-native-art-unavailable
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh54-reentrant-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh54-repeat-rectangle-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh56-changed-literal-numeric-tag
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh56-literal-numbers-prefix
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh56-owner-replaced-in-gap
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh56-unique-two-noid-rows
+initial	routed	routed	3	3
+PASS INDEPENDENT FRESH04	openmap-own	stable-path-motion-churn
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	different-view-positive-chart-camera
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh57-incompatible-new-mini-root
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh57-incompatible-stationary-no-write
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh57-incompatible-then-ordinary-unknown
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh58-incompatible-ordinary-objective-credit
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh58-incompatible-world-hide-refusal-recovery
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh58-positive-art-succession
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh59-foreign-reshown-layer-no-write
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh59-opaque-chart-reshown-layer-no-write
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh59-reshown-layer-hide-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh55-changed-literal-target
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh55-duplicate-count-mismatch
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh55-opaque-display
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh55-required-count-changed
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh55-two-progress-pairs
+initial	routed	routed	12	2
+INPLACE MUTATION	SetStartPoint	455.50388305669	-138.2857238153	455.5943922193	-138.19521465582
+PASS INDEPENDENT NATIVE PROVIDER47	stock	audit-world-inplace-leading-resize
+initial	routed	routed	12	2
+INPLACE MUTATION	SetStartPoint	455.50388305669	-138.2857238153	455.5943922193	-138.19521465582
+PASS INDEPENDENT NATIVE PROVIDER47	stock	audit-world-inplace-leading-same-view
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh60-compatible-mapchange-stationary-and-facing
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh60-different-view-to-known-offscreen-to-visible
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh60-incompatible-chart-reopen-native-canvas

@@ -2480,6 +2480,13 @@ function AT.InitSmartBuff()
             playerAura=unit=="player"
             if not playerAura and not (unit:match("^party%d+$") or unit:match("^raid%d+$")) then return end
         end
+        -- These native notifications are subscribed only for the dispel
+        -- action. Power is relevant only to the player's ordinary token;
+        -- all three are already no-ops while combat is positively active.
+        -- Retain the owner/orphan check above and the normal regen refresh.
+        if event=="UNIT_POWER_UPDATE" and (not ordinary(unit) or type(unit)~="string" or unit~="player") then return end
+        if (event=="UNIT_POWER_UPDATE" or event=="SPELL_UPDATE_COOLDOWN" or event=="SPELL_UPDATE_USABLE")
+            and call(InCombatLockdown)==true then return end
         local debuff=poison.enabled()
         local enabled=AT.db.enabled~=false and (AT.db.smartBuffEnabled==true or debuff)
         -- With reminders active, other members' auras always use the shared
@@ -2501,9 +2508,6 @@ function AT.InitSmartBuff()
         end
         if event=="PLAYER_REGEN_ENABLED" or event=="GROUP_ROSTER_UPDATE" then AT.RefreshSmartBuff();return end
         if debuff then
-            if (event=="UNIT_POWER_UPDATE" or event=="SPELL_UPDATE_COOLDOWN" or event=="SPELL_UPDATE_USABLE")
-                and call(InCombatLockdown)==true then return end
-            if event=="UNIT_POWER_UPDATE" and unit~="player" then return end
             if event=="ADDON_RESTRICTION_STATE_CHANGED" then for _,slot in ipairs(channels) do slot.interruptAlert() end end
             if event=="UNIT_AURA" and call(InCombatLockdown)==true then
                 if affected(unit) then

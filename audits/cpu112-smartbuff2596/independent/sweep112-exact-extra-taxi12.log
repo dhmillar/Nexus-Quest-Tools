@@ -1,0 +1,49 @@
+RESULT PASS	taxi92-93	physical-sweep92-93-dual-gap-taxi.lua	stock	taxi92-closed-owner
+RESULT PASS	taxi92-93	physical-sweep92-93-dual-gap-taxi.lua	openmap-own	taxi92-closed-owner
+RESULT PASS	taxi92-93	physical-sweep92-93-dual-gap-taxi.lua	stock	taxi92-landing-gap
+RESULT PASS	taxi92-93	physical-sweep92-93-dual-gap-taxi.lua	openmap-own	taxi92-landing-gap
+RESULT PASS	taxi92-93	physical-sweep92-93-dual-gap-taxi.lua	stock	taxi92-new-owner
+RESULT PASS	taxi92-93	physical-sweep92-93-dual-gap-taxi.lua	openmap-own	taxi92-new-owner
+RESULT PASS	taxi92-93	physical-sweep92-93-dual-gap-taxi.lua	stock	taxi92-private-gap
+RESULT PASS	taxi92-93	physical-sweep92-93-dual-gap-taxi.lua	openmap-own	taxi92-private-gap
+RESULT PASS	taxi92-93	physical-sweep92-93-dual-gap-taxi.lua	stock	taxi93-reentrant-inverse-owner
+RESULT PASS	taxi92-93	physical-sweep92-93-dual-gap-taxi.lua	openmap-own	taxi93-reentrant-inverse-owner
+RESULT PASS	taxi92-93	physical-sweep92-93-dual-gap-taxi.lua	stock	taxi93-reentrant-inverse-private
+RESULT PASS	taxi92-93	physical-sweep92-93-dual-gap-taxi.lua	openmap-own	taxi93-reentrant-inverse-private
+TOTAL exact Sweep112 extra-taxi12: 12 green 0 red
+initial	routed	routed	12	2
+TAXI92-93	taxi92-closed-owner	stock	0	0	0	routed	999992	quest source: selected; location: unavailable; distance: walking path; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	taxi92-closed-owner
+initial	routed	routed	12	2
+TAXI92-93	taxi92-closed-owner	openmap-own	0	0	0	routed	999992	quest source: selected; location: native quest coordinates; distance: walking path; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	taxi92-closed-owner
+initial	routed	routed	12	2
+TAXI92-93	taxi92-landing-gap	stock	0	0	0	routed	999991	quest source: nearby; location: unavailable; distance: walking path; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	nearby	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	taxi92-landing-gap
+initial	routed	routed	12	2
+TAXI92-93	taxi92-landing-gap	openmap-own	0	0	0	routed	999991	quest source: nearby; location: native quest coordinates; distance: walking path; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	nearby	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	taxi92-landing-gap
+initial	routed	routed	12	2
+TAXI92-93	taxi92-new-owner	stock	0	0	0	routed	999992	quest source: selected; location: unavailable; distance: walking path; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	taxi92-new-owner
+initial	routed	routed	12	2
+TAXI92-93	taxi92-new-owner	openmap-own	0	0	0	routed	999992	quest source: selected; location: native quest coordinates; distance: walking path; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	taxi92-new-owner
+initial	routed	routed	12	2
+TAXI92-93	taxi92-private-gap	stock	0	0	0	routed	999991	quest source: nearby; location: unavailable; distance: walking path; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	nearby	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	taxi92-private-gap
+initial	routed	routed	12	2
+TAXI92-93	taxi92-private-gap	openmap-own	0	0	0	routed	999991	quest source: nearby; location: native quest coordinates; distance: walking path; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	nearby	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	taxi92-private-gap
+initial	routed	routed	12	2
+TAXI92-93	taxi93-reentrant-inverse-owner	stock	0	1	0	routed	999992	quest source: selected; location: unavailable; distance: walking path; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	taxi93-reentrant-inverse-owner
+initial	routed	routed	12	2
+TAXI92-93	taxi93-reentrant-inverse-owner	openmap-own	0	1	0	routed	999992	quest source: selected; location: native quest coordinates; distance: walking path; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	taxi93-reentrant-inverse-owner
+initial	routed	routed	12	2
+TAXI92-93	taxi93-reentrant-inverse-private	stock	0	1	0	routed	999991	quest source: nearby; location: unavailable; distance: walking path; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	nearby	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	taxi93-reentrant-inverse-private
+initial	routed	routed	12	2
+TAXI92-93	taxi93-reentrant-inverse-private	openmap-own	0	1	0	routed	999991	quest source: nearby; location: native quest coordinates; distance: walking path; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	nearby	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	taxi93-reentrant-inverse-private

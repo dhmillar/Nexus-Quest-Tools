@@ -1,0 +1,19 @@
+RESULT 9 / 9
+COUNTS	foreign-power-out-of-combat	1200	600	0	0	25	0	21
+PASS SMARTBUFF CPU	foreign-power-out-of-combat
+COUNTS	foreign-power-in-combat	1200	600	0	1	25	0	21
+PASS SMARTBUFF CPU	foreign-power-in-combat
+COUNTS	combat-player-power-and-spell-notifications	3600	1800	0	1	25	0	21
+PASS SMARTBUFF CPU	combat-player-power-and-spell-notifications
+COUNTS	native-player-power-out-of-combat	24	11	2	0	25	0	21
+PASS SMARTBUFF CPU	native-player-power-out-of-combat
+COUNTS	native-spell-out-of-combat	24	11	2	0	25	0	21
+PASS SMARTBUFF CPU	native-spell-out-of-combat
+COUNTS	opaque-nil-native-unit-negative	6	3	0	0	25	0	21
+PASS SMARTBUFF CPU	opaque-nil-native-unit-negative
+COUNTS	combat-unknown-has-no-protected-write	7	7	1	0	25	0	21
+PASS SMARTBUFF CPU	combat-unknown-has-no-protected-write
+COUNTS	combat-positive-aura-and-regen	401	205	22	3	25	2	21
+PASS SMARTBUFF CPU	combat-positive-aura-and-regen
+COUNTS	owner-retirement-precedes-foreign-power	1	11	2	0	30	0	21
+PASS SMARTBUFF CPU	owner-retirement-precedes-foreign-power

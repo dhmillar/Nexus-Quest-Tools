@@ -1,0 +1,4 @@
+SOURCE installed SmartBuff.lua
+HISTORICAL BASELINE PARITY RED installed [string "<python>"]:40: assertion failed!
+SOURCE candidate SmartBuff.lua
+HISTORICAL BASELINE PARITY RED candidate [string "<python>"]:40: assertion failed!

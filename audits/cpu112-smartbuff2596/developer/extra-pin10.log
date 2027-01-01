@@ -1,0 +1,41 @@
+RESULT PASS	pin-supplement10	physical-sweep107-repeat-native.lua	stock	pin107-repeat-ordinary
+RESULT PASS	pin-supplement10	physical-sweep107-repeat-native.lua	openmap-own	pin107-repeat-ordinary
+RESULT PASS	pin-supplement10	physical-sweep108-taxi-pin.lua	stock	pin108-taxi-normal
+RESULT PASS	pin-supplement10	physical-sweep108-taxi-pin.lua	openmap-own	pin108-taxi-normal
+RESULT PASS	pin-supplement10	physical-sweep108-taxi-pin.lua	stock	pin108-taxi-triple
+RESULT PASS	pin-supplement10	physical-sweep108-taxi-pin.lua	openmap-own	pin108-taxi-triple
+RESULT PASS	pin-supplement10	physical-sweep109-pin-world-herb.lua	stock	pin107-canvas-chart-gap
+RESULT PASS	pin-supplement10	physical-sweep109-pin-world-herb.lua	openmap-own	pin107-canvas-chart-gap
+RESULT PASS	pin-supplement10	physical-sweep109-pin-world-herb.lua	stock	pin107-herb-coexist
+RESULT PASS	pin-supplement10	physical-sweep109-pin-world-herb.lua	openmap-own	pin107-herb-coexist
+TOTAL exact Sweep112 extra-pin10: 10 green 0 red
+initial	routed	routed	12	2
+REPEAT107	stock	0	-2.2158203125	0	93	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin107-repeat-ordinary
+initial	routed	routed	12	2
+REPEAT107	openmap-own	0	-2.2158203125	0	93	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin107-repeat-ordinary
+initial	routed	routed	12	2
+PIN108TAXI	stock	pin108-taxi-normal	4	4	4	4	4	4
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin108-taxi-normal
+initial	routed	routed	12	2
+PIN108TAXI	openmap-own	pin108-taxi-normal	4	4	4	4	4	4
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin108-taxi-normal
+initial	routed	routed	12	2
+PIN108TAXI	stock	pin108-taxi-triple	6	6	6	7	7	7
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin108-taxi-triple
+initial	routed	routed	12	2
+PIN108TAXI	openmap-own	pin108-taxi-triple	6	6	6	7	7	7
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin108-taxi-triple
+initial	routed	routed	12	2
+WORLDCHART107	stock	0	8	0	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin107-canvas-chart-gap
+initial	routed	routed	12	2
+WORLDCHART107	openmap-own	0	8	0	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin107-canvas-chart-gap
+initial	routed	routed	12	2
+COEXIST107	stock	11	51	-1	routed	nil	quest source: waypoint; location: native waypoint; distance: walking path; minimap: walking path; world map: walking path (Blizzard); pin: Blizzard #1411	waypoint	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin107-herb-coexist
+initial	routed	routed	12	2
+COEXIST107	openmap-own	11	51	-1	routed	nil	quest source: waypoint; location: native waypoint; distance: walking path; minimap: walking path; world map: walking path (OpenMap); pin: Blizzard #1411	waypoint	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin107-herb-coexist

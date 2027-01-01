@@ -21,16 +21,16 @@ local function clean(v)
     return not issecretvalue or not issecretvalue(v)
 end
 local function finite(v)
-    return clean(v) and type(v)=="number" and v==v and math.abs(v)<math.huge
+    return (not issecretvalue or not issecretvalue(v)) and type(v)=="number" and v==v and math.abs(v)<math.huge
 end
 local function call(fn,...)
     if type(fn)~="function" then return end
     local ok,a,b,c,d=pcall(fn,...)
     if not ok then return end
-    if not clean(a) then a=nil end
-    if not clean(b) then b=nil end
-    if not clean(c) then c=nil end
-    if not clean(d) then d=nil end
+    if issecretvalue and issecretvalue(a) then a=nil end
+    if issecretvalue and issecretvalue(b) then b=nil end
+    if issecretvalue and issecretvalue(c) then c=nil end
+    if issecretvalue and issecretvalue(d) then d=nil end
     return a,b,c,d
 end
 -- A pcall cannot prevent a protected measurement from emitting a client
@@ -43,7 +43,7 @@ end
 function stockChartInk.receipt(fn,object,value)
     if type(fn)~="function" then return false end
     local ok,result=pcall(fn,object)
-    return ok and clean(result) and rawequal(result,value)
+    return ok and (not issecretvalue or not issecretvalue(result)) and rawequal(result,value)
 end
 local function permitsMeasurement(frame,key,expected)
     local ok,fn=pcall(frameMember,frame,key)
@@ -701,7 +701,7 @@ function stockChartInk.stockReopen(candidateHost,bank)
     if stockChartInk.providerAbsent("OpenMapAPI") and stockChartInk.providerAbsent("OpenMap") then return true end
     local function member(obj,key)
         local ok,value=pcall(frameMember,obj,key)
-        if ok and clean(value) then return value end
+        if ok and (not issecretvalue or not issecretvalue(value)) then return value end
     end
     local api,addon=member(_G,"OpenMapAPI"),member(_G,"OpenMap")
     if type(api)~="table" or type(addon)~="table" or member(api,"major")~=1 or member(api,"version")~=7

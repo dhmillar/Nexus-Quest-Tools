@@ -1,0 +1,113 @@
+GREEN pin101-fresh105-boundary stock VM steps 5341800 5092000 gain 4.676 native alloc=9,cancel=0,draw=143,flight=4,hide=97,map=338,nav=0,position=169,render=12,replan=0,reqWalk=17,secret=112356,transit=0,walk=0
+GREEN pin101-fresh105-boundary openmap-own VM steps 5410600 5180100 gain 4.26 native alloc=9,cancel=0,draw=143,flight=4,hide=97,map=336,nav=0,position=168,render=12,replan=0,reqWalk=17,secret=115282,transit=0,walk=0
+GREEN pin101-fresh105-camera stock VM steps 5313200 5063500 gain 4.7 native alloc=9,cancel=0,draw=143,flight=4,hide=97,map=338,nav=0,position=169,render=12,replan=0,reqWalk=17,secret=112312,transit=0,walk=0
+GREEN pin101-fresh105-camera openmap-own VM steps 5382000 5151600 gain 4.281 native alloc=9,cancel=0,draw=143,flight=4,hide=97,map=336,nav=0,position=168,render=12,replan=0,reqWalk=17,secret=115238,transit=0,walk=0
+GREEN pin101-fresh105-close-reopen stock VM steps 3996300 3827100 gain 4.234 native alloc=6,cancel=0,draw=34,flight=5,hide=47,map=345,nav=0,position=179,render=13,replan=0,reqWalk=19,secret=80397,transit=0,walk=0
+GREEN pin101-fresh105-close-reopen openmap-own VM steps 4053400 3886900 gain 4.108 native alloc=6,cancel=0,draw=34,flight=5,hide=47,map=343,nav=0,position=178,render=13,replan=0,reqWalk=19,secret=82409,transit=0,walk=0
+GREEN pin101-fresh105-repin stock VM steps 5835000 5558800 gain 4.734 native alloc=12,cancel=0,draw=179,flight=5,hide=115,map=359,nav=0,position=176,render=12,replan=0,reqWalk=18,secret=123412,transit=1,walk=0
+GREEN pin101-fresh105-repin openmap-own VM steps 5903700 5649200 gain 4.311 native alloc=12,cancel=0,draw=179,flight=5,hide=115,map=357,nav=0,position=175,render=12,replan=0,reqWalk=18,secret=126388,transit=1,walk=0
+GREEN pin101-fresh105-taxi stock VM steps 1784700 1699200 gain 4.791 native alloc=0,cancel=0,draw=0,flight=4,hide=10,map=141,nav=0,position=51,render=2,replan=0,reqWalk=7,secret=38959,transit=1,walk=0
+GREEN pin101-fresh105-taxi openmap-own VM steps 1785800 1711000 gain 4.189 native alloc=0,cancel=0,draw=0,flight=4,hide=10,map=139,nav=0,position=50,render=2,replan=0,reqWalk=7,secret=39286,transit=1,walk=0
+GREEN receipt106-fresh107-hit-double-repin stock VM steps 10194200 9795300 gain 3.913 native alloc=11,cancel=0,draw=46,flight=8,hide=53,map=1389,nav=0,position=663,render=26,replan=0,reqWalk=28,secret=211841,transit=3,walk=0
+initial	routed	routed	12	2
+PIN101CHECK	pin101-fresh105-boundary	stock	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-fresh105-boundary
+initial	routed	routed	12	2
+PIN101CHECK	pin101-fresh105-boundary	stock	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-fresh105-boundary
+initial	routed	routed	12	2
+PIN101CHECK	pin101-fresh105-boundary	openmap-own	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-fresh105-boundary
+initial	routed	routed	12	2
+PIN101CHECK	pin101-fresh105-boundary	openmap-own	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-fresh105-boundary
+initial	routed	routed	12	2
+PIN101CHECK	pin101-fresh105-camera	stock	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-fresh105-camera
+initial	routed	routed	12	2
+PIN101CHECK	pin101-fresh105-camera	stock	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-fresh105-camera
+initial	routed	routed	12	2
+PIN101CHECK	pin101-fresh105-camera	openmap-own	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-fresh105-camera
+initial	routed	routed	12	2
+PIN101CHECK	pin101-fresh105-camera	openmap-own	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-fresh105-camera
+initial	routed	routed	12	2
+PIN101CHECK	pin101-fresh105-close-reopen	stock	0	0	2	0	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-fresh105-close-reopen
+initial	routed	routed	12	2
+PIN101CHECK	pin101-fresh105-close-reopen	stock	0	0	2	0	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-fresh105-close-reopen
+initial	routed	routed	12	2
+PIN101CHECK	pin101-fresh105-close-reopen	openmap-own	0	0	2	0	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-fresh105-close-reopen
+initial	routed	routed	12	2
+PIN101CHECK	pin101-fresh105-close-reopen	openmap-own	0	0	2	0	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-fresh105-close-reopen
+initial	routed	routed	12	2
+PIN101CHECK	pin101-fresh105-repin	stock	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-fresh105-repin
+initial	routed	routed	12	2
+PIN101CHECK	pin101-fresh105-repin	stock	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-fresh105-repin
+initial	routed	routed	12	2
+PIN101CHECK	pin101-fresh105-repin	openmap-own	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-fresh105-repin
+initial	routed	routed	12	2
+PIN101CHECK	pin101-fresh105-repin	openmap-own	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-fresh105-repin
+initial	routed	routed	12	2
+NEG101	pin101-fresh105-taxi	stock	0	0	0	-1	not_walking	false	true
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-fresh105-taxi
+initial	routed	routed	12	2
+NEG101	pin101-fresh105-taxi	stock	0	0	0	-1	not_walking	false	true
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-fresh105-taxi
+initial	routed	routed	12	2
+NEG101	pin101-fresh105-taxi	openmap-own	0	0	0	-1	not_walking	false	true
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-fresh105-taxi
+initial	routed	routed	12	2
+NEG101	pin101-fresh105-taxi	openmap-own	0	0	0	-1	not_walking	false	true
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-fresh105-taxi
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-hit-double-repin	stock	2	1	0	4	7	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-fresh107-hit-double-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-hit-double-repin	stock	2	1	0	4	7	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-fresh107-hit-double-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-hit-double-repin	openmap-own	2	1	0	4	7	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-fresh107-hit-double-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-hit-double-repin	openmap-own	2	1	0	4	7	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	rGREEN receipt106-fresh107-hit-double-repin openmap-own VM steps 10308200 9932700 gain 3.643 native alloc=11,cancel=0,draw=46,flight=8,hide=53,map=1388,nav=0,position=663,render=26,replan=0,reqWalk=28,secret=216357,transit=3,walk=0
+GREEN receipt106-fresh107-scoped-same-repin stock VM steps 9914100 9528900 gain 3.885 native alloc=9,cancel=0,draw=38,flight=8,hide=49,map=1375,nav=0,position=656,render=26,replan=0,reqWalk=28,secret=206368,transit=2,walk=0
+GREEN receipt106-fresh107-scoped-same-repin openmap-own VM steps 10027900 9665500 gain 3.614 native alloc=9,cancel=0,draw=38,flight=8,hide=49,map=1374,nav=0,position=656,render=26,replan=0,reqWalk=28,secret=210864,transit=2,walk=0
+GREEN pin107-repeat-ordinary stock VM steps 31501200 29826200 gain 5.317 native alloc=8,cancel=0,draw=34,flight=61,hide=47,map=1846,nav=0,position=757,render=13,replan=0,reqWalk=105,secret=705366,transit=60,walk=0
+GREEN pin107-repeat-ordinary openmap-own VM steps 31473900 30021500 gain 4.615 native alloc=8,cancel=0,draw=34,flight=61,hide=47,map=1846,nav=0,position=757,render=13,replan=0,reqWalk=105,secret=709939,transit=60,walk=0
+TOTAL 16 0
+eceipt106-fresh107-hit-double-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-scoped-same-repin	stock	2	1	0	4	6	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-fresh107-scoped-same-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-scoped-same-repin	stock	2	1	0	4	6	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-fresh107-scoped-same-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-scoped-same-repin	openmap-own	2	1	0	4	6	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-fresh107-scoped-same-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-scoped-same-repin	openmap-own	2	1	0	4	6	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-fresh107-scoped-same-repin
+initial	routed	routed	12	2
+REPEAT107	stock	0	-2.2158203125	0	93	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin107-repeat-ordinary
+initial	routed	routed	12	2
+REPEAT107	stock	0	-2.2158203125	0	93	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin107-repeat-ordinary
+initial	routed	routed	12	2
+REPEAT107	openmap-own	0	-2.2158203125	0	93	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin107-repeat-ordinary
+initial	routed	routed	12	2
+REPEAT107	openmap-own	0	-2.2158203125	0	93	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin107-repeat-ordinary

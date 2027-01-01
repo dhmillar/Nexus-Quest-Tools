@@ -1,0 +1,405 @@
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	stock	retarget70-normal
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	openmap-own	retarget70-normal
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	stock	retarget70-private
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	openmap-own	retarget70-private
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	stock	retarget71-completed
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	openmap-own	retarget71-completed
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	stock	retarget71-identity-changed
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	openmap-own	retarget71-identity-changed
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	stock	retarget71-new-marker-gap
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	openmap-own	retarget71-new-marker-gap
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	stock	retarget71-offcorridor
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	openmap-own	retarget71-offcorridor
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	stock	retarget71-other-owner
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	openmap-own	retarget71-other-owner
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	stock	retarget71-second-target
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	openmap-own	retarget71-second-target
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	stock	retarget71-taxi
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	openmap-own	retarget71-taxi
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	stock	retarget71-world-refusal
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	openmap-own	retarget71-world-refusal
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	stock	retarget72-native-pair-retire
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	openmap-own	retarget72-native-pair-retire
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	stock	switch66-auto
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	openmap-own	switch66-auto
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	stock	switch66-explicit
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	openmap-own	switch66-explicit
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	stock	switch66-private-auto
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	openmap-own	switch66-private-auto
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	stock	switch66-private-explicit
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	openmap-own	switch66-private-explicit
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	stock	switch67-chart-conflict
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	openmap-own	switch67-chart-conflict
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	stock	switch67-offcorridor
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	openmap-own	switch67-offcorridor
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	stock	switch67-old-abandoned
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	openmap-own	switch67-old-abandoned
+initial	routed	routed	12	2
+RETARGET	retarget70-normal	stock	0	nil	4
+PASS INDEPENDENT NATIVE PROVIDER47	stock	retarget70-normal
+initial	routed	routed	12	2
+RETARGET	retarget70-normal	openmap-own	0	nil	4
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	retarget70-normal
+initial	routed	routed	12	2
+RETARGET	retarget70-private	stock	0	nil	4
+PASS INDEPENDENT NATIVE PROVIDER47	stock	retarget70-private
+initial	routed	routed	12	2
+RETARGET	retarget70-private	openmap-own	0	nil	4
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	retarget70-private
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	retarget71-completed
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	retarget71-completed
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	retarget71-identity-changed
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	retarget71-identity-changed
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	retarget71-new-marker-gap
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	retarget71-new-marker-gap
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	retarget71-offcorridor
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	retarget71-offcorridor
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	retarget71-other-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	retarget71-other-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	retarget71-second-target
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	retarget71-second-target
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	retarget71-taxi
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	retarget71-taxi
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	retarget71-world-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	retarget71-world-refusal
+initial	routed	routed	12	2
+RETARGET-RETIRE	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	retarget72-native-pair-retire
+initial	routed	routed	12	2
+RETARGET-RETIRE	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	retarget72-native-pair-retire
+initial	routed	routed	12	2
+SWITCH	switch66-auto	stock	blank	0	first	nil	ready	4
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch66-auto
+initial	routed	routed	12	2
+SWITCH	switch66-auto	openmap-own	blank	0	first	nil	ready	4
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch66-auto
+initial	routed	routed	12	2
+SWITCH	switch66-explicit	stock	blank	0	first	nil	ready	4
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch66-explicit
+initial	routed	routed	12	2
+SWITCH	switch66-explicit	openmap-own	blank	0	first	nil	ready	4
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch66-explicit
+initial	routed	routed	12	2
+SWITCH	switch66-private-auto	stock	blank	0	first	nil	ready	4
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch66-private-auto
+initial	routed	routed	12	2
+SWITCH	switch66-private-auto	openmap-own	blank	0	first	nil	ready	4
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch66-private-auto
+initial	routed	routed	12	2
+SWITCH	switch66-private-explicit	stock	blank	0	first	nil	ready	4
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch66-private-explicit
+initial	routed	routed	12	2
+SWITCH	switch66-private-explicit	openmap-own	blank	0	first	nil	ready	4
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch66-private-explicit
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch67-chart-conflict
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch67-chart-conflict
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch67-offcorridor
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch67-offcorridor
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch67-old-abandoned
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch67-old-abandoned
+initial	routed	routeRESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	stock	switch67-old-completed
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	openmap-own	switch67-old-completed
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	stock	switch67-repeat-owner
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	openmap-own	switch67-repeat-owner
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	stock	switch67-world-refusal
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	openmap-own	switch67-world-refusal
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	stock	switch68-mini-draft-refusal
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	openmap-own	switch68-mini-draft-refusal
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	stock	switch68-missing-dimensions
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	openmap-own	switch68-missing-dimensions
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	stock	switch68-native-marker-change
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	openmap-own	switch68-native-marker-change
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	stock	switch68-native-marker-gap
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	openmap-own	switch68-native-marker-gap
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	stock	switch68-opacity
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	openmap-own	switch68-opacity
+d	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch67-old-completed
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch67-old-completed
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch67-repeat-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch67-repeat-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch67-world-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch67-world-refusal
+initial	routed	routed	12	2
+POST	switch68-mini-draft-refusal	stock	0	8	1	routed	999992	quest source: selected; location: unavailable; distance: walking path; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch68-mini-draft-refusal
+initial	routed	routed	12	2
+POST	switch68-mini-draft-refusal	openmap-own	0	8	1	routed	999992	quest source: selected; location: unavailable; distance: walking path; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch68-mini-draft-refusal
+initial	routed	routed	12	2
+POST	switch68-missing-dimensions	stock	0	12	2	loading	999992	quest source: selected; location: unavailable; distance: unavailable; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch68-missing-dimensions
+initial	routed	routed	12	2
+POST	switch68-missing-dimensions	openmap-own	0	12	2	loading	999992	quest source: selected; location: unavailable; distance: unavailable; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch68-missing-dimensions
+initial	routed	routed	12	2
+POST	switch68-native-marker-change	stock	0	10	2	routed	999992	quest source: selected; location: unavailable; distance: walking path; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch68-native-marker-change
+initial	routed	routed	12	2
+POST	switch68-native-marker-change	openmap-own	0	10	2	routed	999992	quest source: selected; location: unavailable; distance: walking path; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch68-native-marker-change
+initial	routed	routed	12	2
+POST	switch68-native-marker-gap	stock	0	12	2	loading	999992	quest source: selected; location: unavailable; distance: unavailable; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch68-native-marker-gap
+initial	routed	routed	12	2
+POST	switch68-native-marker-gap	openmap-own	0	12	2	loading	999992	quest source: selected; location: unavailable; distance: unavailable; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch68-native-marker-gap
+initial	routed	routed	12	2
+POST	switch68-opacity	stock	10	8	0	loading	999992	quest source: selected; location: unavailable; distance: unavailable; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch68-opacity
+initial	routed	routed	12	2
+POST	switch68-opacity	openmap-own	10	8	0	routed	999992	quest source: selected; location: unavailable; distance: walking path; minimap: walking path; world map: OpenMap projection unavailable; pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch68-opacity
+initial	routed	routed	12	2
+POST	switch68-viewport-gap	stock	0	12	2	loading	999992	quest source: selected; location: unavailable; distance: unavailable; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch68-viewpRESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	stock	switch68-viewport-gap
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	openmap-own	switch68-viewport-gap
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	stock	switch69-native-pair-retire
+RESULT PASS	switch-retarget56	physical-sweep70-retarget.lua	openmap-own	switch69-native-pair-retire
+RESULT PASS	fresh69	public-real-switch69.lua	stock	fresh69-new-native-provider-replaced
+RESULT PASS	fresh69	public-real-switch69.lua	openmap-own	fresh69-new-native-provider-replaced
+RESULT PASS	fresh69	public-real-switch69.lua	stock	fresh69-new-target-abandoned-then-third
+RESULT PASS	fresh69	public-real-switch69.lua	openmap-own	fresh69-new-target-abandoned-then-third
+RESULT PASS	fresh69	public-real-switch69.lua	stock	fresh69-taxi-pending
+RESULT PASS	fresh69	public-real-switch69.lua	openmap-own	fresh69-taxi-pending
+RESULT PASS	fresh69	public-real-switch69.lua	stock	fresh69-third-during-mini-draft
+RESULT PASS	fresh69	public-real-switch69.lua	openmap-own	fresh69-third-during-mini-draft
+RESULT PASS	fresh69	public-real-switch69.lua	stock	fresh69-third-during-refusal
+RESULT PASS	fresh69	public-real-switch69.lua	openmap-own	fresh69-third-during-refusal
+RESULT PASS	fresh69	public-real-switch69.lua	stock	fresh69-third-during-world-draft
+RESULT PASS	fresh69	public-real-switch69.lua	openmap-own	fresh69-third-during-world-draft
+RESULT PASS	fresh73	public-real-retarget73.lua	stock	fresh73-retarget-during-mini-draft
+RESULT PASS	fresh73	public-real-retarget73.lua	openmap-own	fresh73-retarget-during-mini-draft
+RESULT PASS	fresh73	public-real-retarget73.lua	stock	fresh73-retarget-during-old-mini-retirement
+RESULT PASS	fresh73	public-real-retarget73.lua	openmap-own	fresh73-retarget-during-old-mini-retirement
+RESULT PASS	fresh73	public-real-retarget73.lua	stock	fresh73-retarget-during-world-draft
+RESULT PASS	fresh73	public-real-retarget73.lua	openmap-own	fresh73-retarget-during-world-draft
+RESULT PASS	fresh73	public-real-retarget73.lua	stock	fresh73-retarget-new-marker-opaque
+RESULT PASS	fresh73	public-real-retarget73.lua	openmap-own	fresh73-retarget-new-marker-opaque
+RESULT PASS	fresh73	public-real-retarget73.lua	stock	fresh73-retarget-same-quest-explicit-source
+RESULT PASS	fresh73	public-real-retarget73.lua	openmap-own	fresh73-retarget-same-quest-explicit-source
+RESULT PASS	fresh73	public-real-retarget73.lua	stock	fresh73-retarget-viewport-gap-recovery
+RESULT PASS	fresh73	public-real-retarget73.lua	openmap-own	fresh73-retarget-viewport-gap-recovery
+RESULT PASS	fresh77	public-real-closed77.lua	stock	fresh77-closed-different-chart-reopen
+RESULT PASS	fresh77	public-real-closed77.lua	openmap-own	fresh77-closed-different-chart-reopen
+RESULT PASS	fresh77	public-real-closed77.lua	stock	fresh77-closed-native-root-replaced
+RESULT PASS	fresh77	public-real-closed77.lua	openmap-own	fresh77-closed-native-root-replaced
+RESULT PASS	fresh77	public-real-closed77.lua	stock	fresh77-closed-retarget-reopen
+ort-gap
+initial	routed	routed	12	2
+POST	switch68-viewport-gap	openmap-own	0	12	2	loading	999992	quest source: selected; location: unavailable; distance: unavailable; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch68-viewport-gap
+initial	routed	routed	12	2
+RETIRE	12	2	routed	999992	quest source: selected; location: unavailable; distance: walking path; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch69-native-pair-retire
+initial	routed	routed	12	2
+RETIRE	12	2	routed	999992	quest source: selected; location: unavailable; distance: walking path; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch69-native-pair-retire
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh69-new-native-provider-replaced
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh69-new-native-provider-replaced
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh69-new-target-abandoned-then-third
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh69-new-target-abandoned-then-third
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh69-taxi-pending
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh69-taxi-pending
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh69-third-during-mini-draft
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh69-third-during-mini-draft
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh69-third-during-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh69-third-during-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh69-third-during-world-draft
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh69-third-during-world-draft
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh73-retarget-during-mini-draft
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh73-retarget-during-mini-draft
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh73-retarget-during-old-mini-retirement
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh73-retarget-during-old-mini-retirement
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh73-retarget-during-world-draft
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh73-retarget-during-world-draft
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh73-retarget-new-marker-opaque
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh73-retarget-new-marker-opaque
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh73-retarget-same-quest-explicit-source
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh73-retarget-same-quest-explicit-source
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh73-retarget-viewport-gap-recovery
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh73-retarget-viewport-gap-recovery
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh77-closed-different-chart-reopen
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh77-closed-different-chart-reopen
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh77-closed-native-root-replaced
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh77-closed-native-root-replaced
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh77-closed-retarget-reopen
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh77-closed-retarget-RESULT PASS	fresh77	public-real-closed77.lua	openmap-own	fresh77-closed-retarget-reopen
+RESULT PASS	fresh77	public-real-closed77.lua	stock	fresh77-reopen-marker-gap
+RESULT PASS	fresh77	public-real-closed77.lua	openmap-own	fresh77-reopen-marker-gap
+RESULT PASS	fresh77	public-real-closed77.lua	stock	fresh77-reopen-native-view-resize
+RESULT PASS	fresh77	public-real-closed77.lua	openmap-own	fresh77-reopen-native-view-resize
+RESULT PASS	fresh77	public-real-closed77.lua	stock	fresh77-repeated-close-reopen-refusal
+RESULT PASS	fresh77	public-real-closed77.lua	openmap-own	fresh77-repeated-close-reopen-refusal
+RESULT PASS	closed29	physical-sweep73-closed.lua	stock	switch73-closed-auto
+RESULT PASS	closed29	physical-sweep73-closed.lua	openmap-own	switch73-closed-auto
+RESULT PASS	closed29	physical-sweep73-closed.lua	stock	switch73-closed-explicit
+RESULT PASS	closed29	physical-sweep73-closed.lua	openmap-own	switch73-closed-explicit
+RESULT PASS	closed29	physical-sweep73-closed.lua	stock	switch74-cold-closed
+RESULT PASS	closed29	physical-sweep73-closed.lua	openmap-own	switch74-cold-closed
+RESULT PASS	closed29	physical-sweep73-closed.lua	stock	switch74-reopen-pending
+RESULT PASS	closed29	physical-sweep73-closed.lua	openmap-own	switch74-reopen-pending
+RESULT PASS	closed29	physical-sweep73-closed.lua	stock	switch74-close-during-refusal
+RESULT PASS	closed29	physical-sweep73-closed.lua	openmap-own	switch74-close-during-refusal
+RESULT PASS	closed29	physical-sweep73-closed.lua	stock	switch74-closed-retarget
+RESULT PASS	closed29	physical-sweep73-closed.lua	openmap-own	switch74-closed-retarget
+RESULT PASS	closed29	physical-sweep73-closed.lua	stock	switch74-closed-marker-gap
+RESULT PASS	closed29	physical-sweep73-closed.lua	openmap-own	switch74-closed-marker-gap
+RESULT PASS	closed29	physical-sweep73-closed.lua	stock	switch74-closed-old-complete
+RESULT PASS	closed29	physical-sweep73-closed.lua	openmap-own	switch74-closed-old-complete
+RESULT PASS	closed29	physical-sweep73-closed.lua	stock	switch74-closed-taxi
+RESULT PASS	closed29	physical-sweep73-closed.lua	openmap-own	switch74-closed-taxi
+RESULT PASS	closed29	physical-sweep73-closed.lua	stock	switch75-reopen-control
+RESULT PASS	closed29	physical-sweep73-closed.lua	openmap-own	switch75-reopen-control
+RESULT PASS	closed29	physical-sweep73-closed.lua	stock	switch77-cold-reopen
+RESULT PASS	closed29	physical-sweep73-closed.lua	openmap-own	switch77-cold-reopen
+RESULT PASS	closed29	physical-sweep73-closed.lua	stock	switch75-hidden-body-refusal
+RESULT PASS	closed29	physical-sweep73-closed.lua	stock	switch75-hidden-glow-refusal
+RESULT PASS	closed29	physical-sweep73-closed.lua	stock	switch76-drain-foreign
+RESULT PASS	closed29	physical-sweep73-closed.lua	stock	switch76-drain-opaque
+reopen
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh77-reopen-marker-gap
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh77-reopen-marker-gap
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh77-reopen-native-view-resize
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh77-reopen-native-view-resize
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh77-repeated-close-reopen-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh77-repeated-close-reopen-refusal
+initial	routed	routed	12	2
+CLOSED-SWITCH	switch73-closed-auto	stock	blank	0	first	nil	ready	4
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch73-closed-auto
+initial	routed	routed	12	2
+CLOSED-SWITCH	switch73-closed-auto	openmap-own	blank	0	first	nil	ready	4
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch73-closed-auto
+initial	routed	routed	12	2
+CLOSED-SWITCH	switch73-closed-explicit	stock	blank	0	first	nil	ready	4
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch73-closed-explicit
+initial	routed	routed	12	2
+CLOSED-SWITCH	switch73-closed-explicit	openmap-own	blank	0	first	nil	ready	4
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch73-closed-explicit
+initial	routed	routed	12	0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch74-cold-closed
+initial	routed	routed	12	0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch74-cold-closed
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch74-reopen-pending
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch74-reopen-pending
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch74-close-during-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch74-close-during-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch74-closed-retarget
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch74-closed-retarget
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch74-closed-marker-gap
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch74-closed-marker-gap
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch74-closed-old-complete
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch74-closed-old-complete
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch74-closed-taxi
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch74-closed-taxi
+initial	routed	routed	12	2
+DRAIN	switch75-reopen-control	stock	fault	0	seen	9	2	hides	0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch75-reopen-control
+initial	routed	routed	12	2
+DRAIN	switch75-reopen-control	openmap-own	fault	0	seen	9	2	hides	0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch75-reopen-control
+initial	routed	routed	12	0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch77-cold-reopen
+initial	routed	routed	12	0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch77-cold-reopen
+initial	routed	routed	12	2
+DRAIN	switch75-hidden-body-refusal	stock	fault	2	seen	9	2	hides	5
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch75-hidden-body-refusal
+initial	routed	routed	12	2
+DRAIN	switch75-hidden-glow-refusal	stock	fault	2	seen	9	2	hides	5
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch75-hidden-glow-refusal
+initial	routed	routed	12	2
+DRAIN	switch76-drain-foreign	1	0	9	2	routed	999992	quest source: selected; location: unavailable; distance: walking path; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch76-drain-foreign
+initial	routed	routed	12	2
+DRAIN	switch76-drain-opaque	1	0	9	2	routed	999992	quest source: selected; location: unavailable; distance: walking path; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch76-drain-opaque
+initial	rouRESULT PASS	closed29	physical-sweep73-closed.lua	stock	switch76-drain-protected
+RESULT PASS	closed29	physical-sweep73-closed.lua	stock	switch76-drain-close
+RESULT PASS	closed29	physical-sweep76-third.lua	stock	switch76-drain-third
+TOTAL exact Sweep112 extra121: 121 green 0 red
+ted	routed	12	2
+DRAIN	switch76-drain-protected	1	0	9	2	routed	999992	quest source: selected; location: unavailable; distance: walking path; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch76-drain-protected
+initial	routed	routed	12	2
+DRAIN	switch76-drain-close	1	0	9	2	routed	999992	quest source: selected; location: unavailable; distance: walking path; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch76-drain-close
+initial	routed	routed	12	2
+DRAIN-THIRD	1	999993	10	2	table: 0x2629e990
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch76-drain-third

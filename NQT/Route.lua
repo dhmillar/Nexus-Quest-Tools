@@ -29,7 +29,7 @@ local function ordinary(value)
 end
 
 local function finite(value)
-    return ordinary(value) and type(value) == "number" and value == value
+    return (not issecretvalue or not issecretvalue(value)) and type(value) == "number" and value == value
         and value > -math.huge and value < math.huge
 end
 
