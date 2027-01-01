@@ -1,0 +1,182 @@
+TOTAL MOTION/REVEAL 20 0
+TOTAL PRIVATE DRAIN 26 0
+initial	routed	routed	12	2
+MOTION80	motion80-endpoint-pin	stock	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	motion80-endpoint-pin
+initial	routed	routed	12	2
+MOTION80	motion80-endpoint-pin	openmap-own	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	motion80-endpoint-pin
+initial	routed	routed	12	2
+MOTION80	motion80-hidden-endpoint	stock	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	motion80-hidden-endpoint
+initial	routed	routed	12	2
+MOTION80	motion80-hidden-endpoint	openmap-own	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	motion80-hidden-endpoint
+initial	routed	routed	12	2
+MOTION80	motion80-hidden-layout	stock	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	motion80-hidden-layout
+initial	routed	routed	12	2
+MOTION80	motion80-hidden-layout	openmap-own	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	motion80-hidden-layout
+initial	routed	routed	12	2
+MOTION80	motion80-hidden-pan	stock	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	motion80-hidden-pan
+initial	routed	routed	12	2
+MOTION80	motion80-hidden-pan	openmap-own	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	motion80-hidden-pan
+initial	routed	routed	12	2
+MOTION80	motion80-hidden-scale	stock	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	motion80-hidden-scale
+initial	routed	routed	12	2
+MOTION80	motion80-hidden-scale	openmap-own	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	motion80-hidden-scale
+initial	routed	routed	12	2
+MOTION80	motion80-multi-reorder	stock	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	motion80-multi-reorder
+initial	routed	routed	12	2
+MOTION80	motion80-multi-reorder	openmap-own	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	motion80-multi-reorder
+initial	routed	routed	12	2
+MOTION80	motion80-native-shape	stock	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	motion80-native-shape
+initial	routed	routed	12	2
+MOTION80	motion80-native-shape	openmap-own	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	motion80-native-shape
+initial	routed	routed	12	2
+MOTION80	motion80-native-source-toggle	stock	0	0	0	3	31	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	motion80-native-source-toggle
+initial	routed	routed	12	2
+MOTION80	motion80-native-source-toggle	openmap-own	0	0	0	3	31	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	motion80-native-source-toggle
+initial	routed	routed	12	2
+MOTION80	motion80-private-credit	stock	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	motion80-private-credit
+initial	routed	routed	12	2
+MOTION80	motion80-private-credit	openmap-own	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	motion80-private-credit
+initial	routed	routed	12	2
+MOTION80	motion80-private-layout	stock	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	motion80-private-layout
+initial	routed	routed	12	2
+MOTION80	motion80-private-layout	openmap-own	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	motion80-private-layout
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh83-hidden-body-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh83-hidden-drain-close-reopen
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh83-hidden-drain-foreign
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh83-hidden-drain-restricted
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh83-hidden-drain-viewport-changes
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh83-hidden-glow-refusal
+initial	routed	routed	12	2
+PASS INDEPTOTAL public-real-resize83.lua 32 0
+TOTAL public-real-motion81.lua 44 0
+TOTAL public-real-private84.lua 50 0
+TOTAL new85 57 0
+ENDENT NATIVE PROVIDER47	stock	fresh83-hidden-body-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh83-hidden-drain-close-reopen
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh83-hidden-drain-foreign
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh83-hidden-drain-restricted
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh83-hidden-drain-viewport-changes
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh83-hidden-glow-refusal
+initial	routed	routed	12	2
+MOTION80	fresh81-hidden-common-ui-scale	stock	0	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh81-hidden-common-ui-scale
+initial	routed	routed	12	2
+MOTION80	fresh81-hidden-common-ui-scale	openmap-own	0	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh81-hidden-common-ui-scale
+initial	routed	routed	12	2
+MOTION80	fresh81-hidden-intermediate-size-unavailable	stock	0	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh81-hidden-intermediate-size-unavailable
+initial	routed	routed	12	2
+MOTION80	fresh81-hidden-intermediate-size-unavailable	openmap-own	0	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh81-hidden-intermediate-size-unavailable
+initial	routed	routed	12	2
+MOTION80	fresh81-hidden-large-proportional	stock	0	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh81-hidden-large-proportional
+initial	routed	routed	12	2
+MOTION80	fresh81-hidden-large-proportional	openmap-own	0	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh81-hidden-large-proportional
+initial	routed	routed	12	2
+MOTION80	fresh81-hidden-resize-no-map-event	stock	0	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh81-hidden-resize-no-map-event
+initial	routed	routed	12	2
+MOTION80	fresh81-hidden-resize-no-map-event	openmap-own	0	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh81-hidden-resize-no-map-event
+initial	routed	routed	12	2
+MOTION80	fresh81-hidden-wide-portrait	stock	0	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh81-hidden-wide-portrait
+initial	routed	routed	12	2
+MOTION80	fresh81-hidden-wide-portrait	openmap-own	0	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh81-hidden-wide-portrait
+initial	routed	routed	12	2
+MOTION80	fresh81-reopen-before-resize	stock	0	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh81-reopen-before-resize
+initial	routed	routed	12	2
+MOTION80	fresh81-reopen-before-resize	openmap-own	0	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh81-reopen-before-resize
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh84-pin-hide-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh84-suffix-hidden-rollback-show-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh84-suffix-native-chart-conflict
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh84-suffix-native-root-replace
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh84-suffix-native-viewport-scale
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh84-suffix-select-other-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh85-other-owner-close-reopen
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh85-other-owner-native-scale
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh85-other-owner-other-chart
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh85-other-owner-resize
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh85-same-id-retarget
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh85-same-id-retarget-other-chart
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh85-same-owner-return
+initial	routed	routed	1BASELINE RED nqt-routing-10h/sweep83 fresh84-suffix-select-other-owner [string "<python>"]:499: assertion failed!
+stack traceback:
+	[string "<python>"]:499: in main chunk
+	[C]: in function 'assert'
+BASELINE RED nqt-routing-10h/sweep84 fresh85-other-owner-other-chart [string "<python>"]:510: assertion failed!
+stack traceback:
+	[string "<python>"]:510: in main chunk
+	[C]: in function 'assert'
+2	2
+initial	routed	routed	12	2

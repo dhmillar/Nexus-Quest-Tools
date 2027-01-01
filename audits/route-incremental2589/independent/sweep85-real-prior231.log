@@ -1,0 +1,509 @@
+initial	routed	routed	12	2
+RETARGET	retarget70-normal	stock	0	nil	4
+PASS INDEPENDENT NATIVE PROVIDER47	stock	retarget70-normal
+initial	routed	routed	12	2
+RETARGET	retarget70-normal	openmap-own	0	nil	4
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	retarget70-normal
+initial	routed	routed	12	2
+RETARGET	retarget70-private	stock	0	nil	4
+PASS INDEPENDENT NATIVE PROVIDER47	stock	retarget70-private
+initial	routed	routed	12	2
+RETARGET	retarget70-private	openmap-own	0	nil	4
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	retarget70-private
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	retarget71-completed
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	retarget71-completed
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	retarget71-identity-changed
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	retarget71-identity-changed
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	retarget71-new-marker-gap
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	retarget71-new-marker-gap
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	retarget71-offcorridor
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	retarget71-offcorridor
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	retarget71-other-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	retarget71-other-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	retarget71-second-target
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	retarget71-second-target
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	retarget71-taxi
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	retarget71-taxi
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	retarget71-world-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	retarget71-world-refusal
+initial	routed	routed	12	2
+RETARGET-RETIRE	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	retarget72-native-pair-retire
+initial	routed	routed	12	2
+RETARGET-RETIRE	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	retarget72-native-pair-retire
+initial	routed	routed	12	2
+SWITCH	switch66-auto	stock	blank	0	first	nil	ready	4
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch66-auto
+initial	routed	routed	12	2
+SWITCH	switch66-auto	openmap-own	blank	0	first	nil	ready	4
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch66-auto
+initial	routed	routed	12	2
+SWITCH	switch66-explicit	stock	blank	0	first	nil	ready	4
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch66-explicit
+initial	routed	routed	12	2
+SWITCH	switch66-explicit	openmap-own	blank	0	first	nil	ready	4
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch66-explicit
+initial	routed	routed	12	2
+SWITCH	switch66-private-auto	stock	blank	0	first	nil	ready	4
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch66-private-auto
+initial	routed	routed	12	2
+SWITCH	switch66-private-auto	openmap-own	blank	0	first	nil	ready	4
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch66-private-auto
+initial	routed	routed	12	2
+SWITCH	switch66-private-explicit	stock	blank	0	first	nil	ready	4
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch66-private-explicit
+initial	routed	routed	12	2
+SWITCH	switch66-private-explicit	openmap-own	blank	0	first	nil	ready	4
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch66-private-explicit
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch67-chart-conflict
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch67-chart-conflict
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch67-offcorridor
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch67-offcorridor
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch67-old-abandoned
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch67-old-abandoned
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch67-old-completed
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch67-old-completed
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch67-repeat-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch67-repeat-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch67-world-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch67-world-refusal
+initial	routed	routed	12	2
+POST	switch68-mini-draft-refusal	stock	0	8	1	routed	999992	quest source: selected; location: unavailable; distance: walking path; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch68-mini-draft-refusal
+initial	routed	routed	12	2
+POST	switch68-mini-draft-refusal	openmap-own	0	8	1	routed	999992	quest source: selected; location: unavailable; distance: walking path; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch68-mini-draft-refusal
+initial	routed	routed	12	2
+POST	switch68-missing-dimensions	stock	0	12	2	loading	999992	quest source: selected; location: unavailable; distance: unavailable; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch68-missing-dimensions
+initial	routed	routed	12	2
+POST	switch68-missing-dimensions	openmap-own	0	12	2	loading	999992	quest source: selected; location: unavailable; distance: unavailable; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch68-missing-dimensions
+initial	routed	routed	12	2
+POST	switch68-native-marker-change	stock	0	10	2	routed	999992	quest source: selected; location: unavailable; distance: walking path; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch68-native-marker-change
+initial	routed	routed	12	2
+POST	switch68-native-marker-change	openmap-own	0	10	2	routed	999992	quest source: selected; location: unavailable; distance: walking path; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch68-native-marker-change
+initial	routed	routed	12	2
+POST	switch68-native-marker-gap	stock	0	12	2	loading	999992	quest source: selected; location: unavailable; distance: unavailable; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch68-native-marker-gap
+initial	routed	routed	12	2
+POST	switch68-native-marker-gap	openmap-own	0	12	2	loading	999992	quest source: selected; location: unavailable; distance: unavailable; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch68-native-marker-gap
+initial	routed	routed	12	2
+POST	switch68-opacity	stock	10	8	0	loading	999992	quest source: selected; location: unavailable; distance: unavailable; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch68-opacity
+initial	routed	routed	12	2
+POST	switch68-opacity	openmap-own	10	8	0	routed	999992	quest source: selected; location: unavailable; distance: walking path; minimap: walking path; world map: OpenMap projection unavailable; pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch68-opacity
+initial	routed	routed	12	2
+POST	switch68-viewport-gap	stock	0	12	2	loading	999992	quest source: selected; location: unavailable; distance: unavailable; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch68-viewpTOTAL SWITCH/RETARGET 56 0
+ort-gap
+initial	routed	routed	12	2
+POST	switch68-viewport-gap	openmap-own	0	12	2	loading	999992	quest source: selected; location: unavailable; distance: unavailable; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch68-viewport-gap
+initial	routed	routed	12	2
+RETIRE	12	2	routed	999992	quest source: selected; location: unavailable; distance: walking path; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch69-native-pair-retire
+initial	routed	routed	12	2
+RETIRE	12	2	routed	999992	quest source: selected; location: unavailable; distance: walking path; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch69-native-pair-retire
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	cpu-private-read-chart
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	cpu-private-read-chart
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	cpu-private-read-opaque
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	cpu-private-read-opaque
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	cpu-private-read-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	cpu-private-read-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	cpu-world-edit-read-disable
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	cpu-world-edit-read-disable
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	cpu-world-edit-read-foreign
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	cpu-world-edit-read-foreign
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	cpu-world-edit-read-map-chart-changed
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	cpu-world-edit-read-map-chart-changed
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	cpu-world-edit-read-mini-fade
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	cpu-world-edit-read-mini-fade
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	cpu-world-edit-read-opaque
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	cpu-world-edit-read-opaque
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	cpu-world-edit-read-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	cpu-world-edit-read-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	cpu-world-edit-read-parent-viewport-rescale
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	cpu-world-edit-read-parent-viewport-rescale
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	cpu-world-edit-read-resize
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	cpu-world-edit-read-resize
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	cpu-world-edit-read-world-native-fade
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	cpu-world-edit-read-world-native-fade
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	cpu-world-edit-read-world-root-replaced
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	cpu-world-edit-read-world-root-replaced
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh63-world-last-epoch-alt
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh63-world-last-epoch-alt
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh63-world-last-epoch-disabled
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh63-world-last-epoch-disabled
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh63-world-last-epoch-same
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh63-world-last-epoch-same
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh63-world-width-forbidden
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh63-world-width-native-overlay-hidden
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh63-world-width-parent-opaque
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh63-world-width-protected
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh63-world-width-reparent
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh63-world-width-restricted
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	owner-epoch-mini-before-ticket
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	owner-epoch-mini-before-ticket
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	owner-epoch-private-nil-event
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	owner-epoch-private-nil-event
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	owner-epoch-world-apply-read-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	owner-epoch-world-apply-read-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	owner-epoch-world-native-waypoint
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	owner-epoch-world-native-waypoint
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	owner-epoch-world-nested-owner-event
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	owner-epoch-world-nested-owner-event
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	owner-epoch-world-same-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	owner-epoch-world-same-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	owner-epoch-world-same-quest-source
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	owner-epoch-world-same-quest-source
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	owner-epoch-world-setter-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	owner-epoch-world-setter-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	plan-disable-reenable-new-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	plan-disable-reenable-new-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	plan-disable-reenable-same-quest
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	plan-disable-reenable-same-quest
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	plan-epoch-closed-world
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	plan-epoch-closed-world
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	plan-epoch-native-getter-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	plan-epoch-native-getter-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	plan-epoch-nested-owner-event
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	plan-epoch-nested-owner-event
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	plan-epoch-opaque-nav
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	plan-epoch-opaque-nav
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	plan-epoch-same-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	plan-epoch-same-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	plan-epoch-waypoint
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	plan-epoch-waypoint
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	plan-owner-disabled-during-native-mini-setter
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	plan-owner-disabled-during-native-mini-setter
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	plan-owner-mini-native-reparent-mid-setter
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	plan-owner-mini-native-reparent-mid-setter
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	plan-ownership-access
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	plan-ownership-access
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	plan-ownership-forbidden
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	plan-ownership-forbidden
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	plan-ownership-opaque-access
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	plan-ownership-opaque-access
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	plan-ownership-opaque-parent
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	plan-ownership-opaque-parent
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	plan-ownership-opaque-protected
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	plan-ownership-opaque-protected
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	plan-ownership-protected
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	plan-ownership-protected
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh62-world-apply-read-forbidden
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh62-world-apply-read-forbidden
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh62-world-apply-read-native-overlay-hidden
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh62-world-apply-read-native-overlay-hidden
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh62-world-apply-read-parent-opaque
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh62-world-apply-read-parent-opaque
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh62-world-apply-read-protected
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh62-world-apply-read-protected
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh62-world-apply-read-reparent
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh62-world-apply-read-reparent
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh62-world-apply-read-restricted
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh62-world-apply-read-restricted
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh64-post-native-setter-layer-reparent
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh64-post-native-setter-layer-reparent
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh64-post-native-setter-native-canvas-hide
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh64-post-native-setter-native-canvas-hide
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh64-post-native-setter-other-chart
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh64-post-native-setter-other-chart
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh64-post-native-setter-peer-reparent
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh64-post-native-setter-peer-reparent
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh64-post-native-setter-provider-replace
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh64-post-native-setter-provider-replace
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh64-post-native-setter-self-reparent
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh64-post-native-setter-self-repaTOTAL OWNER 110 0
+TOTAL independent 69 12 0
+TOTAL independent 73 12 0
+TOTAL independent 77 12 0
+rent
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh69-new-native-provider-replaced
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh69-new-native-provider-replaced
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh69-new-target-abandoned-then-third
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh69-new-target-abandoned-then-third
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh69-taxi-pending
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh69-taxi-pending
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh69-third-during-mini-draft
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh69-third-during-mini-draft
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh69-third-during-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh69-third-during-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh69-third-during-world-draft
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh69-third-during-world-draft
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh73-retarget-during-mini-draft
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh73-retarget-during-mini-draft
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh73-retarget-during-old-mini-retirement
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh73-retarget-during-old-mini-retirement
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh73-retarget-during-world-draft
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh73-retarget-during-world-draft
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh73-retarget-new-marker-opaque
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh73-retarget-new-marker-opaque
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh73-retarget-same-quest-explicit-source
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh73-retarget-same-quest-explicit-source
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh73-retarget-viewport-gap-recovery
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh73-retarget-viewport-gap-recovery
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh77-closed-different-chart-reopen
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh77-closed-different-chart-reopen
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh77-closed-native-root-replaced
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh77-closed-native-root-replaced
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh77-closed-retarget-reopen
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh77-closed-retarget-reopen
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh77-reopen-marker-gap
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh77-reopen-marker-gap
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh77-reopen-native-view-resize
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh77-reopen-native-view-resize
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh77-repeated-close-reopen-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh77-repeated-close-reopen-refusal
+initial	routed	routed	12	2
+CLOSED-SWITCH	switch73-closed-auto	stock	blank	0	first	nil	ready	4
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch73-closed-auto
+initial	routed	routed	12	2
+CLOSED-SWITCH	switch73-closed-auto	openmap-own	blank	0	first	nil	ready	4
+PASS INDEPENDENT NATIVETOTAL CLOSED 29 0
+ PROVIDER47	openmap-own	switch73-closed-auto
+initial	routed	routed	12	2
+CLOSED-SWITCH	switch73-closed-explicit	stock	blank	0	first	nil	ready	4
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch73-closed-explicit
+initial	routed	routed	12	2
+CLOSED-SWITCH	switch73-closed-explicit	openmap-own	blank	0	first	nil	ready	4
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch73-closed-explicit
+initial	routed	routed	12	0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch74-cold-closed
+initial	routed	routed	12	0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch74-cold-closed
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch74-reopen-pending
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch74-reopen-pending
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch74-close-during-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch74-close-during-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch74-closed-retarget
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch74-closed-retarget
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch74-closed-marker-gap
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch74-closed-marker-gap
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch74-closed-old-complete
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch74-closed-old-complete
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch74-closed-taxi
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch74-closed-taxi
+initial	routed	routed	12	2
+DRAIN	switch75-reopen-control	stock	fault	0	seen	9	2	hides	0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch75-reopen-control
+initial	routed	routed	12	2
+DRAIN	switch75-reopen-control	openmap-own	fault	0	seen	9	2	hides	0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch75-reopen-control
+initial	routed	routed	12	0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch77-cold-reopen
+initial	routed	routed	12	0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	switch77-cold-reopen
+initial	routed	routed	12	2
+DRAIN	switch75-hidden-body-refusal	stock	fault	2	seen	9	2	hides	5
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch75-hidden-body-refusal
+initial	routed	routed	12	2
+DRAIN	switch75-hidden-glow-refusal	stock	fault	2	seen	9	2	hides	5
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch75-hidden-glow-refusal
+initial	routed	routed	12	2
+DRAIN	switch76-drain-foreign	1	0	9	2	routed	999992	quest source: selected; location: unavailable; distance: walking path; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch76-drain-foreign
+initial	routed	routed	12	2
+DRAIN	switch76-drain-opaque	1	0	9	2	routed	999992	quest source: selected; location: unavailable; distance: walking path; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch76-drain-opaque
+initial	routed	routed	12	2
+DRAIN	switch76-drain-protected	1	0	9	2	routed	999992	quest source: selected; location: unavailable; distance: walking path; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch76-drain-protected
+initial	routed	routed	12	2
+DRAIN	switch76-drain-close	1	0	9	2	routed	999992	quest source: selected; location: unavailable; distance: walking path; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	selected	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch76-drain-close
+initial	routed	routed	12	2
+DRAIN-THIRD	1	999993	10	2	table: 0x1761e3f0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	switch76-drain-third

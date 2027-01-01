@@ -1,0 +1,26 @@
+RED sweep84 other-owner-other-chart [string "<python>"]:510: assertion failed!
+GREEN sweep84 same-id-retarget-other-chart
+GREEN sweep85 other-owner-close-reopen
+GREEN sweep85 other-owner-other-chart
+GREEN sweep85 other-owner-resize
+GREEN sweep85 other-owner-native-scale
+GREEN sweep85 same-owner-return
+GREEN sweep85 same-id-retarget
+GREEN sweep85 same-id-retarget-other-chart
+initial	routed	routed	12	2
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh85-same-id-retarget-other-chart
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh85-other-owner-close-reopen
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh85-other-owner-other-chart
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh85-other-owner-resize
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh85-other-owner-native-scale
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh85-same-owner-return
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh85-same-id-retarget
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh85-same-id-retarget-other-chart

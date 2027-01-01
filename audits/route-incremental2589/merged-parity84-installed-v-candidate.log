@@ -1,0 +1,37 @@
+PARITY SOURCE installed bb00b59dfe3f31e4efc528d4586c806bec12f5a0f9a443bb3585c75fc98238af 8fe69264b4a3af998e6c741418ce95c4a35b18f5f4b64fa524852c1ee3a19573
+STRICT EXPECTED RED installed [string "<python>"]:499: assertion failed!
+PARITY RECOVERED installed
+PARITY SOURCE candidate 37773357cd4c74544fa577a3e3c10e3800920ae64dbd52fbe2ba45b3142a7d85 23ca44222257375f108d01e377ce41cc9f8a74344f65a21c50980b7603edd8f0
+STRICT GREEN candidate
+PARITY RECOVERED candidate
+initial	routed	routed	12	2
+initial	routed	routed	12	2
+PARITY PULSE	1	0	0	planning	999992	selected
+PARITY PULSE	2	0	0	planning	999992	selected
+PARITY PULSE	3	0	0	planning	999992	selected
+PARITY PULSE	4	8	1	routed	999992	selected
+PARITY PULSE	5	8	1	routed	999992	selected
+PARITY PULSE	6	8	1	routed	999992	selected
+PARITY PULSE	7	8	1	routed	999992	selected
+PARITY PULSE	8	8	1	routed	999992	selected
+PARITY PULSE	9	8	1	routed	999992	selected
+PARITY BLANK	3	3	3
+PARITY CALLBACK	1	0	1
+PARITY END	1	0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh84-suffix-select-other-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh84-suffix-select-other-owner
+initial	routed	routed	12	2
+PARITY PULSE	1	12	0	loading	999992	selected
+PARITY PULSE	2	12	0	loading	999992	selected
+PARITY PULSE	3	12	0	loading	999992	selected
+PARITY PULSE	4	8	1	routed	999992	selected
+PARITY PULSE	5	8	1	routed	999992	selected
+PARITY PULSE	6	8	1	routed	999992	selected
+PARITY PULSE	7	8	1	routed	999992	selected
+PARITY PULSE	8	8	1	routed	999992	selected
+PARITY PULSE	9	8	1	routed	999992	selected
+PARITY BLANK	0	3	0
+PARITY CALLBACK	1	0	0
+PARITY END	0	0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh84-suffix-select-other-owner

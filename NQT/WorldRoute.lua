@@ -646,6 +646,8 @@ end
 -- Native region setters normally return nil. Retry a transient refusal
 -- once, on this same region. Permanent failures still withdraw the overlay.
 function stockChartInk.privateWorldWrite(r,ticket)
+    if ticket and not ticket.published and not ticket.settling and ticket.ownerCurrent
+        and not ticket.ownerCurrent() then return false end
     if not ticket or not ticket.privateWorldWitness then return true end
     if AT.routeInkPair~=ticket or ticket.revoked or call(ticket.privateWorldWitness)~=true
         or not measurable(r) or call(r.IsProtected,r)~=false then return false end
@@ -658,11 +660,15 @@ function stockChartInk.privateWorldWrite(r,ticket)
 end
 function stockChartInk.write(r,fn,...)
     local ticket=AT.routeInkPair
-    if not stockChartInk.privateWorldWrite(r,ticket) then error("private world stroke owner changed") end
+    if not stockChartInk.privateWorldWrite(r,ticket)
+        or ticket and not ticket.published and not ticket.settling and ticket.ownerCurrent and not ticket.ownerCurrent()
+        then error("private world stroke owner changed") end
     local ok,result=pcall(fn,r,...)
     if ok and not clean(result) then error("world route stroke unavailable") end
     if ok and result~=false then return end
-    if not stockChartInk.privateWorldWrite(r,ticket) then error("private world stroke owner changed") end
+    if not stockChartInk.privateWorldWrite(r,ticket)
+        or ticket and not ticket.published and not ticket.settling and ticket.ownerCurrent and not ticket.ownerCurrent()
+        then error("private world stroke owner changed") end
     result=fn(r,...)
     if not clean(result) or result==false then error("world route stroke refused") end
 end
@@ -1331,6 +1337,7 @@ function stockChartInk.retireSurface(prior)
         end
     end
     bank.walkPath,bank.walkQuest,bank.parked,bank.closedPin,bank.privateOutsideView=nil,nil,nil,nil,nil
+    bank.hiddenSwitchDrain=nil
     bank.parentPin,bank.childPin,bank.pendingSuffix,bank.guard=nil,nil,nil,nil
     bank.revoked,bank.drained=true,true
     if prior.caption then call(prior.caption.SetText,prior.caption,"") end
@@ -1384,6 +1391,7 @@ function stockChartInk.inactiveSurface(parent)
                         r.nqtVertexUnproved=true
                     end
                     bank.walkPath,bank.walkQuest,bank.parked,bank.closedPin,bank.privateOutsideView=nil,nil,nil,nil,nil
+                    bank.hiddenSwitchDrain=nil
                     bank.chart,bank.mapHost,bank.canvasHost,bank.artID,bank.chartW,bank.chartH=nil,nil,nil,nil,nil,nil
                     bank.parentPin,bank.childPin,bank.pendingSuffix,bank.guard,bank.leading,bank.zoomPending=nil,nil,nil,nil,nil,nil
                     bank.stitchedView,bank.continues,bank.zoomChart,bank.endX,bank.endY=nil,nil,nil,nil,nil
@@ -1775,6 +1783,13 @@ function AT.ParkClosedRouteBank(map)
         stockTravelLegend=nil
         AT.InvalidateWorldRouteProjection()
     end
+    -- A native owner can change during the first private world draft
+    -- after this genuine close. Preserve this exact old hidden-bank
+    -- receipt until a current world pair is positively published.
+    if bank.parked==bank.walkPath and stockChartInk.receipt(layer.IsShown,layer,false)
+        and call(map.GetMapID,map)==bank.chart and stockChartInk.receipt(map.IsShown,map,false)
+        and bank==lines and host==canvas and layer==overlay and map==WorldMapFrame
+        and not bank.revoked and bank.parked==bank.walkPath then bank.nativeClosedWorld=map end
     return bank.parked==bank.walkPath
 end
 
@@ -1862,7 +1877,7 @@ function stockChartInk.stagePair(t,path,map,id,layout)
         return map==WorldMapFrame and stockChartInk.receipt(map.GetMapID,map,id)
     end
     local previous=bank.walkPath
-    local nativeEdits,nativeMetadata
+    local nativeEdits,nativeMetadata,parkedRemoved
     local function owned(r,parent)
         return r and (not r.IsForbidden or stockChartInk.receipt(r.IsForbidden,r,false))
             and (not r.CanBeAccessedInContext or stockChartInk.receipt(r.CanBeAccessedInContext,r,true))
@@ -1889,7 +1904,14 @@ function stockChartInk.stagePair(t,path,map,id,layout)
         if not finite(a) or math.abs(a-x)>1e-6*math.max(1,math.abs(x)) then return false end
         return e.kind=="width" or finite(b) and math.abs(b-y)<=1e-6*math.max(1,math.abs(y))
     end
-    local function writeEdit(e,x,y)
+    local function writeEdit(e,x,y,newGuard)
+        -- Readback itself may synchronously change the native target.
+        -- Recheck exact region/body/layer ownership after the readback
+        -- and before this setter. Rollback retains only its old owned
+        -- target; new geometry additionally requires current visibility.
+        if newGuard and not (stockChartInk.receipt(e.region.IsVisible,e.region,true)
+            and t.visible(e.region)) then return false end
+        if not editOwns(e) or newGuard and not newGuard() then return false end
         -- One ordinary native setter only. A refused or reentrant write
         -- is not permission to retry before the exact pair is rechecked.
         local ok,result
@@ -1928,6 +1950,24 @@ function stockChartInk.stagePair(t,path,map,id,layout)
             return owned
         end
         if bank.parked and ownRollback(layer,host) then call(layer.Hide,layer) end
+        if parkedRemoved then
+            -- These old local regions were retired only while the old
+            -- layer was positively hidden. Restore old membership under
+            -- that same hidden owned layer, never expose stale pixels.
+            local function hiddenOwn(e)
+                return bank==lines and not bank.revoked and host==canvas and layer==overlay
+                    and bank.parked==path and stockChartInk.receipt(layer.IsShown,layer,false)
+                    and ownRollback(layer,host) and ownRollback(e.r,layer)
+            end
+            for _,e in ipairs(parkedRemoved) do
+                if hiddenOwn(e) then
+                    local shown=call(e.r.IsShown,e.r)
+                    if e.shown and shown==false and hiddenOwn(e) then call(e.r.Show,e.r) end
+                    if e.body and hiddenOwn(e) then e.r.nqtShown=true end
+                    if not hiddenOwn(e) or e.shown and call(e.r.IsShown,e.r)~=true then bank.parkedDirty=true end
+                else bank.parkedDirty=true end
+            end
+        end
         local extra=#old
         for i,r in ipairs(bank) do
             if not old[r] then
@@ -1990,6 +2030,48 @@ function stockChartInk.stagePair(t,path,map,id,layout)
         end
         return repairable(r) and stockChartInk.movable(r,layer) and t.visible(r)
     end
+    -- A private signed-path witness must retain the old parked bank's
+    -- identity and geometry receipt until joint commit. A changed native
+    -- canvas can nevertheless make its unused hidden old pixel bodies
+    -- wrong. Remove just that old hidden suffix before revealing the
+    -- freshly staged world body; keep explicit rollback membership.
+    t.hidePrivateParkedSuffix=function(n)
+        local function epoch()
+            return AT.routeInkPair==t and t.order==old and bank==lines and bank.parked==path and bank.walkPath==path
+                and not t.revoked and not t.published and not bank.revoked and host==canvas and layer==overlay
+                and (not t.ownerEpochCurrent or t.ownerEpochCurrent())
+        end
+        local function current()
+            return epoch() and owned(layer,host) and stockChartInk.receipt(layer.IsShown,layer,false)
+                and chartCurrent() and call(t.privateWorldWitness)==true and t.ready()==true and epoch()
+        end
+        local function retire(r,body)
+            if not current() or not owned(r,layer) then return false end
+            local shown=call(r.IsShown,r)
+            if not clean(shown) or type(shown)~="boolean" or not current() or not owned(r,layer) or not epoch() then return false end
+            parkedRemoved[#parkedRemoved+1]={r=r,shown=shown,body=body}
+            if shown then
+                local accepted,result=pcall(r.Hide,r)
+                if not accepted or not clean(result) or result==false then return false end
+            end
+            return current() and owned(r,layer) and stockChartInk.receipt(r.IsShown,r,false) and epoch()
+        end
+        if not current() then return false end
+        parkedRemoved={}
+        for i=n+1,#bank do
+            local r=bank[i]
+            if old[r] and r.nqtShown then
+                if not retire(r,true) or not retire(r.autoTrackGlow,false) then return false end
+                r.nqtShown=false
+            end
+        end
+        local pin=bank.routeEnd
+        if stockChartInk.routeEndOwned(bank,pin,layer) and not retire(pin,false) then return false end
+        for _,e in ipairs(parkedRemoved) do
+            if not owned(e.r,layer) or not stockChartInk.receipt(e.r.IsShown,e.r,false) or not epoch() then return false end
+        end
+        return current()
+    end
     t.frontWorldVisible=function(n)
         if n<1 or t.order~=old or bank~=lines or bank.revoked or host~=canvas or layer~=overlay
             or not chartCurrent() or not stockChartInk.movable(layer,host) or not t.visible(layer) then return false end
@@ -2002,18 +2084,24 @@ function stockChartInk.stagePair(t,path,map,id,layout)
     t.moveWorld=function(n,scale)
         if not bank.leading and not bank.zoomPending then return true end
         if nativeEdits or previous~=path or bank.parked then return false end
-        local function current()
+        -- Collect candidate native readback records only under the
+        -- same Lua ticket epoch. These reads do not mutate any geometry;
+        -- apply() still rechecks the COMPLETE current joint proof both
+        -- before and after every actual native setter.
+        local function epochCurrent()
             return AT.routeInkPair==t and not t.revoked and not t.published and t.order==old
                 and bank==lines and host==canvas and layer==overlay and bank.walkPath==path and not bank.revoked
-                and chartCurrent() and t.ready()==true and t.frontWorldVisible(n)==true
+        end
+        local function current()
+            return epochCurrent() and chartCurrent() and t.ready()==true and t.frontWorldVisible(n)==true
         end
         if not current() then return false end
         nativeEdits,nativeMetadata={},{}
         local function add(body,region,kind,x,y,newX,newY)
             local e={body=body,region=region,kind=kind,x=x,y=y,newX=newX,newY=newY}
-            if not (current() and finite(x) and finite(newX) and (kind=="width" or finite(y) and finite(newY))
+            if not (epochCurrent() and finite(x) and finite(newX) and (kind=="width" or finite(y) and finite(newY))
                 and editOwns(e) and stockChartInk.movable(region,layer) and t.visible(region)
-                and matches(e,x,y)) then return false end
+                and matches(e,x,y) and epochCurrent()) then return false end
             nativeEdits[#nativeEdits+1]=e
             if not nativeMetadata[body] then nativeMetadata[body]={x=body.nqtX,y=body.nqtY,scale=body.nqtScale} end
             return true
@@ -2036,11 +2124,15 @@ function stockChartInk.stagePair(t,path,map,id,layout)
             end
         end
         bank.sliding,bank.sizing=leading and true or nil,bank.zoomPending and true or nil
+        local function finalEpoch()
+            return epochCurrent() and (not t.ownerEpochCurrent or t.ownerEpochCurrent())
+        end
         local function apply()
             for _,e in ipairs(nativeEdits) do
-                if not (current() and editOwns(e) and matches(e,e.x,e.y)) then return false end
+                if not (current() and editOwns(e) and matches(e,e.x,e.y) and (not t.ownerCurrent or t.ownerCurrent())) then return false end
                 e.touched=true
-                if not writeEdit(e,e.newX,e.newY) or not current() or not matches(e,e.newX,e.newY) then return false end
+                if not writeEdit(e,e.newX,e.newY,finalEpoch)
+                    or not current() or not matches(e,e.newX,e.newY) then return false end
             end
             return current()
         end
@@ -2122,7 +2214,7 @@ function stockChartInk.prepareWorldRetirement(t,used,visible,complete)
         return false
     end
     local function hide(r,parent)
-        if not current() or not owned(r,parent) then return false end
+        if not current() or not owned(r,parent) or t.ownerCurrent and not t.ownerCurrent() then return false end
         call(r.Hide,r)
         return current() and stockChartInk.receipt(r.IsShown,r,false)
     end
@@ -2186,7 +2278,7 @@ function AT.HideWorldQuestRoute(reason)
     if transient and lines and lines.walkPath and finite(lines.walkQuest)
         and call(AT.ShouldKeepQuestWorldInk,lines.walkQuest,lines.walkPath,reason=="world-map chart changed")==true
         and (AT.HasWorldRouteBank(lines.walkPath,lines.walkQuest) or AT.RequiresWorldRouteReplacement(lines.walkQuest)) then return end
-    if lines then lines.parked,lines.walkQuest,lines.pendingSuffix,lines.privateOutsideView=nil,nil,nil,nil end
+    if lines then lines.parked,lines.walkQuest,lines.pendingSuffix,lines.privateOutsideView,lines.hiddenSwitchDrain=nil,nil,nil,nil,nil end
     if AT.routeInkPair then AT.routeInkPair.revoked=true end
     if lines then
         if lines.walkPath then
@@ -2600,7 +2692,7 @@ function AT.RepresentParkedQuestWorldInk(quest,path)
         end
         return false
     end
-    bank.parked,bank.closedPin,bank.parkedDirty,bank.externalHidden,bank.externalHiddenUnproved=nil,nil,nil,nil,nil
+    bank.parked,bank.closedPin,bank.parkedDirty,bank.externalHidden,bank.externalHiddenUnproved,bank.nativeClosedWorld=nil,nil,nil,nil,nil,nil
     worldRouteDisplay="retained walking path (loading)"
     return true
 end
@@ -2824,6 +2916,22 @@ function stockChartInk.directCurrent(chart,dst,snapshot)
     if ok and not blank then chart.verifiedDirect=chart.lastDirect end
     chart.checkAgain=ok and blank or nil
     return ok
+end
+
+-- Native Show may precede the final canvas resize in the same UI frame.
+-- A positive size change on the current owned provider requires a fresh
+-- joint projection now, not a new solve or an unrelated later poll.
+function AT.HasCurrentWorldRouteResize(map,path)
+    local bank,host,layer=lines,canvas,overlay
+    if not (bank and bank.walkPath==path and not bank.revoked and bank.mapHost==map and bank.canvasHost==host
+        and measurable(map) and measurable(host) and measurable(layer)
+        and map==WorldMapFrame and call(map.IsVisible,map)==true and call(host.IsVisible,host)==true
+        and stockChartInk.receipt(layer.GetParent,layer,host) and stockChartInk.receipt(layer.IsProtected,layer,false)
+        and call(map.GetMapID,map)==bank.chart and (bank.stitchedView or displayedArt(map)==bank.artID)
+        and call(AT.GetNQTVisibleWorldMapSurface,map,bank.chart)==host) then return false end
+    local W,H=call(host.GetWidth,host),call(host.GetHeight,host)
+    return finite(W) and finite(H) and W>0 and H>0 and (W~=bank.chartW or H~=bank.chartH)
+        and bank==lines and host==canvas and layer==overlay and map==WorldMapFrame
 end
 
 function AT.WithdrawChangedWorldChart(map,path)
@@ -6020,6 +6128,102 @@ function AT.HasCommittedWorldPaint(snapshot,quest,layoutPair,holdOnly,privatePai
         and (not joining or layoutPair==AT.routeInkPair and not layoutPair.revoked and not layoutPair.published)
 end
 
+-- Read the previous world front as a display-only switch buffer.
+-- Unlike the private refresh path this never repairs or reprojects it.
+-- A genuinely closed chart has no visible world half. Keep only an
+-- exact already owned parked layer, never claim that hidden pixels are
+-- visible or write/re-present the former owner's geometry.
+function AT.HasParkedRouteSwitchWorldBank(snapshot,quest,expected)
+    local bank,host,layer,map=lines,canvas,overlay,WorldMapFrame
+    if not (bank and bank.walkPath==snapshot.path and bank.walkQuest==quest and bank.parked==snapshot.path
+        and not bank.revoked and (not expected or expected==bank) and bank.mapHost==map
+        and bank.canvasHost==host and measurable(host) and measurable(layer)
+        and stockChartInk.receipt(layer.GetParent,layer,host) and stockChartInk.receipt(layer.IsProtected,layer,false)
+        and stockChartInk.receipt(layer.IsShown,layer,false)) then return false end
+    local used=0
+    for _,r in ipairs(bank) do if r.nqtShown then
+        local width,alpha=call(r.GetThickness,r),call(r.GetAlpha,r)
+        local known,vertex=call(AT.ReadRouteLineVertexAlpha,r)
+        if not (measurable(r) and stockChartInk.receipt(r.GetParent,r,layer)
+            and stockChartInk.receipt(r.IsProtected,r,false) and stockChartInk.receipt(r.IsShown,r,true)
+            and finite(width) and finite(r.nqtScale) and math.abs(width*r.nqtScale-1.65)<=.0001
+            and finite(alpha) and alpha>0 and known and vertex~=0
+            and pcall(stockChartInk.endpoint,r,"GetStartPoint","TOPLEFT",host,r.nqtX,r.nqtY)
+            and pcall(stockChartInk.endpoint,r,"GetEndPoint","TOPLEFT",host,r.nqtEndX,r.nqtEndY)) then return false end
+        used=used+1
+    end end
+    local valid=used>0 and bank==lines and host==canvas and layer==overlay and map==WorldMapFrame
+        and bank.parked==snapshot.path and not bank.revoked and stockChartInk.receipt(layer.IsShown,layer,false)
+    return valid,valid and bank or nil,valid and bank.nativeClosedWorld or nil
+end
+
+function AT.HasVisibleRouteSwitchWorldBank(snapshot,quest,expected)
+    local bank,map,host,layer=lines,WorldMapFrame,canvas,overlay
+    if not (bank and bank.walkQuest==quest and bank.walkPath==snapshot.path
+        and (not expected or expected==bank) and not bank.revoked and not bank.parked
+        and bank.mapHost==map and bank.canvasHost==host and measurable(host) and measurable(layer)
+        and stockChartInk.receipt(layer.GetParent,layer,host)
+        and stockChartInk.movable(layer,host)) then return false end
+    local full=call(AT.HasCommittedWorldPaint,snapshot,quest,nil,true)==true
+    local native,port,kind,api=call(AT.GetNQTVisibleWorldMapSurface,map,bank.chart)
+    if native~=host or not measurable(port) or call(host.GetParent,host)~=port
+        or call(port.GetParent,port)~=map or not (kind=="stock" or kind=="stitched")
+        or call(map.GetMapID,map)~=bank.chart then return false end
+    -- An ordinary missing readback is not a positive viewport change.
+    -- Only a previously verified exact bank can use this display-only
+    -- allowance. It cannot certify new projection or repair old art.
+    local kw,w=pcall(host.GetWidth,host)
+    local kh,h=pcall(host.GetHeight,host)
+    if not (kw and kh and clean(w) and clean(h)
+        and (w==nil or w==bank.chartW) and (h==nil or h==bank.chartH)) then return false end
+    local gap=w==nil or h==nil
+    if bank.stitchedView then
+        local basis=bank.stitchedView
+        if not (kind=="stitched" and api==basis.api and call(api.Showing)=="stitched"
+            and call(api.IsStitched)==true and api.CanvasFromWorldPos==basis.project
+            and api.WorldFromMap==basis.worldFromMap and api.MapFromWorld==basis.mapFromWorld) then return false end
+        local u,v,z=call(api.GetView)
+        if not (finite(u) and finite(v) and finite(z) and u==basis.u and v==basis.v and z==basis.zoom) then return false end
+    else
+        local bounds=bank.nativeClipBounds
+        if not (kind=="stock" and bounds and displayedArt(map)==bank.artID and stockChartInk.stockReopen()) then return false end
+        local ok,l,b,pw,ph=pcall(port.GetRect,port)
+        local got,cl,cb,cw,ch=pcall(host.GetRect,host)
+        local ps,cs=call(port.GetEffectiveScale,port),call(host.GetEffectiveScale,host)
+        if not (ok and got and clean(l) and clean(b) and clean(pw) and clean(ph)
+            and clean(cl) and clean(cb) and clean(cw) and clean(ch)
+            and finite(ps) and ps>0 and finite(cs) and cs>0 and math.max(.125,cs/ps)==bank.nativeClipScale) then return false end
+        local emptyPort=l==nil and b==nil and pw==nil and ph==nil
+        local emptyHost=cl==nil and cb==nil and cw==nil and ch==nil
+        if not (emptyPort or finite(l) and finite(b) and finite(pw) and pw>0 and finite(ph) and ph>0)
+            or not (emptyHost or finite(cl) and finite(cb) and cw==bank.chartW and ch==bank.chartH) then return false end
+        if emptyPort or emptyHost then gap=true
+        else
+            local left,right=math.max(0,(l*ps-cl*cs)/(cw*cs)),math.min(1,((l+pw)*ps-cl*cs)/(cw*cs))
+            local top,bottom=math.max(0,((cb+ch)*cs-(b+ph)*ps)/(ch*cs)),math.min(1,((cb+ch)*cs-b*ps)/(ch*cs))
+            if left~=bounds[1] or right~=bounds[2] or top~=bounds[3] or bottom~=bounds[4] then return false end
+        end
+    end
+    if not full and not (expected and gap) or gap and not expected then return false end
+    local used=0
+    for _,r in ipairs(bank) do
+        if r.nqtShown then
+            local width,alpha,scale=call(r.GetThickness,r),call(r.GetEffectiveAlpha,r),call(r.GetEffectiveScale,r)
+            local known,vertex=call(AT.ReadRouteLineVertexAlpha,r)
+            if not (stockChartInk.movable(r,layer) and finite(width) and finite(r.nqtScale)
+                and math.abs(width*r.nqtScale-1.65)<=.0001 and finite(alpha) and alpha>0
+                and finite(scale) and scale>0 and known and vertex~=0
+                and pcall(stockChartInk.endpoint,r,"GetStartPoint","TOPLEFT",host,r.nqtX,r.nqtY)
+                and pcall(stockChartInk.endpoint,r,"GetEndPoint","TOPLEFT",host,r.nqtEndX,r.nqtEndY)) then return false end
+            used=used+1
+        end
+    end
+    local valid=used>0 and bank==lines and map==WorldMapFrame and host==canvas and layer==overlay
+        and bank.walkQuest==quest and bank.walkPath==snapshot.path and not bank.revoked
+        and call(AT.HasWorldRouteBank,snapshot.path,quest)==true
+    return valid,valid and bank or nil
+end
+
 function stockChartInk.advanceLeading(path,used)
     if lines.leading and used>0 and lines[1]==lines.leading then
         local pool,r=lines,lines.leading
@@ -6556,11 +6760,86 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     local used,x,y,text=0
     -- Only the immediately preceding verified bank can be remapped.
     -- Reproject normally and require the same canvas and exact end vertex.
+    local switchTicket=walk and AT.routeInkPair
+    local switchFront=switchTicket and switchTicket.switchFront
+    local reopened=switchFront and switchFront.closedWorld==map and stockChartInk.receipt(overlay.IsShown,overlay,false)
+    local resizedParked=switchTicket and not snapshot.privateWorldWitness and lines.parked==snapshot.path and lines.walkQuest==quest
+        and lines.chart==id and lines.mapHost==map and lines.canvasHost==canvas and not changedSurface
+        and (stitch or lines.artID==displayedArt(map)) and (lines.chartW~=w or lines.chartH~=h)
+        and stockChartInk.receipt(overlay.IsShown,overlay,false)
+    if resizedParked or reopened and lines.parked and lines.parked~=snapshot.path then
+        -- This old world front is already genuinely hidden. Retire only
+        -- its owned hidden local strokes without revoking the new mini
+        -- ticket. A resized same-path park also has obsolete local pixel
+        -- coordinates, so drain it before a native layer Show could reveal
+        -- them. New world strokes are staged independently; the prior
+        -- visible mini cannot retire before that positive pair.
+        local bank,layer,host=lines,overlay,canvas
+        local old=resizedParked and {path=snapshot.path,quest=quest} or switchFront.r
+        local oldSnapshot=resizedParked and snapshot or switchFront.p.snapshot
+        local oldBank=resizedParked and bank or switchFront.worldBank
+        local drain=bank.hiddenSwitchDrain
+        if not drain then
+            if call(AT.HasParkedRouteSwitchWorldBank,oldSnapshot,old.quest,oldBank)~=true then return end
+            drain={path=old.path,quest=old.quest,layer=layer,host=host,map=map}
+            bank.hiddenSwitchDrain=drain
+        end
+        if not (drain.path==old.path and drain.quest==old.quest and drain.layer==layer and drain.host==host and drain.map==map
+            and bank.parked==old.path and bank.walkQuest==old.quest and not bank.revoked) then return end
+        local function current()
+            return AT.routeInkPair==switchTicket and not switchTicket.revoked and not switchTicket.published
+                and bank==lines and layer==overlay and host==canvas and bank.hiddenSwitchDrain==drain
+                and map==WorldMapFrame and call(layoutReceipt)==true and switchTicket.ownerCurrent()
+                and measurable(layer) and stockChartInk.receipt(layer.GetParent,layer,host)
+                and stockChartInk.receipt(layer.IsProtected,layer,false) and stockChartInk.receipt(layer.IsShown,layer,false)
+        end
+        local function retire(r)
+            if not (current() and measurable(r) and stockChartInk.receipt(r.GetParent,r,layer)
+                and stockChartInk.receipt(r.IsProtected,r,false) and switchTicket.ownerEpochCurrent()) then return false end
+            -- A previous attempt may have hidden the body but not its
+            -- glow. Resume the exact local drain, never require already
+            -- confirmed hidden art to become shown again.
+            local ok,shown=pcall(r.IsShown,r)
+            if not (ok and clean(shown) and type(shown)=="boolean") then return false end
+            if not current() or not measurable(r) or not stockChartInk.receipt(r.GetParent,r,layer)
+                or not stockChartInk.receipt(r.IsProtected,r,false) or not switchTicket.ownerEpochCurrent() then return false end
+            if not shown then return true end
+            local accepted,result=pcall(r.Hide,r)
+            return accepted and clean(result) and result~=false and stockChartInk.receipt(r.IsShown,r,false)
+                and current() and measurable(r) and stockChartInk.receipt(r.GetParent,r,layer)
+                and stockChartInk.receipt(r.IsProtected,r,false) and switchTicket.ownerEpochCurrent()
+        end
+        for _,r in ipairs(bank) do
+            if r.nqtShown then
+                if not retire(r) or not retire(r.autoTrackGlow) then return end
+                r.nqtShown=false
+            end
+        end
+        if stockChartInk.routeEndOwned(bank,bank.routeEnd,layer) and not retire(bank.routeEnd) then return end
+        -- A later old-region native callback may have changed an earlier
+        -- hidden spare. Prove all local membership before the new owner
+        -- can reuse this hidden pool, never write a foreign spare.
+        for _,r in ipairs(bank) do
+            local glow=r.autoTrackGlow
+            if not (measurable(r) and measurable(glow) and stockChartInk.receipt(r.GetParent,r,layer)
+                and stockChartInk.receipt(glow.GetParent,glow,layer) and stockChartInk.receipt(r.IsProtected,r,false)
+                and stockChartInk.receipt(glow.IsProtected,glow,false)
+                and stockChartInk.receipt(r.IsShown,r,false) and stockChartInk.receipt(glow.IsShown,glow,false)) then return end
+        end
+        if not current() or not switchTicket.ownerEpochCurrent() then return end
+        bank.walkPath,bank.walkQuest,bank.parked,bank.closedPin,bank.privateOutsideView=nil,nil,nil,nil,nil
+        bank.parentPin,bank.childPin,bank.pendingSuffix,bank.guard=nil,nil,nil,nil
+        bank.hiddenSwitchDrain=nil;bank.drained=true
+    end
+    if reopened or resizedParked then switchTicket.reopenHiddenSwitch=true end
     if lines.parked and (not walk or lines.parked~=snapshot.path or lines.chart~=id
-        or lines.mapHost~=map or lines.canvasHost~=canvas or lines.chartW~=w or lines.chartH~=h
+        or lines.mapHost~=map or lines.canvasHost~=canvas
         or changedSurface or (not stitch and lines.artID~=displayedArt(map)))
         and not (snapshot and snapshot.privateWorldWitness and call(snapshot.privateWorldWitness)==true) then
-        -- The parked pixels cannot be used on a different chart.
+        -- Chart/host/art mismatch invalidates the parked pixels. An
+        -- ordinary size change on the same native canvas does not:
+        -- leave its layer parked and let the current joint ticket draw
+        -- freshly projected geometry before revealing the world bank.
         AT.HideWorldQuestRoute("parked surface changed")
         if AT.routeInkPair then return end
     end
@@ -7588,11 +7867,14 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     if transaction and used==0 and not outsidePort then return end
     if lines.parked and used>0 and walk then
         if not transaction or not transaction.ready() then return end
+        if snapshot.privateWorldWitness and (lines.chartW~=w or lines.chartH~=h)
+            and stockChartInk.receipt(overlay.IsShown,overlay,false)
+            and not transaction.hidePrivateParkedSuffix(used) then return end
         overlay:Show()
         if lines.revoked or transaction.revoked then return end
     end
     if transaction and used>0 then
-        if transaction.previousSurface and call(overlay.IsShown,overlay)==false then
+        if (transaction.previousSurface or transaction.reopenHiddenSwitch) and call(overlay.IsShown,overlay)==false then
             if not transaction.ready() or not measurable(canvas) or call(canvas.IsVisible,canvas)~=true
                 or not transaction.visible(canvas) then return end
             overlay:Show()
@@ -7630,7 +7912,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     lines.parentPin=nil
     lines.childPin=walk and child and directStockPin and not layered and used>0 and snapshot.path or nil
     lines.closedPin=nil
-    lines.parked,lines.parkedDirty,lines.externalHidden,lines.externalHiddenUnproved,lines.privateOutsideView=nil,nil,nil,nil,nil
+    lines.parked,lines.parkedDirty,lines.externalHidden,lines.externalHiddenUnproved,lines.privateOutsideView,lines.hiddenSwitchDrain,lines.nativeClosedWorld=nil,nil,nil,nil,nil,nil,nil
     lines.combatCanvas=ownCanvas~=nil
     lines.walkQuest=walk and quest or nil
     lines.layerArt=nil
