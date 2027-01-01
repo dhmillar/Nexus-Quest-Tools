@@ -1,7 +1,7 @@
-# Nexus Quest Tools 1.5.2608
+# Nexus Quest Tools 1.5.2609
 
-- New optional **Show PVP Icon on Nameplate** checkbox under Settings → Nameplates → Enemy NPC Nameplates; off by default. When the game supplies ordinary current opposing-faction PvP identity and an accessible native NPC nameplate, the small faction icon is drawn just left of the visible name. This is a visual reminder only; attacking an opposing PvP-flagged NPC may flag you.
-- Outside combat only, and no marker for players, pets, neutral/non-opposing, unavailable/opaque, foreign or protected native identity/layout. No stock art, native nameplate setting, tracking, target assignment or combat action is changed. The stock layout and existing friendly raid mark remain separate.
-- One bounded ordinary same-owner next-frame readiness check prevents missing a supported marker when a native nameplate or its name is temporarily incomplete. No repeated polling or global census on target changes.
+- Improve minimap/world-map route front retention during ordinary native source or visibility changes, particularly on OpenMap. Keep an already visible compatible route until the actual replacement is available. Preserve the 50-yard off-path behavior.
+- Exact offline full-terrain OpenMap movement traces went from 9 world blanks in 1,200 samples to zero; stock map remained at zero. All 1,499 historical/latest source tests and 110 merged direct/shared tests passed, plus targeted independently verified native controls.
+- Modeled normal processing cost was nearly unchanged (+0.009% stock, +0.487% OpenMap); the extreme repeated source-toggle stress scenario increased modeled VM work by 16.5% while removing its observed blanks. This is not a measured live FPS improvement.
 
-Existing Find Gather Professions option, all earlier settings, route modules, quest data, and existing gathering marker are preserved. Offline tests exercise actual addon entrypoints and native-shaped adapters, not the live game; this cannot guarantee an icon on every NPC.
+Only Route and WorldRoute changed. Walking, quest data, Gatherer, nameplate options and prior features remain unchanged. No in-game confirmation is claimed.

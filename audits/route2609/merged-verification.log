@@ -1,0 +1,10 @@
+444 exact runtime files, 389 Lua, 5 deltas; unchanged dependencies byte-identical
+alpha-merged.log: 24/24 green
+vertex-merged.log: 8/8 green
+movement-merged.log: 4/4 green
+rank-merged.log: 2/2 green
+successor-validated.log: 20/20 green
+reverse-final.log: 22/22 green
+native-fresh.log: 20/20 green
+integrated-route10.log: 10/10 green
+TOTAL DIRECT/SHARED 110/110

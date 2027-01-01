@@ -1,340 +1,3 @@
-diff --git a/NQT/Core.lua b/NQT/Core.lua
---- a/NQT/Core.lua
-+++ b/NQT/Core.lua
-@@ -55,6 +55,7 @@
-     vendorIconSize = 34,
-     friendlyNPCNameSize = 10,
-     friendlyNPCNameHeight = 0,
-+    enemyNPCPvPIcon = false,
-     friendlyNames = false,
-     friendlyBars = false,
-     friendlyNameSize = 16,
-@@ -735,6 +736,7 @@
-     safeInit("Hunter ammo vendors", AT.InitHunterAmmoVendor)
-     safeInit("Pet Bar", AT.InitPetBar)
-     safeInit("Vendor Icons", AT.InitVendorIcons)
-+    safeInit("Enemy NPC PvP icon", AT.InitEnemyNPCPvPIcon)
-     safeInit("Town Services", AT.RefreshTownServicesWindow)
-     safeInit("Friendly nameplates", AT.InitFriendlyDisplay)
-     safeInit("Smart Buff", AT.InitSmartBuff)
-diff --git a/NQT/EnemyNPCPvPIcon.lua b/NQT/EnemyNPCPvPIcon.lua
-new file mode 100644
---- /dev/null
-+++ b/NQT/EnemyNPCPvPIcon.lua
-@@ -0,0 +1,313 @@
-+local _,AT=...
-+-- Optional read-only hostile NPC warning. Never acquire or change native
-+-- nameplate settings, native art, secure controls, or another addon's frames.
-+-- Exact Camelot stock faction art (71619 UnitFramePvPIndicatorStyle).
-+local atlas={Alliance="UI-HUD-UnitFrame-SmallCircle-Alliance",Horde="UI-HUD-UnitFrame-SmallCircle-Horde"}
-+local watcher,watching
-+local active,spare,pending={}, {}, {}
-+local generation=0
-+local MAX=128
-+local eventList={"NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","NAME_PLATE_UNIT_BEHIND_CAMERA_CHANGED",
-+    "UNIT_FACTION","UNIT_FLAGS","UNIT_NAME_UPDATE","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD",
-+    "PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","PLAYER_TARGET_CHANGED","CVAR_UPDATE","DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED"}
-+local function ordinary(v)
-+    if type(issecretvalue)=="function" then local ok,s=pcall(issecretvalue,v);if not ok or s~=false then return false end end
-+    if type(canaccessvalue)=="function" then local ok,a=pcall(canaccessvalue,v);if not ok or a~=true then return false end end
-+    return true
-+end
-+local function read(f,...)
-+    if not ordinary(f) or type(f)~="function" then return nil,false end
-+    local ok,v=pcall(f,...)
-+    if ok and ordinary(v) then return v,true end
-+    return nil,false
-+end
-+local function get(f,...)
-+    local v=read(f,...);return v
-+end
-+local function member(o,k)
-+    if not ordinary(o) or type(o)~="table" then return nil,false end
-+    local ok,v=pcall(function()return o[k]end)
-+    if ok and ordinary(v) then return v,true end
-+    return nil,false
-+end
-+local function field(o,k)local v=member(o,k);return v end
-+local function m(o,k,...)
-+    return get(field(o,k),o,...)
-+end
-+local function safeRegion(o,region)
-+    if not ordinary(o) or type(o)~="table" or m(o,"IsForbidden")~=false then return false end
-+    local ok,c=pcall(function()return o.CanBeAccessedInContext end)
-+    if not ok or not ordinary(c) or c~=nil and get(c,o)~=true then return false end
-+    local ok,p=pcall(function()return o.IsProtected end)
-+    return ok and ordinary(p) and (region and p==nil or get(p,o)==false)
-+end
-+local function write(o,k,...)
-+    if not safeRegion(o,true) then return false end
-+    local f=field(o,k)
-+    if type(f)~="function" then return false end
-+    local ok,v=pcall(f,o,...)
-+    return ok and ordinary(v) and v~=false
-+end
-+local function token(u)
-+    if not ordinary(u) or type(u)~="string" then return false end
-+    local n=u:match("^nameplate(%d+)$");n=n and tonumber(n)
-+    return n and n>=1 and n<=MAX and u=="nameplate"..n
-+end
-+local function enabled()
-+    return AT.db and AT.db.enabled~=false and AT.db.enemyNPCPvPIcon==true
-+end
-+local function combatOK()return get(InCombatLockdown)==false end
-+local function guid(u)
-+    local v=get(UnitGUID,u)
-+    if type(v)=="string" and v:match("^Creature%-") then return v end
-+end
-+local function unitProof(u)
-+    if not token(u) or not enabled() or not combatOK() then return end
-+    local g=guid(u)
-+    if not g or get(UnitExists,u)~=true or get(UnitIsPlayer,u)~=false
-+        or get(UnitPlayerControlled,u)~=false or get(UnitIsDeadOrGhost,u)~=false
-+        or get(UnitCanAttack,"player",u)~=true or get(UnitIsFriend,"player",u)~=false
-+        or get(UnitIsPVP,u)~=true then return end
-+    local reaction=get(UnitReaction,u,"player")
-+    if type(reaction)~="number" or reaction%1~=0 or reaction<1 or reaction>3 then return end
-+    local playerFaction=get(UnitFactionGroup,"player")
-+    local faction=get(UnitFactionGroup,u)
-+    if not atlas[playerFaction] or not atlas[faction] or faction==playerFaction or guid(u)~=g then return end
-+    return g,faction
-+end
-+local function number(v)
-+    return type(v)=="number" and v==v and v>0 and v<10000
-+end
-+local function plateFor(u)
-+    return get(field(C_NamePlate,"GetNamePlateForUnit"),u,false)
-+end
-+local function snapshot(u)
-+    local g,faction=unitProof(u)
-+    if not g then return end
-+    local plate,plateOK=read(field(C_NamePlate,"GetNamePlateForUnit"),u,false)
-+    if not plateOK then return end
-+    if plate==nil then return nil,"cold" end
-+    if not safeRegion(plate,false) then return end
-+    -- Stock AcquireUnitFrame/SetUnit may still be settling when the native
-+    -- ADD event runs. Only a successful ordinary nil token on this exact
-+    -- public plate is cold; an opaque/refused/wrong token cannot arm work.
-+    local plateUnit,plateUnitOK=read(field(plate,"GetUnit"),plate)
-+    if not plateUnitOK then return end
-+    if plateUnit==nil then return nil,"cold",plate end
-+    if plateUnit~=u then return end
-+    local plateVisible=m(plate,"IsVisible")
-+    if plateVisible==false then return nil,"cold",plate end
-+    if plateVisible~=true then return end
-+    local uf,ufOK=member(plate,"UnitFrame")
-+    if not ufOK then return end
-+    if uf==nil then return nil,"cold",plate end
-+    if not safeRegion(uf,false) then return end
-+    local nativeUnit,unitOK=member(uf,"unit")
-+    if not unitOK then return end
-+    if nativeUnit==nil then return nil,"cold",plate end
-+    if nativeUnit~=u then return end
-+    local ufVisible=m(uf,"IsVisible")
-+    if ufVisible==false then return nil,"cold",plate end
-+    if ufVisible~=true then return end
-+    local name,nameOK=member(uf,"name")
-+    if not nameOK then return end
-+    if name==nil then return nil,"cold",plate end
-+    if not safeRegion(name,true) or m(name,"GetObjectType")~="FontString"
-+        or not rawequal(m(name,"GetParent"),uf) then return end
-+    local nameVisible=m(name,"IsVisible")
-+    if nameVisible==false then return nil,"cold",plate end
-+    if nameVisible~=true then return end
-+    -- The stock name may fill a wide centered/right-aligned region; attach
-+    -- to the visible glyph's left edge, not to the full health-bar box.
-+    local w,wOK=read(field(name,"GetWidth"),name)
-+    local textW,textOK=read(field(name,"GetStringWidth"),name)
-+    local h,hOK=read(field(name,"GetHeight"),name)
-+    local justify=m(name,"GetJustifyH")
-+    if not wOK or not textOK or not hOK then return end
-+    if w==0 or textW==0 or h==0 then return nil,"cold",plate end
-+    if not number(w) or not number(textW) or not number(h) then return end
-+    local span=math.max(0,w-math.min(w,textW))
-+    local offset=justify=="LEFT" and 0 or justify=="CENTER" and span/2 or justify=="RIGHT" and span
-+    if type(offset)~="number" then return end
-+    local size=math.max(12,math.min(24,h+4))
-+    local level,strata=m(uf,"GetFrameLevel"),m(uf,"GetFrameStrata")
-+    if type(level)~="number" or level<0 or level>=10000 or level%1~=0
-+        or type(strata)~="string" or strata=="" then return end
-+    local g2,faction2=unitProof(u)
-+    if g2~=g or faction2~=faction or not rawequal(plateFor(u),plate)
-+        or m(plate,"GetUnit")~=u or not rawequal(field(plate,"UnitFrame"),uf) or field(uf,"unit")~=u
-+        or not rawequal(field(uf,"name"),name) then return end
-+    return {guid=g,faction=faction,plate=plate,uf=uf,name=name,offset=offset-3,size=size,
-+        level=level+1,strata=strata,db=AT.db,char=AT.char}
-+end
-+local function same(a,b)
-+    return a and b and a.guid==b.guid and a.faction==b.faction and rawequal(a.plate,b.plate)
-+        and rawequal(a.uf,b.uf) and rawequal(a.name,b.name) and a.offset==b.offset and a.size==b.size
-+        and a.level==b.level and a.strata==b.strata and rawequal(a.db,b.db) and rawequal(a.char,b.char)
-+end
-+local function retire(u,keepPending)
-+    if not keepPending then pending[u]=nil end
-+    local e=active[u]
-+    if not e then return end
-+    active[u]=nil
-+    -- Retire own marker only, even on a native plate removal or combat.
-+    -- Do not touch the foreign anchor/parent while restricted.
-+    local artHidden=write(e.art,"Hide") and m(e.art,"IsShown")==false
-+    local frameHidden=write(e.frame,"Hide") and m(e.frame,"IsShown")==false
-+    if artHidden and frameHidden then
-+        e.proof=nil
-+        spare[#spare+1]=e
-+    end
-+end
-+local function clear()
-+    generation=generation+1
-+    pending={}
-+    for u in pairs(active) do retire(u) end
-+end
-+local created=0
-+local function allocate()
-+    local e=table.remove(spare)
-+    if e then return e end
-+    if created>=MAX or not combatOK() then return end
-+    local frame=get(CreateFrame,"Frame",nil,UIParent)
-+    if not safeRegion(frame,false) then return end
-+    created=created+1
-+    if not write(frame,"Hide") then return end
-+    local art=m(frame,"CreateTexture",nil,"OVERLAY")
-+    if not safeRegion(art,true) or not write(art,"SetAllPoints",frame) or not write(art,"Hide") then return end
-+    return {frame=frame,art=art}
-+end
-+local function pointMatches(f,p)
-+    local fn=field(f,"GetPoint")
-+    if type(fn)~="function" then return false end
-+    local ok,a,b,c,x,y=pcall(fn,f,1)
-+    return ok and ordinary(a) and ordinary(b) and ordinary(c) and ordinary(x) and ordinary(y)
-+        and a=="RIGHT" and rawequal(b,p.name) and c=="LEFT" and type(x)=="number" and math.abs(x-p.offset)<.01 and y==0
-+end
-+local function render(u)
-+    local p,why,coldPlate=snapshot(u)
-+    if not p then retire(u,why=="cold");return false,why,coldPlate end
-+    local e=active[u]
-+    if e and same(e.proof,p) and m(e.frame,"IsShown")==true and rawequal(m(e.frame,"GetParent"),p.uf)
-+        and m(e.art,"GetAtlas")==atlas[p.faction] and m(e.art,"IsShown")==true
-+        and m(e.frame,"GetFrameLevel")==p.level and m(e.frame,"GetFrameStrata")==p.strata
-+        and pointMatches(e.frame,p) then return true end
-+    retire(u)
-+    e=allocate()
-+    if not e then return false end
-+    active[u]=e
-+    -- Only the addon-owned frame/texture receive writes. Native parent is
-+    -- used for ordinary show/hide lifetime; anchor follows the native name.
-+    if not same(p,snapshot(u)) or not write(e.frame,"SetParent",p.uf)
-+        or not rawequal(m(e.frame,"GetParent"),p.uf)
-+        or (m(e.frame,"GetFrameStrata")~=p.strata and not write(e.frame,"SetFrameStrata",p.strata))
-+        or (m(e.frame,"GetFrameLevel")~=p.level and not write(e.frame,"SetFrameLevel",p.level))
-+        or m(e.frame,"GetFrameStrata")~=p.strata or m(e.frame,"GetFrameLevel")~=p.level
-+        or not write(e.frame,"ClearAllPoints") or not write(e.frame,"SetSize",p.size,p.size) or not write(e.frame,"SetPoint","RIGHT",p.name,"LEFT",p.offset,0)
-+        or not pointMatches(e.frame,p) or not write(e.art,"SetAtlas",atlas[p.faction],false)
-+        or m(e.art,"GetAtlas")~=atlas[p.faction] or not same(p,snapshot(u)) then retire(u);return false end
-+    e.proof=p
-+    if not write(e.art,"Show") or m(e.art,"IsShown")~=true
-+        or not write(e.frame,"Show") or m(e.frame,"IsShown")~=true
-+        or not same(p,snapshot(u)) then retire(u);return false end
-+    return true
-+end
-+local function add(u)
-+    if not token(u) then return end
-+    local g=unitProof(u)
-+    if not g then retire(u);return end
-+    local old=pending[u]
-+    if old and (old.gen~=generation or old.guid~=g or not rawequal(old.db,AT.db)
-+        or not rawequal(old.char,AT.char)) then pending[u]=nil;old=nil end
-+    local shown,why,coldPlate=render(u)
-+    if shown or why~="cold" then pending[u]=nil;return end
-+    -- ADD/flag/faction/name/selected-unit events can precede the ordinary
-+    -- stock name layout. Coalesce the exact same owner/plate into ONE
-+    -- next-frame reconciliation; no repeating timer or idle work.
-+    if old and pending[u]==old and (coldPlate==nil or old.plate==nil or rawequal(old.plate,coldPlate)) then
-+        if old.plate==nil and coldPlate then old.plate=coldPlate end
-+        return
-+    end
-+    pending[u]=nil
-+    if not C_Timer or type(C_Timer.After)~="function" then return end
-+    local r={guid=g,gen=generation,db=AT.db,char=AT.char,plate=coldPlate}
-+    pending[u]=r
-+    local arming,armed=true,false
-+    local ok,value=pcall(C_Timer.After,0,function()
-+        if arming or not armed or pending[u]~=r then return end
-+        armed=false;pending[u]=nil
-+        if r.gen==generation and rawequal(r.db,AT.db) and rawequal(r.char,AT.char) and unitProof(u)==r.guid
-+            and (r.plate==nil or rawequal(plateFor(u),r.plate)) then render(u) end
-+    end)
-+    arming=false;armed=ok and ordinary(value) and value~=false
-+    if not armed and pending[u]==r then pending[u]=nil end
-+end
-+local function census()
-+    clear()
-+    if not enabled() or not combatOK() then return end
-+    local plates=get(field(C_NamePlate,"GetNamePlates"))
-+    if type(plates)~="table" then return end
-+    local seen={}
-+    local count=0
-+    -- Exact public plate identities only. Sparse/keyed native lists are OK.
-+    pcall(function()
-+        for _,plate in pairs(plates) do
-+            count=count+1
-+            if count>MAX then break end
-+            if safeRegion(plate,false) then
-+                local u=m(plate,"GetUnit")
-+                if token(u) and not seen[u] and rawequal(plateFor(u),plate) then seen[u]=true;add(u) end
-+            end
-+        end
-+    end)
-+end
-+local function dispatch(_,event,u)
-+    if event=="NAME_PLATE_UNIT_REMOVED" then if token(u) then retire(u) end;return end
-+    if event=="PLAYER_REGEN_DISABLED" or event=="PLAYER_LEAVING_WORLD" then clear();return end
-+    if not enabled() or not combatOK() then clear();return end
-+    if event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_REGEN_ENABLED" or event=="DISPLAY_SIZE_CHANGED" or event=="UI_SCALE_CHANGED" then census();return end
-+    if event=="NAME_PLATE_UNIT_ADDED" then add(u);return end
-+    if event=="UNIT_FACTION" and ordinary(u) and u=="player" then census();return end
-+    if event=="CVAR_UPDATE" then
-+        if ordinary(u) and type(u)=="string" and u:lower():match("^nameplate") then census() end
-+        return
-+    end
-+    if event=="PLAYER_TARGET_CHANGED" then
-+        -- Existing visible art alone needs revalidation after target-driven
-+        -- name layout changes; no global plate census for this event.
-+        local ids,targetToken={}
-+        local plate=plateFor("target")
-+        if safeRegion(plate,false) then
-+            local k=m(plate,"GetUnit")
-+            if token(k) and get(UnitIsUnit,"target",k)==true and rawequal(plateFor(k),plate) then targetToken=k end
-+        end
-+        for k in pairs(active) do if k~=targetToken then ids[#ids+1]=k end end
-+        for _,k in ipairs(ids) do add(k) end
-+        if targetToken then add(targetToken) end
-+        return
-+    end
-+    if token(u) then add(u);return end
-+    -- A unit event may identify the same ordinary native unit as target,
-+    -- focus or mouseover rather than its nameplate token.
-+    if ordinary(u) and (u=="target" or u=="focus" or u=="mouseover") then
-+        local plate=plateFor(u)
-+        if safeRegion(plate,false) then
-+            local k=m(plate,"GetUnit")
-+            if token(k) and get(UnitIsUnit,u,k)==true and rawequal(plateFor(k),plate) then add(k) end
-+        end
-+    end
-+end
-+function AT.RefreshEnemyNPCPvPIcon()
-+    if not enabled() then
-+        clear()
-+        if watcher and watching then watcher:UnregisterAllEvents();watching=false end
-+        return
-+    end
-+    if not watcher then watcher=CreateFrame("Frame");watcher:SetScript("OnEvent",dispatch) end
-+    if not watching then
-+        watching=true
-+        for _,event in ipairs(eventList) do pcall(watcher.RegisterEvent,watcher,event) end
-+    end
-+    census()
-+end
-+function AT.InitEnemyNPCPvPIcon() AT.RefreshEnemyNPCPvPIcon() end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -342,67 +5,294 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2607
-+## Version: 1.5.2608
+-## Version: 1.5.2608
++## Version: 1.5.2609
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-@@ -104,6 +104,7 @@
- HunterAmmoVendor.lua
- PetBar.lua
- VendorIcons.lua
-+EnemyNPCPvPIcon.lua
- Gatherer.lua
- GatherProfessionReminder.lua
- GatherRouteOverlays.lua
-diff --git a/NQT/Options.lua b/NQT/Options.lua
---- a/NQT/Options.lua
-+++ b/NQT/Options.lua
-@@ -146,6 +146,7 @@
-     if AT.db.enabled and not value and AT.CloseLevelGuideForPause then AT.CloseLevelGuideForPause() end
-     local changed=AT.db.enabled~=value
-     AT.db.enabled=value
-+    if changed and AT.RefreshEnemyNPCPvPIcon then AT.RefreshEnemyNPCPvPIcon() end
-     -- Every actual global pause/resume entry point owns these existing
-     -- lifecycles, including the minimap button. Retire pending party chat
-     -- before an unrelated refresh can delay it; retire the secure bag
-@@ -611,7 +612,7 @@
-         "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor and friendly player nameplates.","Item locks and gear item levels.","Find solo players in WoW Forever\'s Group Finder.","Choose nearby gathering-object markers."}
-     local pages,tabs,containers,pageLayouts,pageHeights,pageReveals={},{},{},{},{},{}
-     local search,navigateClass
--    local contentHeights={850,623,355,443,416,515,511,224,308,706}
-+    local contentHeights={850,623,355,443,416,515,580,224,308,706}
-     local function showPage(which)
-         if search then search:Navigation() end
-         for i,container in ipairs(containers) do
-@@ -666,6 +667,7 @@
-     settingsCard(dungeon,"Boss Markers",12,-283,550,124)
-     settingsCard(nameplates,"Vendors & NPC Names",12,-72,550,175)
-     settingsCard(nameplates,"Friendly Names & Health",12,-256,550,219)
-+    settingsCard(nameplates,"Enemy NPC Nameplates",12,-487,550,77)
-     settingsCard(bags,"Item Protection",12,-72,550,65)
-     settingsCard(bags,"Equipment",12,-145,550,68)
-     settingsCard(finder,"Group Finder Filters",12,-72,550,119)
-@@ -737,6 +739,10 @@
-                 elseif key=="xpMeter" and checked and AT.Say then AT.Say("XP bar module unavailable.") end
-                 refreshPanel()
-                 return
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -9694,6 +9694,46 @@
+         and call(ink.visibleBodies,lines,lines.used,ink.pairVisible)==true
+         and ink.presentation==r and ink.committed==p and lines==r.bank
+ end
++function AT.ShouldParkStitchedMovementFront(quest,path)
++    local ink=watchedSwitch.ink
++    local p,r=ink.committed,ink.presentation
++    local t=p and p.atomicInk
++    local snap=p and p.snapshot
++    local data=p and p.minimapData
++    if not (p and not p.movementHold and routeStatus=="routed" and t and r and r.paint==p and snap and snap.path==path and snap.quest==quest
++        and r.path==path and r.quest==quest and r.bank==lines and ink.livePath==path
++        and scopeQuest==quest and (t.source=="selected" or t.source=="nearby")
++        and not (scopeWaypoint or scopeTurnIn or scopeGuide or ink.plan or ink.retiring or ink.switchFront)
++        and not AT.routeInkPair and data and finite(data.w) and data.w>0 and finite(data.h) and data.h>0
++        and frame==r.frame and r.host==Minimap and ink.pairVisible(frame)) then return false end
++    local pos=call(t.position,r.map,"player")
++    local u,v;if ordinary(pos) and pos then u,v=call(pos.GetXY,pos) end
++    local points,center=path.waypoints,p.minimapSegment or snap.segment
++    if not (frac(u,v) and ordinary(points) and type(points)=="table" and finite(center) and center>=1) then return false end
++    local best
++    for i=math.max(1,center-32),math.min(#points-1,center+48) do
++        local a,b=points[i],points[i+1]
++        if a.map==r.map and b.map==r.map and frac(a.x,a.y) and frac(b.x,b.y) then
++            local X,Y=(u-a.x)*data.w,(v-a.y)*data.h
++            local dx,dy=(b.x-a.x)*data.w,(b.y-a.y)*data.h
++            local n=dx*dx+dy*dy
++            if n>0 then
++                local f=math.max(0,math.min(1,(X*dx+Y*dy)/n))
++                local d=(X-f*dx)^2+(Y-f*dy)^2
++                if not best or d<best then best=d end
 +            end
-+            if key=="enemyNPCPvPIcon" then
-+                if AT.RefreshEnemyNPCPvPIcon then AT.RefreshEnemyNPCPvPIcon() end
-+                refreshPanel();return
-             end
-             if key=="groupEscortConfirm" then
-                 if AT.RefreshEscortConfirm then AT.RefreshEscortConfirm() end
-@@ -1115,6 +1121,8 @@
-     option(nameplates, "vendorIcons", "Vendor Icons", -36, "Show service icons for vendors and trainers with usable nameplates. Includes fixed-size NPC names and subtitles where WoW provides editable nameplates. The quest marker is untouched.")
-     option(nameplates, "friendlyNames", "Friendly Names", -180,
-         "Use class-colored friendly player names. In dungeons and raids, use WoW’s native options when supported; the custom name size only applies outdoors.")
-+    option(nameplates,"enemyNPCPvPIcon","Show PVP Icon on Nameplate",-373,
-+        "Show the opposing faction icon to the left of hostile NPC names outside combat when WoW confirms they are PvP flagged. Attacking may flag you. Hidden if native identity or nameplate data is unavailable.")
-     option(nameplates, "friendlyBars", "Friendly Bars", -226,
-         "Use a slim, class-colored health bar above friendly player characters. Enable Friendly Names as well to show both.")
-     local function sizeSlider(key,caption,y,minimum,maximum,step,fallback,suffix,help,refresh,x,width,page,card,normalize)
++        end
++    end
++    -- The tolerance is solely floating-point coordinate roundoff, not
++    -- another movement threshold. The actual body is already off-line.
++    return finite(best) and best>0.000001 and best<=50^2+.000001
++        and ink.detourCurrent(p,{quest=quest,path=path,selected=snap.selected,
++            rawPlayerChart=r.map,origin={map=r.map,x=u,y=v}},quest,true,true)
++        and call(ink.privateLocalBodies,frame,lines,lines.used,false)==true
++        and call(ink.visibleBodies,lines,lines.used,ink.pairVisible)==true
++        and ink.presentation==r and ink.committed==p and lines==r.bank
++end
++
+ function AT.ShouldKeepParkedQuestWorldInk(quest,path)
+     local ink=watchedSwitch.ink
+     local movement=ink.movementWorldWitness
+diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -1392,7 +1392,7 @@
+     return stockChartInk.receipt(layer.IsShown,layer,false)
+ end
+ function stockChartInk.inactiveSurface(parent)
+-    local count=0
++    local count=stockChartInk.closedQuarantine and #stockChartInk.closedQuarantine or 0
+     for _ in pairs(surfaces) do count=count+1 end
+     if count<3 then return nil,false end
+     if call(InCombatLockdown)~=false or not measurable(parent) then return nil,true end
+@@ -1441,7 +1441,60 @@
+     return nil,true
+ end
+ 
++function stockChartInk.quarantineClosedStitched()
++    local bank,host,layer=lines,canvas,overlay
++    if not (bank and bank.stitchedView and bank.nativeClosedWorld
++        and bank.parked==bank.walkPath and bank.walkPath and bank.canvasHost==host and layer) then return false end
++    local function ownership(region,expected)
++        if not measurable(region) or not clean(region.GetParent) or type(region.GetParent)~="function" then return "unknown" end
++        local ok,parent=pcall(region.GetParent,region)
++        if not ok or not clean(parent) or parent==nil then return "unknown" end
++        if parent~=expected then return "foreign" end
++        return stockChartInk.receipt(region.IsProtected,region,false) and "own" or "unknown"
++    end
++    local parentState=ownership(layer,host)
++    if parentState=="own" then
++        local function inspect(region)
++            local state=ownership(region,layer)
++            if state=="foreign" or parentState=="own" then parentState=state end
++        end
++        for _,region in ipairs(bank) do
++            inspect(region)
++            if region.autoTrackGlow then inspect(region.autoTrackGlow) end
++            if parentState=="foreign" then break end
++        end
++        if bank.routeEnd then inspect(bank.routeEnd) end
++        if legend then inspect(legend) end
++    end
++    if parentState=="own" then return false end
++    -- A refused/opaque parent receipt is only a temporary quarantine.
++    -- Keep the already hidden bank for later exact positive re-observation.
++    -- Never spend one of the three native surface allocations on a gap.
++    if parentState=="unknown" then return true end
++    local saved=surfaces[host]
++    if not (saved and saved[1]==layer and saved[2]==bank) then return false end
++    -- The private layer was already locally hidden at genuine close.
++    -- Foreign/unknown ownership cannot authorize a write, even a Hide.
++    -- Account for this allocation in the existing three-surface bound.
++    local quarantine=stockChartInk.closedQuarantine
++    if not quarantine then quarantine={};stockChartInk.closedQuarantine=quarantine end
++    quarantine[#quarantine+1]=saved
++    surfaces[host]=nil
++    bank.walkPath,bank.walkQuest,bank.parked,bank.closedPin,bank.nativeClosedWorld=nil,nil,nil,nil,nil
++    bank.revoked,bank.guard=true,nil
++    local ticket=AT.routeInkPair
++    if ticket then
++        ticket.revoked=true
++        if ticket.previousSurface and ticket.previousSurface.bank==bank then ticket.previousSurface.retired=true end
++    end
++    overlay,canvas,legend,lines=nil,nil,nil,nil
++    call(AT.InvalidateWorldRouteProjection)
++    worldRouteDisplay="closed stitched route surface unavailable"
++    return true
++end
++
+ local function setup(parent,path,quest)
++    if stockChartInk.quarantineClosedStitched() then return false,true end
+     if parent==canvas and overlay and lines and legend then return true end
+     local pair=AT.routeInkPair
+     local private=pair and pair.privateWorldWitness and pair.path==path and pair.quest==quest
+@@ -1792,7 +1845,29 @@
+ -- player and owner validation has completed on a visible map.
+ function AT.ParkClosedRouteBank(map)
+     local bank,host,layer=lines,canvas,overlay
+-    if not (map==WorldMapFrame and bank and not bank.revoked and not bank.combatCanvas
++    local function stitchedClose(checkMovement)
++        local basis=bank and bank.stitchedView
++        local api=OpenMapAPI
++        if not (basis and clean(api) and type(api)=="table" and api==basis.api
++            and call(InCombatLockdown)==false and not (controller or mapWise)
++            and clean(OpenMap) and type(OpenMap)=="table" and clean(OpenMap.GetModule)
++            and type(OpenMap.GetModule)=="function"
++            and clean(api.CanvasFromWorldPos) and api.CanvasFromWorldPos==basis.project
++            and clean(api.WorldFromMap) and api.WorldFromMap==basis.worldFromMap
++            and clean(api.MapFromWorld) and api.MapFromWorld==basis.mapFromWorld
++            and clean(api.Showing) and clean(api.IsStitched)
++            and call(api.Showing)=="stitched" and call(api.IsStitched)==true) then return false end
++        local mod=call(OpenMap.GetModule,OpenMap,"worldmap",true)
++        if not (clean(mod) and type(mod)=="table" and clean(mod.OwnViewOn) and clean(mod.OwnCanvas)
++            and call(mod.OwnViewOn)==true) then return false end
++        local own,scale,level,strata=call(mod.OwnCanvas)
++        return own==host and finite(scale) and scale>0 and finite(level)
++            and clean(strata) and type(strata)=="string"
++            and (not checkMovement or bank.parked==bank.walkPath
++                or call(AT.ShouldParkStitchedMovementFront,bank.walkQuest,bank.walkPath)==true)
++    end
++    if not (map==WorldMapFrame and bank and not bank.revoked and (not bank.combatCanvas
++            or stitchedClose(true))
+         and bank.mapHost==map and bank.canvasHost==host and bank.walkPath
+         and bank.walkPath.current71542Graph and not bank.walkPath.caveLayered
+         and measurable(map) and measurable(host) and measurable(layer)
+@@ -1804,7 +1879,8 @@
+     if not bank.parked then
+         call(layer.Hide,layer)
+         if not stockChartInk.receipt(layer.IsShown,layer,false) or bank~=lines or host~=canvas
+-            or layer~=overlay or bank.revoked or not stockChartInk.receipt(map.IsShown,map,false) then return false end
++            or layer~=overlay or bank.revoked or not stockChartInk.receipt(map.IsShown,map,false)
++            or bank.combatCanvas and not stitchedClose(false) then return false end
+         bank.parked=bank.walkPath
+         bank.closedPin=bank.walkPath
+         stockTravelLegend=nil
+@@ -2353,6 +2429,7 @@
+ end
+ 
+ function AT.HideWorldQuestRoute(reason)
++    if stockChartInk.quarantineClosedStitched() then return end
+     -- A failed projection or pending planner result may not retire the
+     -- other half of a still-owned visible quest generation. The route
+     -- coordinator alone owns the prior minimap receipt; this check also
+@@ -2713,9 +2790,14 @@
+     stockChartInk.parkPrivateNativeHidden(quest,path)
+     local bank,map,host,layer=lines,WorldMapFrame,canvas,overlay
+     local bounds=bank and bank.nativeClipBounds
++    local stitched=bank and bank.stitchedView
++    local function owner() return call(AT.ShouldKeepQuestWorldInk,quest,path)==true end
+     if not (bank and bank.parked==path and bank.walkPath==path and bank.walkQuest==quest and bounds
+-        and not bank.revoked and not bank.externalHiddenUnproved and not bank.combatCanvas and not bank.stitchedView and not bank.sliding and not bank.sizing
+-        and layer and not layer.nqtDunemaulMuted and not AT.routeInkPair and not (controller or mapWise or stitch)
++        and not bank.revoked and not bank.externalHiddenUnproved
++        and (not bank.combatCanvas and not bank.stitchedView and not stitch
++            or bank.stitchedView and bank.nativeClosedWorld==map and call(InCombatLockdown)==false)
++        and not bank.sliding and not bank.sizing
++        and layer and not layer.nqtDunemaulMuted and not AT.routeInkPair and not (controller or mapWise)
+         and bank.mapHost==map and bank.canvasHost==host and measurable(map) and measurable(host)
+         and measurable(layer) and stockChartInk.receipt(layer.GetParent,layer,host)
+         and stockChartInk.receipt(layer.IsProtected,layer,false)) then return false end
+@@ -2732,11 +2814,29 @@
+             and measurable(layer) and stockChartInk.receipt(layer.GetParent,layer,host)
+             and stockChartInk.receipt(layer.IsProtected,layer,false) and call(map.IsVisible,map)==true
+             and call(host.IsVisible,host)==true and call(map.GetMapID,map)==bank.chart
+-            and displayedArt(map)==bank.artID and call(host.GetWidth,host)==bank.chartW
+-            and call(host.GetHeight,host)==bank.chartH and stockChartInk.stockReopen()
+-            and call(AT.ShouldKeepQuestWorldInk,quest,path)==true) then return false end
+-        local native,port,kind=call(AT.GetNQTVisibleWorldMapSurface,map,bank.chart)
+-        if native~=host or port~=map.ScrollContainer or kind~="stock" or not measurable(port)
++            and call(host.GetWidth,host)==bank.chartW
++            and call(host.GetHeight,host)==bank.chartH
++            and (stitched or owner())) then return false end
++        local ok,native,port,kind,api,art=pcall(AT.GetNQTVisibleWorldMapSurface,map,bank.chart)
++        if not (ok and clean(native) and clean(port) and clean(kind) and clean(api) and clean(art)) then return false end
++        local basis=bank.stitchedView
++        if basis then
++            if not (kind=="stitched" and clean(api) and type(api)=="table" and api==basis.api and api==OpenMapAPI
++                and call(InCombatLockdown)==false and clean(api.GetView) and type(api.GetView)=="function") then return false end
++            local u,v,z=call(api.GetView)
++            if not (kind=="stitched" and api==basis.api and api==OpenMapAPI
++                and finite(art) and art==bank.nativeProviderArt and clean(api.Showing) and clean(api.IsStitched)
++                and call(api.Showing)=="stitched"
++                and call(api.IsStitched)==true and finite(u) and finite(v) and finite(z) and z>0
++                and u==basis.u and v==basis.v and z==basis.zoom
++                and clean(api.CanvasFromWorldPos) and api.CanvasFromWorldPos==basis.project
++                and clean(api.WorldFromMap) and api.WorldFromMap==basis.worldFromMap
++                and clean(api.MapFromWorld) and api.MapFromWorld==basis.mapFromWorld and C_Map==basis.maps and CreateVector2D==basis.vector
++                and C_Map.GetWorldPosFromMapPos==basis.forward and C_Map.GetMapPosFromWorldPos==basis.inverse
++                and C_Map.GetMapInfo==basis.info) then return false end
++        elseif kind~="stock" or port~=map.ScrollContainer or displayedArt(map)~=bank.artID
++            or not stockChartInk.stockReopen() then return false end
++        if native~=host or not measurable(port)
+             or call(host.GetParent,host)~=port or call(port.GetParent,port)~=map
+             or call(port.IsVisible,port)~=true then return false end
+         local w,h=bank.chartW,bank.chartH
+@@ -2746,12 +2846,13 @@
+         if not (finite(w) and finite(h) and w>0 and h>0 and finite(l) and finite(b) and finite(pw) and pw>0
+             and finite(ph) and ph>0 and finite(cl) and finite(cb) and cw==w and ch==h
+             and finite(ps) and ps>0 and finite(cs) and cs>0 and math.max(.125,cs/ps)==bank.nativeClipScale) then return false end
+-        local left,right=math.max(0,(l*ps-cl*cs)/(w*cs)),math.min(1,((l+pw)*ps-cl*cs)/(w*cs))
+-        local top,bottom=math.max(0,((cb+ch)*cs-(b+ph)*ps)/(h*cs)),math.min(1,((cb+ch)*cs-b*ps)/(h*cs))
++        local left,right=(l*ps-cl*cs)/(w*cs),((l+pw)*ps-cl*cs)/(w*cs)
++        local top,bottom=((cb+ch)*cs-(b+ph)*ps)/(h*cs),((cb+ch)*cs-b*ps)/(h*cs)
++        if not basis then left,right=math.max(0,left),math.min(1,right);top,bottom=math.max(0,top),math.min(1,bottom) end
+         return right>left and bottom>top and left==bounds[1] and right==bounds[2] and top==bounds[3] and bottom==bounds[4]
+             and bank==lines and map==WorldMapFrame and host==canvas and layer==overlay
+             and bank.parked==path and bank.walkPath==path and bank.walkQuest==quest and not bank.revoked
+-            and not AT.routeInkPair and call(AT.ShouldKeepQuestWorldInk,quest,path)==true
++            and not AT.routeInkPair and (stitched or owner())
+     end
+     local function bodies(visible)
+         local n=0
+@@ -2783,10 +2884,30 @@
+         end end
+         if n>0 then return n end
+     end
+-    local n=current() and bodies(false)
+-    if not n or not current() then return false end
++    local function endpoint(visible)
++        if not bank.stitchedView or not bank.routeEnd then return true end
++        local pin=bank.routeEnd
++        if not stockChartInk.routeEndOwned(bank,pin,layer) then return false end
++        local shown=call(pin.IsShown,pin)
++        if shown==false then return true end
++        if shown~=true or not finite(bank.endX) or not finite(bank.endY)
++            or not (clean(pin.GetPoint) and type(pin.GetPoint)=="function") then return false end
++        local ok,p,parent,rp,x,y=pcall(pin.GetPoint,pin,1)
++        local a=call(pin.GetAlpha,pin)
++        local width,height=call(pin.GetWidth,pin),call(pin.GetHeight,pin)
++        return ok and clean(p) and clean(parent) and clean(rp)
++            and p=="CENTER" and parent==layer and rp=="TOPLEFT"
++            and finite(x) and finite(y) and math.abs(x-bank.endX)<.001 and math.abs(y-bank.endY)<.001
++            and finite(a) and a>0 and finite(width) and finite(height)
++            and math.abs(width-16)<=.001 and math.abs(height-16)<=.001
++            and (not visible or call(pin.IsVisible,pin)==true)
++    end
++    local n=current() and endpoint(false) and bodies(false)
++    if not n or not current() or not endpoint(false)
++        or stitched and not (owner() and current()) then return false end
+     call(layer.Show,layer)
+-    local good=current() and stockChartInk.movable(layer,host) and bodies(true)==n and current()
++    local good=current() and stockChartInk.movable(layer,host) and bodies(true)==n and endpoint(true) and current()
++        and (not stitched or owner() and current())
+     if not good then
+         -- Do not hide a newly published/reparented replacement from a
+         -- synchronous native callback while restoring the parked front.
+@@ -6456,6 +6577,7 @@
+ end
+ 
+ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
++    if stockChartInk.quarantineClosedStitched() then return end
+     if not snapshot and (status=="planning" or status=="loading" or status=="replan")
+         and lines and lines.walkQuest==quest and lines.walkPath
+         and call(AT.ShouldKeepParkedQuestWorldInk,quest,lines.walkPath)==true then
 diff --git a/NQT_Database/NQT_Database.toc b/NQT_Database/NQT_Database.toc
 --- a/NQT_Database/NQT_Database.toc
 +++ b/NQT_Database/NQT_Database.toc
@@ -410,8 +300,8 @@ diff --git a/NQT_Database/NQT_Database.toc b/NQT_Database/NQT_Database.toc
  ## Title: Nexus Quest Tools - Database
  ## Notes: Shared quest, item, creature and flight reference data for NQT.
  ## Author: Dennis
--## Version: 1.5.2607
-+## Version: 1.5.2608
+-## Version: 1.5.2608
++## Version: 1.5.2609
  ## DefaultState: enabled
  ## LoadOnDemand: 1
  EscortOfferData.lua
@@ -422,8 +312,8 @@ diff --git a/NQT_Terrain/NQT_Terrain.toc b/NQT_Terrain/NQT_Terrain.toc
  ## Title: Nexus Quest Tools - Terrain
  ## Notes: Native load-on-demand walking terrain and routing evidence.
  ## Author: Dennis
--## Version: 1.5.2607
-+## Version: 1.5.2608
+-## Version: 1.5.2608
++## Version: 1.5.2609
  ## RequiredDep: NQT
  ## DefaultState: enabled
  ## LoadOnDemand: 1

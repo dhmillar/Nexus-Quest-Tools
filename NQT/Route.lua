@@ -9694,6 +9694,46 @@ function watchedSwitch.ink.movementPresentationCurrent(quest,path)
         and call(ink.visibleBodies,lines,lines.used,ink.pairVisible)==true
         and ink.presentation==r and ink.committed==p and lines==r.bank
 end
+function AT.ShouldParkStitchedMovementFront(quest,path)
+    local ink=watchedSwitch.ink
+    local p,r=ink.committed,ink.presentation
+    local t=p and p.atomicInk
+    local snap=p and p.snapshot
+    local data=p and p.minimapData
+    if not (p and not p.movementHold and routeStatus=="routed" and t and r and r.paint==p and snap and snap.path==path and snap.quest==quest
+        and r.path==path and r.quest==quest and r.bank==lines and ink.livePath==path
+        and scopeQuest==quest and (t.source=="selected" or t.source=="nearby")
+        and not (scopeWaypoint or scopeTurnIn or scopeGuide or ink.plan or ink.retiring or ink.switchFront)
+        and not AT.routeInkPair and data and finite(data.w) and data.w>0 and finite(data.h) and data.h>0
+        and frame==r.frame and r.host==Minimap and ink.pairVisible(frame)) then return false end
+    local pos=call(t.position,r.map,"player")
+    local u,v;if ordinary(pos) and pos then u,v=call(pos.GetXY,pos) end
+    local points,center=path.waypoints,p.minimapSegment or snap.segment
+    if not (frac(u,v) and ordinary(points) and type(points)=="table" and finite(center) and center>=1) then return false end
+    local best
+    for i=math.max(1,center-32),math.min(#points-1,center+48) do
+        local a,b=points[i],points[i+1]
+        if a.map==r.map and b.map==r.map and frac(a.x,a.y) and frac(b.x,b.y) then
+            local X,Y=(u-a.x)*data.w,(v-a.y)*data.h
+            local dx,dy=(b.x-a.x)*data.w,(b.y-a.y)*data.h
+            local n=dx*dx+dy*dy
+            if n>0 then
+                local f=math.max(0,math.min(1,(X*dx+Y*dy)/n))
+                local d=(X-f*dx)^2+(Y-f*dy)^2
+                if not best or d<best then best=d end
+            end
+        end
+    end
+    -- The tolerance is solely floating-point coordinate roundoff, not
+    -- another movement threshold. The actual body is already off-line.
+    return finite(best) and best>0.000001 and best<=50^2+.000001
+        and ink.detourCurrent(p,{quest=quest,path=path,selected=snap.selected,
+            rawPlayerChart=r.map,origin={map=r.map,x=u,y=v}},quest,true,true)
+        and call(ink.privateLocalBodies,frame,lines,lines.used,false)==true
+        and call(ink.visibleBodies,lines,lines.used,ink.pairVisible)==true
+        and ink.presentation==r and ink.committed==p and lines==r.bank
+end
+
 function AT.ShouldKeepParkedQuestWorldInk(quest,path)
     local ink=watchedSwitch.ink
     local movement=ink.movementWorldWitness
