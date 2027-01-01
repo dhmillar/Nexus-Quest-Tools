@@ -73,36 +73,49 @@ end
 -- profession book, or learned skill row can each prove the profession.
 -- Unlike the prior NQT chain, a not-yet-populated skill row does not mask
 -- an independently positive player spellbook check.
+local function positiveSkillRank(rank,cap)
+    return type(rank)=="number" and rank>0 and rank<math.huge and rank%1==0
+        and type(cap)=="number" and cap>=rank and cap<math.huge and cap%1==0
+end
 local function Trained(category)
     local ids=gatheringLines[category]
     if not ids then return false,"not-gathering" end
-    local book=skillField(C_SpellBook,"IsSpellKnown")
-    local bank=skillField(skillField(Enum,"SpellBookSpellBank"),"Player")
+    local spellProvider,enum,playerSpell=C_SpellBook,Enum,IsPlayerSpell
+    local book=skillField(spellProvider,"IsSpellKnown")
+    local bank=skillField(skillField(enum,"SpellBookSpellBank"),"Player")
     for i=3,4 do
-        if read(book,ids[i],bank)==true or read(IsPlayerSpell,ids[i])==true then
+        if read(book,ids[i],bank)==true and ordinary(C_SpellBook) and rawequal(C_SpellBook,spellProvider)
+            and rawequal(skillField(spellProvider,"IsSpellKnown"),book)
+            and ordinary(Enum) and rawequal(Enum,enum)
+            and skillField(skillField(enum,"SpellBookSpellBank"),"Player")==bank
+            or read(playerSpell,ids[i])==true and ordinary(IsPlayerSpell) and rawequal(IsPlayerSpell,playerSpell) then
             return true,"tracking-spell"
         end
     end
-    if type(GetProfessions)=="function" and type(GetProfessionInfo)=="function" then
-        local ok,first,second=pcall(GetProfessions)
+    local professions,professionInfo=GetProfessions,GetProfessionInfo
+    if type(professions)=="function" and type(professionInfo)=="function" then
+        local ok,first,second=pcall(professions)
         if ok and ordinary(first) and ordinary(second) then
             for _,index in pairs({first=first,second=second}) do
-                if type(index)=="number" then
-                    local got,_,_,rank,cap,_,_,line=pcall(GetProfessionInfo,index)
+                if type(index)=="number" and index>0 and index<math.huge and index%1==0 then
+                    local got,_,_,rank,cap,_,_,line=pcall(professionInfo,index)
                     if got and ordinary(line) and ordinary(rank) and ordinary(cap)
-                        and line==ids[1] and type(rank)=="number" and rank>0
-                        and type(cap)=="number" and cap>=rank then return true,"profession-book" end
+                        and line==ids[1] and positiveSkillRank(rank,cap)
+                        and rawequal(GetProfessions,professions) and rawequal(GetProfessionInfo,professionInfo) then return true,"profession-book" end
                 end
             end
         end
     end
-    local skill=skillField(C_SkillInfo,"GetSkillLineInfoByID")
+    local skillProvider=C_SkillInfo
+    local skill=skillField(skillProvider,"GetSkillLineInfoByID")
     for i=1,2 do
         local row=read(skill,ids[i])
         if type(row)=="table" then
             local got,line,header,rank,cap=pcall(function()return row.skillID,row.isHeader,row.rank,row.maxRank end)
-            if got and ordinary(line) and ordinary(header) and ordinary(rank) and ordinary(cap) and (line==nil or line==ids[i]) and header~=true and type(cap)=="number" and cap>0
-                and (rank==nil or type(rank)=="number" and rank>0 and rank<=cap) then return true,"skill" end
+            if got and ordinary(line) and ordinary(header) and ordinary(rank) and ordinary(cap)
+                and line==ids[i] and header==false and positiveSkillRank(rank,cap)
+                and ordinary(C_SkillInfo) and rawequal(C_SkillInfo,skillProvider)
+                and rawequal(skillField(skillProvider,"GetSkillLineInfoByID"),skill) then return true,"skill" end
         end
     end
     return false,"untrained-or-unavailable"
@@ -684,16 +697,30 @@ local CURSOR_CATEGORY = {
 local cursorLookup = {}      -- fileID -> { catégorie, grisé }
 
 local cursorLookupAttempts,cursorLookupAt=0,0
+local cursorLookupProvider
 local function BuildCursorLookup()
     cursorLookupAttempts=cursorLookupAttempts+1;cursorLookupAt=read(GetTime) or 0
-	if not GetFileIDFromPath then return end
+    local provider=GetFileIDFromPath
+    cursorLookupProvider=ordinary(provider) and type(provider)=="function" and provider or nil
+    cursorLookup={}
+    if not cursorLookupProvider then return end
+    local fresh={}
 	for name, category in pairs(CURSOR_CATEGORY) do
 		for _, prefix in ipairs({ "", "Unable" }) do
 			local path = "Interface\\Cursor\\" .. prefix .. name
-			local id = SafeCall(GetFileIDFromPath, path) or SafeCall(GetFileIDFromPath, path .. ".blp")
-			if id then cursorLookup[id] = { category, prefix ~= "", name:lower() } end
+            local id=SafeCall(provider,path)
+            if type(id)~="number" or id<=0 or id>=math.huge or id%1~=0 then
+                id=SafeCall(provider,path..".blp")
+            end
+            if type(id)=="number" and id>0 and id<math.huge and id%1==0 then
+                local old=fresh[id]
+                if old and (old.ambiguous or old[1]~=category) then fresh[id]={ambiguous=true}
+                elseif old then old[2]=old[2] or prefix~=""
+                else fresh[id]={category,prefix~="",name:lower()} end
+            end
 		end
 	end
+    if ordinary(GetFileIDFromPath) and rawequal(GetFileIDFromPath,provider) then cursorLookup=fresh end
 end
 
 -- Au chargement des réglages : la texture de lecture et la table des curseurs
@@ -751,27 +778,53 @@ local function ReadCursor(unit)
     -- Lueur uses the successful native cursor assignment itself as the
     -- receipt. On a refusal do not inspect the old texture at all.
     if SafeCall(SetUnitCursorTexture, probe, unit, nil, true, false)~=true then return false end
-	local texture = method(probe,"GetTexture")
-	local atlas = method(probe,"GetAtlas")
-	if IsSecret(texture) then texture = nil end
-	if IsSecret(atlas) then atlas = nil end
-
-	local category, blocked, kind
-	local known = type(texture) == "number" and cursorLookup[texture]
-    if not known and type(texture)=="number" and cursorLookupAttempts<3 then
-        local now=read(GetTime)
-        if type(now)=="number" and now-cursorLookupAt>=1 then BuildCursorLookup();known=cursorLookup[texture] end
+    -- The 71619 native texture contract exposes the assigned cursor via
+    -- independent getters. Read only this ordinary addon-owned probe
+    -- after the positive native assignment above; opaque/refused reads
+    -- cannot qualify an object using a stale or ambient cursor.
+    local function cursorField(key,optional)
+        local got,fn=pcall(member,probe,key)
+        if not got or not ordinary(fn) then return nil,false end
+        if fn==nil and optional then return nil,true end
+        if type(fn)~="function" then return nil,false end
+        local ok,value=pcall(fn,probe)
+        if not ok or not ordinary(value) then return nil,false end
+        return value,true
     end
-	if known then
-		category, blocked = known[1], known[2]
-		kind = select(3, ReadCursorName(known[3]))
-	else
-		category, blocked, kind = ReadCursorName(texture)
-		if not category then
-			local fromAtlas, atlasBlocked, atlasKind = ReadCursorName(atlas)
-			category, blocked, kind = fromAtlas, blocked or atlasBlocked, atlasKind
-		end
-	end
+    local texture,textureKnown=cursorField("GetTexture")
+    local atlas,atlasKnown=cursorField("GetAtlas",true)
+    if not textureKnown or not atlasKnown then return false end
+
+    local path,pathKnown=cursorField("GetTextureFilePath",true)
+    local fileID,idKnown=cursorField("GetTextureFileID",true)
+    if not pathKnown or not idKnown then return false end
+    local category,blocked,kind
+    local function accept(c,b,k)
+        if not c then return true end
+        if category and category~=c then return false end
+        category,blocked,kind=c,blocked or b,kind or k
+        return true
+    end
+    local function acceptID(id)
+        if type(id)~="number" or id<=0 or id>=math.huge or id%1~=0 then return true end
+        local provider=GetFileIDFromPath
+        local currentProvider=ordinary(provider) and type(provider)=="function" and provider or nil
+        if not rawequal(cursorLookupProvider,currentProvider) then
+            cursorLookup={};cursorLookupProvider=currentProvider;cursorLookupAttempts=0
+        end
+        if not currentProvider then return true end
+        local file=cursorLookup[id]
+        if not file then
+            local now=read(GetTime)
+            local delay=cursorLookupAttempts<3 and 1 or 30
+            if type(now)=="number" and now-cursorLookupAt>=delay then BuildCursorLookup();file=cursorLookup[id] end
+        end
+        if not file or file.ambiguous then return true end
+        return accept(file[1],file[2],select(3,ReadCursorName(file[3])))
+    end
+    if not accept(ReadCursorName(texture)) or not acceptID(texture)
+        or not accept(ReadCursorName(atlas)) or not accept(ReadCursorName(path))
+        or not acceptID(fileID) then return false end
 	return true, category, blocked or false, atlas or texture, kind
 end
 
@@ -796,8 +849,22 @@ function AT.GetGathererColor(key)
 end
 -- The current frame mutators are void on success. A thrown or
 -- explicitly refused/opaque receipt is never a completed layout.
-local function ownedWrite(obj,k,...)
+local function ownedContext(obj)
     if not ordinary(obj) or not obj then return false end
+    local function flag(key,wanted)
+        local ok,fn=pcall(member,obj,key)
+        if not ok or not ordinary(fn) then return false end
+        if fn==nil then return true end
+        if type(fn)~="function" then return false end
+        local got,v=pcall(fn,obj)
+        return got and ordinary(v) and v==wanted
+    end
+    if not flag("CanBeAccessedInContext",true) or not flag("IsForbidden",false) then return false end
+    if not outOfCombat() and not flag("IsProtected",false) then return false end
+    return true
+end
+local function ownedWrite(obj,k,...)
+    if not ownedContext(obj) then return false end
     local ok,fn=pcall(member,obj,k)
     if not ok or not ordinary(fn) or type(fn)~="function" then return false end
     local called,result=pcall(fn,obj,...)
@@ -807,7 +874,7 @@ local function ownedObject(v)
     return ordinary(v) and (type(v)=="table" or type(v)=="userdata")
 end
 local function ownCreate(parent,methodName,...)
-    if not ownedObject(parent) then return nil end
+    if not ownedObject(parent) or not ownedContext(parent) then return nil end
     local ok,fn=pcall(function()return parent[methodName]end)
     if not ok or not ordinary(fn) or type(fn)~="function" then return nil end
     local child=read(fn,parent,...)
@@ -1356,22 +1423,80 @@ end
 -- nameplate is a valid drawing host in its own right, not evidence of
 -- alias identity. The public token comparator is optional and may
 -- legitimately be unavailable in Forever.
+-- The generic unit equality API is not authoritative for ordinary
+-- game-object aliases. Only use an independently permitted exact GUID
+-- receipt, never query an identity flagged secret or unavailable.
+local function sameOrdinaryObject(a,b)
+    if SafeCall(UnitIsGameObject,a)~=true or SafeCall(UnitIsGameObject,b)~=true then return false end
+    local provider=C_Secrets
+    local secret=skillField(provider,"ShouldUnitIdentityBeSecret")
+    local guid=UnitGUID
+    local function ordinaryObjectGUID(alias)
+        if not ordinary(provider) or not rawequal(C_Secrets,provider)
+            or not rawequal(skillField(provider,"ShouldUnitIdentityBeSecret"),secret)
+            or not ordinary(guid) or not rawequal(UnitGUID,guid) or read(secret,alias)~=false
+            or not rawequal(C_Secrets,provider) or not rawequal(skillField(provider,"ShouldUnitIdentityBeSecret"),secret)
+            or not rawequal(UnitGUID,guid) then return nil end
+        local value=read(guid,alias)
+        if type(value)=="string" and value:match("^GameObject%-") and rawequal(C_Secrets,provider)
+            and rawequal(skillField(provider,"ShouldUnitIdentityBeSecret"),secret)
+            and rawequal(UnitGUID,guid) and read(secret,alias)==false then return value end
+    end
+    local first,second=ordinaryObjectGUID(a),ordinaryObjectGUID(b)
+    return first~=nil and first==second and rawequal(C_Secrets,provider)
+        and rawequal(skillField(provider,"ShouldUnitIdentityBeSecret"),secret)
+        and rawequal(UnitGUID,guid) and read(secret,a)==false and read(secret,b)==false
+end
 local function sameSoftUnit(unit)
-    return read(skillField(C_Secrets,"CanCompareUnitTokens"),unit,SOFT)==true
-        and SafeCall(UnitIsUnit,unit,SOFT)==true
+    if read(skillField(C_Secrets,"CanCompareUnitTokens"),unit,SOFT)==true then
+        local result=read(UnitIsUnit,unit,SOFT)
+        if result==false then return sameOrdinaryObject(unit,SOFT) end
+        if result==true then return true end
+    end
+end
+-- Keep the bounded observational roster for positive game objects and
+-- not-yet-ready tokens, never confirmed ordinary NPCs. A positively
+-- current object may displace an unproven observation when capacity is
+-- reached; no hidden identity or intended marker is inferred.
+function world.remember(unit,positive)
+    local gameObject=positive and true or SafeCall(UnitIsGameObject,unit)
+    if gameObject==false and SafeCall(UnitExists,unit)==true then
+        if world.activeUnits[unit] then world.activeUnits[unit]=nil;world.count=world.count-1 end
+        return false
+    end
+    if world.activeUnits[unit] then return true end
+    if world.count>=128 and gameObject==true then
+        for other in pairs(world.activeUnits) do
+            if SafeCall(UnitIsGameObject,other)~=true then
+                world.activeUnits[other]=nil;world.count=world.count-1;break
+            end
+        end
+    end
+    if world.count>=128 then return false end
+    world.activeUnits[unit]=true;world.count=world.count+1
+    return true
 end
 function world.seedVisibleObjects()
-    if world.censusDone then return end
-    -- A cold nameplate provider can settle after our initial world event.
-    -- Retry a bounded number of ordinary reads on the existing .12s poll;
-    -- never mark an unavailable/empty provider permanently complete.
+    -- Completion is scoped to the ordinary provider/function that
+    -- produced its receipt. A fresh soft event can rearm an exhausted
+    -- nonpositive burst; no steady-state full census or burst without
+    -- the existing cooldown.
+    local api=C_NamePlate
+    local getter=skillField(api,"GetNamePlates")
+    if ordinary(api) and ordinary(getter) and
+        (not rawequal(world.censusProvider,api) or not rawequal(world.censusGetter,getter)) then
+        world.censusProvider,world.censusGetter=api,getter
+        world.censusDone,world.censusPositive,world.censusAttempts,world.censusRearm=nil,nil,nil,nil
+    end
     local now=clock()
     if world.censusAt and (not now or now-world.censusAt<.5) then return end
+    if world.censusDone then
+        if not world.censusRearm then return end
+        world.censusDone,world.censusAttempts,world.censusPositive,world.censusRearm=nil,nil,nil,nil
+    end
     world.censusAt=now or 0
     world.censusAttempts=(world.censusAttempts or 0)+1
     if world.censusAttempts>=4 then world.censusDone=true end
-    local api=C_NamePlate
-    local getter=skillField(api,"GetNamePlates")
     local plates=read(getter)
     if not ordinary(plates) or type(plates)~="table" or not rawequal(api,C_NamePlate)
         or not rawequal(getter,skillField(api,"GetNamePlates")) then return end
@@ -1384,19 +1509,22 @@ function world.seedVisibleObjects()
                 and not (world.removed and world.removed.unit==u) then
                 -- This is a new positive native token-to-frame receipt,
                 -- not a guess based on the frame's former object.
-                if not world.activeUnits[u] and world.count<128 then
-                    world.activeUnits[u]=true;world.count=world.count+1
+                if world.remember(u,true) and not world.removalBlocks(p,u) then
+                    world.censusDone,world.censusPositive=true,true
                 end
-                if world.activeUnits[u] and not world.removalBlocks(p,u) then world.censusDone=true end
             end
         end
     end
 end
 local function resolveTarget()
     local exists=SoftTargetExists()
-    if exists==false then return nil end
+    if exists==false then world.hostReason="no-soft-target";return nil end
     local plate=GetNamePlate(SOFT)
-    if plate and SafeCall(UnitIsGameObject,SOFT)==true then return SOFT,plate end
+    local softObject=SafeCall(UnitIsGameObject,SOFT)
+    if plate and softObject==true then world.hostReason="direct";return SOFT,plate end
+    if softObject==false and SafeCall(UnitExists,SOFT)==true then world.hostReason="direct-non-object";return nil end
+    world.hostReason="fallback-no-eligible-object"
+    local validCount,rejectedCount=0,0
     world.seedVisibleObjects()
     local unit,chosenPlate,count,category,blocked
     local alias,aliasPlate,aliasCount,aliasCategory,aliasBlocked
@@ -1410,18 +1538,31 @@ local function resolveTarget()
             local p=GetNamePlate(u)
             if p and world.validHost(p,u) and method(p,"IsVisible")==true
                 and not world.removalBlocks(p,u) then
-                local k,b=world.classify(u)
-                if k then
-                    unit,chosenPlate,category,blocked=u,p,k,b;count=count+1
-                    if sameSoftUnit(u) then
-                        alias,aliasPlate,aliasCategory,aliasBlocked=u,p,k,b;aliasCount=aliasCount+1
+                validCount=validCount+1
+                local same=sameSoftUnit(u)
+                if same==false then rejectedCount=rejectedCount+1 else
+                    local k,b=world.classify(u)
+                    if k then
+                        unit,chosenPlate,category,blocked=u,p,k,b;count=count+1
+                        if same==true then
+                            alias,aliasPlate,aliasCategory,aliasBlocked=u,p,k,b;aliasCount=aliasCount+1
+                        end
                     end
                 end
             end
+        elseif SafeCall(UnitIsGameObject,u)==false and SafeCall(UnitExists,u)==true then
+            world.activeUnits[u]=nil;world.count=world.count-1
         end
     end
-    if aliasCount==1 then return alias,aliasPlate,aliasCategory,aliasBlocked end
-    if aliasCount==0 and count==1 then return unit,chosenPlate,category,blocked end
+    if aliasCount==1 then world.hostReason="fallback-confirmed";return alias,aliasPlate,aliasCategory,aliasBlocked end
+    if aliasCount==0 and count==1 then world.hostReason="fallback-unique";return unit,chosenPlate,category,blocked end
+    if count>1 then world.hostReason="fallback-ambiguous"
+    elseif validCount>0 and validCount==rejectedCount then world.hostReason="fallback-selection-mismatch"
+    elseif validCount>0 then world.hostReason="fallback-cursor-or-profession"
+    elseif world.count>0 then world.hostReason="fallback-no-accessible-visible-host" end
+    if world.retarget and world.censusDone and count==0 and world.censusEpoch~=world.epoch then
+        world.censusEpoch=world.epoch;world.censusRearm=true
+    end
 end
 local function optionalFrameFlag(p,key)
     local ok,f=pcall(member,p,key)
@@ -1447,6 +1588,7 @@ function world.validHost(p,u)
     return true
 end
 local function plateToken(p)
+    if not world.validHost(p) then return nil end
     local u=method(p,"GetUnit")
     return type(u)=="string" and u:match("^nameplate%d+$") and u or nil
 end
@@ -1475,40 +1617,67 @@ local function current(u,p)
     if not enabled() or not inWorld then return false end
     local accessible=world.validHost(p,u)
     if not accessible then return false end
-    if SafeCall(UnitIsGameObject,u)~=true or GetNamePlate(u)~=p then return false end
+    if SafeCall(UnitIsGameObject,u)~=true or GetNamePlate(u)~=p or not world.validHost(p,u) then return false end
     if u~=SOFT and (not world.activeUnits[u] or method(p,"IsVisible")~=true) then return false end
     local token=plateToken(p)
     -- Lueur's positive direct lookup does not depend on token GUID-readiness.
     -- Only a concrete, readable contradiction is a reason to reject it.
-    local a,b=read(UnitGUID,u),token and read(UnitGUID,token)
-    if token~=u and type(a)=="string" and type(b)=="string" and read(skillField(C_Secrets,"CanCompareUnitTokens"),u,token)==true
-        and read(UnitIsUnit,u,token)==false then return false end
-    if world.removalBlocks(p,u) then return false end
-    return true
+    if token and token~=u and GetNamePlate(token)==p and SafeCall(UnitIsGameObject,token)==false then return false end
+    if token and token~=u and read(skillField(C_Secrets,"CanCompareUnitTokens"),u,token)==true
+        and read(UnitIsUnit,u,token)==false then
+        if u~=SOFT or GetNamePlate(token)~=p or not sameOrdinaryObject(u,token)
+            or plateToken(p)~=token or GetNamePlate(u)~=p or GetNamePlate(token)~=p then return false end
+    end
+    if not world.validHost(p,u) or world.removalBlocks(p,u) then return false end
+    return world.validHost(p,u)
 end
 -- Lueur Glow.lua Release, without ghost or native art operations.
 local glow={layers={}}
 local function Release()
     world.activeRoot,world.receipt,activePlate,activeUnit,activeStyle=nil,nil,nil,nil,nil
     glow.anchor,glow.category,glow.retarget=nil,nil,nil
-    if marker and method(marker,"IsShown")~=false then ownedWrite(marker,"Hide") end
-    if marker and method(marker,"IsShown")==false and outOfCombat() then
+    if not marker then glow.retirementPending=nil;return true end
+    local hidden=method(marker,"IsShown")==false
+    if not hidden then
+        hidden=ownedWrite(marker,"Hide") and method(marker,"IsShown")==false
+    end
+    if not hidden then
+        -- The owned marker's Hide can be explicitly refused. Retire
+        -- only our own art, never the native parent or stock textures.
+        -- Do not attach another effect until the root has a hidden receipt.
+        local pending=false
+        for _,effect in pairs(glow.layers) do
+            for i=1,3 do
+                local draft=effect.drafts[i]
+                local texture=effect[i] or draft and draft.texture
+                if texture and method(texture,"IsShown")~=false then
+                    if not ownedWrite(texture,"Hide") or method(texture,"IsShown")~=false then pending=true end
+                end
+            end
+        end
+        glow.effect=nil;glow.retirementPending=pending or nil
+        return false
+    end
+    glow.retirementPending=nil
+    if outOfCombat() then
         ownedWrite(marker,"ClearAllPoints")
         if method(marker,"GetParent")~=UIParent then ownedWrite(marker,"SetParent",UIParent) end
     end
+    return true
 end
 local hide=Release
 function world.reset()
+    world.epoch=(world.epoch or 0)+1
     Release()
     world.activeUnits,world.count={},0
     world.removed,world.retarget,world.censusDone=nil,nil,nil
     world.censusAttempts,world.censusAt=nil,nil
+    world.censusProvider,world.censusGetter,world.censusPositive,world.censusRearm,world.censusEpoch=nil,nil,nil,nil,nil
 end
 function world.change(unit,add)
+    world.epoch=(world.epoch or 0)+1
     if add then
-        if not world.activeUnits[unit] and world.count<128 then
-            world.activeUnits[unit]=true;world.count=world.count+1
-        end
+        world.remember(unit,false)
         if world.removed and world.removed.unit==unit then world.removed=nil end
     else
         if world.activeUnits[unit] then
@@ -1559,7 +1728,7 @@ local function NewLayer(parent,file,drawLayer,subLevel,blendMode,uv,row)
     end
     if not texture or method(texture,"GetParent")~=parent then return end
     -- 71619 SetTexture documents ordinary boolean success, like Lueur.
-    if method(texture,"SetTexture",file)~=true
+    if not ownedContext(texture) or method(texture,"SetTexture",file)~=true
         or not ownedWrite(texture,"SetTexCoord",unpack(uv))
         or not ownedWrite(texture,"SetBlendMode",blendMode or "ADD")
         or not ownedWrite(texture,"SetPoint","CENTER")
@@ -1589,12 +1758,23 @@ local function UseEffect(style)
         if not effect[i] then return end
     end
     if glow.effect~=effect then
-        if glow.effect then for _,texture in ipairs(glow.effect) do ownedWrite(texture,"Hide") end end
-        for _,texture in ipairs(effect) do
-            if not ownedWrite(texture,"Show") then return end
+        -- An interrupted style switch may leave a visible owned draft
+        -- from another effect. Retire every alternate layer before the
+        -- hidden marker can commit a new visible receipt.
+        for key,other in pairs(glow.layers) do
+            if key~=style then
+                for i=1,#layerSpecs do
+                    local draft=other.drafts[i]
+                    local texture=other[i] or draft and draft.texture
+                    if texture and (not ownedWrite(texture,"Hide") or method(texture,"IsShown")~=false) then return end
+                end
+            end
         end
-        glow.effect=effect
     end
+    for _,texture in ipairs(effect) do
+        if method(texture,"IsShown")~=true and (not ownedWrite(texture,"Show") or method(texture,"IsShown")~=true) then return end
+    end
+    glow.effect=effect
     return effect
 end
 -- Lueur ReadState: native range / disabled cursor is visual state only.
@@ -1665,11 +1845,16 @@ local function Attach(anchor,category,state,style)
     local frame=glow.frame or CreateGlow()
     if not frame then return end
     marker=frame
-    if not ownedWrite(frame,"SetParent",anchor) or method(frame,"GetParent")~=anchor then return end
+    if not world.validHost(anchor) or not ownedWrite(frame,"SetParent",anchor)
+        or method(frame,"GetParent")~=anchor or not world.validHost(anchor) then return end
+    -- Native parent transitions can withdraw an earlier access receipt.
     local level=method(anchor,"GetFrameLevel")
-    if type(level)=="number" then ownedWrite(frame,"SetFrameLevel",max(level-1,0)) end
-    if not ownedWrite(frame,"ClearAllPoints")
+    if type(level)~="number" or not ownedWrite(frame,"SetFrameLevel",max(level-1,0))
+        or method(frame,"GetFrameLevel")~=max(level-1,0) then return end
+    if not world.validHost(anchor) or not ownedWrite(frame,"ClearAllPoints")
+        or not world.validHost(anchor)
         or not ownedWrite(frame,"SetPoint","CENTER",anchor,"CENTER",0,AT.GetGathererMarkerOffset())
+        or anchorIs(frame,"CENTER",anchor,"CENTER",0,AT.GetGathererMarkerOffset())==false
         or not ownedWrite(frame,"SetIgnoreParentAlpha",true) then return end
     glow.anchor,glow.category,glow.style=anchor,category,style
     glow.state,glow.pending=state,nil
@@ -1690,9 +1875,15 @@ end
 local function Present(plate,unit,category,state)
     local style=AT.GetGathererStyle()
     if not current(unit,plate) then return end
-    if glow.anchor~=plate or world.retarget and unit==SOFT or glow.category~=category or glow.style~=style
-        or glow.offset~=AT.GetGathererMarkerOffset() or not marker or method(marker,"IsShown")~=true then
-        Release()
+    local level=method(plate,"GetFrameLevel")
+    if type(level)~="number" then return end
+    local artReady=glow.effect~=nil
+    if artReady then for _,texture in ipairs(glow.effect) do if method(texture,"IsShown")~=true then artReady=false;break end end end
+    if not artReady or glow.anchor~=plate or world.retarget and unit==SOFT or glow.category~=category or glow.style~=style
+        or glow.offset~=AT.GetGathererMarkerOffset() or not marker or method(marker,"IsShown")~=true
+        or method(marker,"GetParent")~=plate or method(marker,"GetFrameLevel")~=max(level-1,0)
+        or anchorIs(marker,"CENTER",plate,"CENTER",0,AT.GetGathererMarkerOffset())==false then
+        if not Release() then return end
         if not Attach(plate,category,state,style) then return end
         glow.offset=AT.GetGathererMarkerOffset()
         world.retarget=nil
@@ -1707,18 +1898,22 @@ local function Present(plate,unit,category,state)
     return true
 end
 local function Decide()
-    world.stage="paused"
+    local epoch=world.epoch
+    world.stage="paused";world.hostReason="not-evaluated"
     if not enabled() or not inWorld or hasInputStyle(1) then return end
     world.stage="no-enabled-category"
     if not hasGatheringInterest() then return end
     world.stage="native-host-pending"
     local u,p,category,blocked=resolveTarget()
-    if not u or not p or not current(u,p) then return end
+    if not u or not p then return end
+    if not current(u,p) then world.hostReason=world.hostReason.."-host-rejected";return end
     world.stage="not-eligible-category"
     if not category then category,blocked=world.classify(u) end
-    if not category then return end
+    if not category or epoch~=world.epoch then return end
     world.stage="owned-art-pending"
-    if Present(p,u,category,ReadState(u,blocked)) then
+    local state=ReadState(u,blocked)
+    if epoch~=world.epoch then return end
+    if Present(p,u,category,state) and epoch==world.epoch then
         world.stage=method(marker,"IsVisible")==true and "marker-visible" or "native-plate-pending"
         return true
     end
@@ -1732,10 +1927,14 @@ local function evaluate()
 end
 local function tick(_,dt)
     if not enabled() or not inWorld then
-        Release()
-        if not enabled() then syncUpdate(false,false) end
+        if glow.retirementPending then
+            glow.retireElapsed=(glow.retireElapsed or 0)+dt
+            if glow.retireElapsed>=.5 then glow.retireElapsed=0;Release() end
+        else Release() end
+        if not glow.retirementPending or not inWorld then syncUpdate(false,false) end
         return
     end
+    glow.retireElapsed=0
     elapsed=elapsed+dt;cvarElapsed=cvarElapsed+dt;professionElapsed=professionElapsed+dt
     if professionElapsed>=2 and not (learnedGathering.herb or learnedGathering.ore) or professionElapsed>=10 then professionDirty=true end
     if cvarElapsed>=.5 then
@@ -1756,7 +1955,11 @@ local function tick(_,dt)
         -- Native parent owns visibility, including temporary hide/show.
         -- Evaluate on source events and the .12s poll, like Lueur;
         -- do not repeat unit/nameplate classification each frame.
-        if method(r.plate,"IsVisible")~=true or method(marker,"IsVisible")~=true then return end
+        -- The native host may lose ordinary anchoring between polls.
+        -- Validate public flags first; the owned child's visibility
+        -- already incorporates parental visibility.
+        if not world.validHost(r.plate) then Release();return end
+        if method(marker,"IsVisible")~=true then return end
         local ok,drawn=pcall(Animate,marker,dt)
         if not ok or not drawn then Release();return end
     end
@@ -1938,7 +2141,8 @@ function AT.RefreshGatherer(reset)
     hide()
     if not enabled() then
         world.reset()
-        syncUpdate(false,reset==true);restore();return
+        glow.retireElapsed=0
+        syncUpdate(glow.retirementPending==true and inWorld,reset==true);restore();return
     end
     syncUpdate(true,reset==true)
     if lueurConflict() then
@@ -1967,6 +2171,7 @@ local function gathererDiagnostic()
         key,AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset(),showState(preview),mode,showState(art),
         learnedGathering.herbEvidence or "unchecked",learnedGathering.oreEvidence or "unchecked",
         cget("SoftTargetInteract") or "unreadable",cget("SoftTargetIconGameObject") or "unreadable",(AT.GetGathererFeedStatus()))
+    msg=msg..("; host=%s; observed=%d; range=%s arc=%s onlyInRange=%s hardRange=%s nameplateDistance=%s"):format(world.hostReason or "not-evaluated",world.count,cget("SoftTargetInteractRange") or "unreadable",cget("SoftTargetInteractArc") or "unreadable",cget("SoftTargetInteractOnlyInRange") or "unreadable",cget("SoftTargetInteractRangeIsHard") or "unreadable",cget("nameplateGameObjectMaxDistance") or "unreadable")
     if lueurConflict() then msg=msg.." (Lueur loaded/unknown; existing native feed only)" end
     if AT.Say then AT.Say(msg) elseif print then print(msg) end
 end
@@ -1983,7 +2188,8 @@ function AT.InitGatherer()
                 if key=="softtargetinteract" or key=="softtargeticongameobject" then AT.RefreshGathererFeedStatus() end
             end
             return
-        elseif event=="PLAYER_LOGOUT" then clearUpdateRetry();hide();restore();return
+        elseif event=="PLAYER_LOGOUT" then
+            inWorld=false;world.reset();clearUpdateRetry();syncUpdate(false,true);restore();return
         elseif event=="PLAYER_LEAVING_WORLD" then
             inWorld=false;world.reset();clearUpdateRetry();hide();return
         elseif event=="PLAYER_ENTERING_WORLD" then
@@ -1999,7 +2205,9 @@ function AT.InitGatherer()
         elseif event=="PLAYER_SOFT_INTERACT_CHANGED" then
             -- The native event itself is sufficient. Do not inspect or
             -- compare the potentially secret target-change payloads.
+            world.epoch=(world.epoch or 0)+1
             world.retarget=true
+            if world.censusDone and not world.censusPositive then world.censusRearm=true end
         end
         if enabled() and inWorld then
             local armed=syncUpdate(true,false)

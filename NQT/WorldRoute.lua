@@ -1595,7 +1595,8 @@ function AT.HideWorldQuestRoute(reason)
     local transient=reason=="no walking geometry" or reason=="missing route geometry"
         or reason=="world-map chart loading" or reason=="world-map dimensions unavailable"
         or reason=="world-map canvas unavailable" or reason=="OpenMap projection unavailable"
-        or reason=="OpenMap canvas unavailable" or reason=="world route withdrawn during paint"
+        or reason=="OpenMap canvas unavailable" or reason=="world-map viewport geometry unavailable"
+        or reason=="world route withdrawn during paint"
     if transient and lines and lines.walkPath and finite(lines.walkQuest)
         and call(AT.ShouldKeepQuestWorldInk,lines.walkQuest,lines.walkPath)==true
         and AT.HasWorldRouteBank(lines.walkPath,lines.walkQuest) then return end
