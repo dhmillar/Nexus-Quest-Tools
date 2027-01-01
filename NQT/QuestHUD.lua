@@ -1137,7 +1137,14 @@ function Share.attempt(q,title,memberGUID)
     Share.feedbackFor={q=q,title=title,untilAt=now+2.5,roster=roster,recipients=recipients}
     Share.pending[q]={members=recipients,expires=now+20}
     Share.lastOffer=now
+    local intent=call(AT.AdvertiseNexusQuestShare,q,recipients)
+    if Share.value(Q.GetSelectedQuest)~=q then
+        call(AT.CancelNexusQuestShareIntent,intent)
+        Share.pending[q],Share.feedbackFor=nil,nil
+        return "blocked"
+    end
     local ok,result=pcall(push)
+    if not ok or ordinary(result) and result==false then call(AT.CancelNexusQuestShareIntent,intent) end
     if prior~=q and Share.value(Q.GetSelectedQuest)==q then Share.value(Q.SetSelectedQuest,prior) end
     if not ok or ordinary(result) and result==false then
         Share.pending[q],Share.feedbackFor=nil,nil

@@ -5,7 +5,7 @@ local _,AT=...
 local KEY="NQT_GROUP_ESCORT_CONFIRM"
 local frame,button,original,wrapper,pending,ownedDialog
 local notified=false
-local offerSerial,passiveWarnedId,guardedEscortId=0,nil,nil
+local offerSerial,passiveWarnedId=0,nil
 local function ordinary(v)
     if type(issecretvalue)~="function" then return true end
     local ok,s=pcall(issecretvalue,v)
@@ -22,6 +22,27 @@ local function method(obj,k,...)
     if ok and ordinary(f) then return read(f,obj,...) end
 end
 local function say(msg)if AT.Say then AT.Say(msg)end end
+local function warn(msg)
+    say(msg)
+    method(UIErrorsFrame,"AddMessage",msg,1,.75,.2,1)
+end
+local function cleanTitle(value,id)
+    if not ordinary(value) or type(value)~="string" or value=="" then value="Quest #"..id end
+    return value:gsub("[%c]"," "):sub(1,200):gsub("|","||")
+end
+local function positiveReason(reason)
+    return reason=="escort" or reason=="group-event"
+end
+local function offerReason(reason)
+    return positiveReason(reason) or reason=="encounter"
+end
+local function offerLabel(reason)
+    if reason=="escort" then return "Escort quest"
+    elseif reason=="encounter" then return "Encounter quest"
+    elseif reason=="group-event" then return "Scripted event quest"
+    end
+    return "Group quest invitation"
+end
 local function enabled()
     return AT.db and AT.db.enabled~=false and AT.db.groupEscortConfirm~=false
 end
@@ -71,10 +92,45 @@ local function escortText(text)
        text:find("%f[%a]follow%f[%A].-protect") then return true end
     return false
 end
+-- Native QuestObjectiveInfo.type is independent of quest names. An
+-- explicit, uncompleted escort row is affirmative evidence. A generic
+-- event row is NOT scripted-start evidence: exact signed #92947 uses it
+-- for "Report to Hyusaa Quickbreeze" (LevelGuideInteractionDetails /
+-- NQTDB.ExactInteractionObjectives), as do ordinary object/visit goals.
+-- Scripted events instead require exact authored party-start flags below.
+-- This prevents ordinary reports and interactions being mislabeled.
+local function nativeObjectiveReason(id)
+    local q=C_QuestLog
+    if not ordinary(q) or type(q)~="table" then return nil,false end
+    local ok,reader=pcall(function()return q.GetQuestObjectives end)
+    if not ok or not ordinary(reader) then return nil,false end
+    local list=read(reader,id)
+    if not ordinary(list) or type(list)~="table" then return nil,false end
+    local got,count=pcall(function()return #list end)
+    if not got or not ordinary(count) or type(count)~="number" or count<1 or count>64 then return nil,false end
+    local escort,complete=false,true
+    for i=1,count do
+        local good,row=pcall(function()return list[i]end)
+        if not good or not ordinary(row) or type(row)~="table" then complete=false
+        else
+            local valid,kind,finished=pcall(function()return row.type,row.finished end)
+            if not valid or not ordinary(kind) or not ordinary(finished)
+                or type(kind)~="string" or type(finished)~="boolean" then complete=false
+            elseif finished==false then
+                if kind=="escort" then escort=true end
+            end
+        end
+    end
+    if not ordinary(C_QuestLog) or not rawequal(q,C_QuestLog) then return nil,false end
+    local current=read(function()return q.GetQuestObjectives end)
+    if not ordinary(current) or not rawequal(reader,current) then return nil,false end
+    if escort then return "escort",true end
+    return nil,complete
+end
 function AT.GetGroupEscortReason(id,objectiveText)
     if not qid(id) then return nil end
     local q=C_QuestLog
-    local tag=read(q and q.GetQuestTagInfo,id)
+    local tag=read(function() if ordinary(q) and q then return read(q.GetQuestTagInfo,id) end end)
     if ordinary(tag) and type(tag)=="table" then
         local ok,v=pcall(function()return tag.tagID end)
         if ok and ordinary(v) and v==84 then return "escort" end
@@ -98,6 +154,20 @@ function AT.GetGroupEscortReason(id,objectiveText)
         if exact and exact[id]==true then return "escort" end
     end
     if AT.EscortOfferPartyStart and AT.EscortOfferPartyStart[id] then return "group-event" end
+    -- #95508 Unwelcome Guests: prior signed source has one monster
+    -- objective and the authored survival-encounter summary. Require the
+    -- exact ID AND matching ordinary live objective on this Forever build.
+    -- This proves a survival encounter, not that accepting begins combat.
+    if id==95508 and ordinary(objectiveText) and type(objectiveText)=="string"
+        and objectiveText=="Help Walton survive the encounter with Terry Longdrink and the Kul Tiras marines."
+        and type(AT.LevelGuideObjectiveSummaries)=="table"
+        and AT.LevelGuideObjectiveSummaries[id]==objectiveText then
+        local ok,version,build=pcall(GetBuildInfo)
+        if ok and ordinary(version) and version=="1.60.1" and ordinary(build)
+            and (type(build)=="string" or type(build)=="number") and tonumber(build)==71619 then return "encounter" end
+    end
+    local native=nativeObjectiveReason(id)
+    if native then return native end
     -- New or not-yet-cataloged quests are treated conservatively in groups.
     -- This lets future escorts prompt even before the catalog is refreshed.
     if not known(id) then return "unclassified" end
@@ -158,12 +228,7 @@ local function sameOffer(r)
         and rawequal(GetQuestID,r.getID) and rawequal(GetTitleText,r.getTitle) and rawequal(GetObjectiveText,r.getObjective)
         and rawequal(QuestGetAutoAccept,r.getAuto) and rawequal(C_QuestLog.IsOnQuest,r.held)
 end
-local function sameWarningReceipt(receipt)
-    return receipt and guardedEscortId==receipt and receipt.serial==offerSerial
-        and ordinary(QuestFrame) and ordinary(QuestFrameDetailPanel)
-        and sameOffer(receipt.owner)
-end
-local function passiveOfferWarning(expected,receipt)
+local function passiveOfferWarning(expected)
     if not enabled() or detail()~=true then return end
     local owner=captureOffer()
     local id=read(GetQuestID)
@@ -172,37 +237,17 @@ local function passiveOfferWarning(expected,receipt)
     if not manualOffer(id) then return end
     local reason=AT.GetGroupEscortReason(id,read(GetObjectiveText))
     local group=grouped()
-    if not sameOffer(owner) or receipt and (group~=false or not sameWarningReceipt(receipt)) then return end
-    -- Solo warnings are restricted to positively identified escorts. A
-    -- party-event flag alone does not identify an escort.
-    if reason~="escort" and not (reason=="group-event" and group==true) then return end
-    -- When the usual grouped Yes/No guard is available, its dialog is the
-    -- warning. Otherwise the offer still gets a visible advisory notice.
-    if group==true and read(InCombatLockdown)==false and rawequal(button,QuestFrameAcceptButton)
-        and safeButton(button) and method(button,"GetScript","OnClick")==wrapper
-        and StaticPopupDialogs and ownedDialog and rawequal(StaticPopupDialogs[KEY],ownedDialog)
-        and type(StaticPopup_Show)=="function" then
-        guardedEscortId=reason=="escort" and ordinary(QuestFrame) and QuestFrame
-            and ordinary(QuestFrameDetailPanel) and QuestFrameDetailPanel
-            and {id=id,serial=offerSerial,quest=QuestFrame,detail=QuestFrameDetailPanel,retries=0,owner=captureOffer()} or nil
-        return true
-    end
-    local title=read(GetTitleText)
-    if type(title)~="string" or title=="" then title="Quest #"..id end
-    title=title:gsub("[%c]"," "):sub(1,200)
+    if not sameOffer(owner) then return end
+    -- Advisory is visible in both solo and grouped play, including when
+    -- the ordinary optional Accept-button confirmation is installed.
+    -- Native controls and their actual acceptance remain separate.
+    if not offerReason(reason) then return end
+    local title=cleanTitle(read(GetTitleText),id)
     if not sameOffer(owner) or not manualOffer(id) or not sameOffer(owner) then return end
-    if receipt then
-        if not enabled() or grouped()~=false or not manualOffer(id)
-            or not sameWarningReceipt(receipt) then return end
-        guardedEscortId=nil
-        passiveWarnedId=id
-    end
-    guardedEscortId=nil
     passiveWarnedId=id
-    local text=(reason=="escort" and "Escort quest: " or "Group event quest: ")..title
+    local text=offerLabel(reason)..": "..title
         .. (group==true and ". Make sure your group is ready before accepting." or ". Be ready before accepting.")
-    say(text)
-    method(UIErrorsFrame,"AddMessage",text,1,.75,.2,1)
+    warn(text)
     return true
 end
 local pendingWarning
@@ -218,7 +263,7 @@ local function checkOfferWarning()
         -- panel one bounded read, requiring exact visible title/objective
         -- and positive current manual identity before any advisory.
         local shown=detail()
-        if id~=nil and id~=0 or not sameOffer(r) or (shown~=true and not (shown==false and grouped()==true))
+        if id~=nil and id~=0 or not sameOffer(r) or (shown~=true and shown~=false)
             or read(QuestGetAutoAccept)~=false then return end
         local title,objective=read(GetTitleText),read(GetObjectiveText)
         local now=read(GetTime)
@@ -345,7 +390,7 @@ local function guardedClick(self,mouse,...)
     local title=read(GetTitleText)
     if type(title)~="string" or title=="" then title="Quest #"..id end
     title=title:gsub("[%c]"," "):sub(1,200)
-    local label=reason=="escort" and "Escort quest" or reason=="group-event" and "Group event quest" or "Uncataloged group quest"
+    local label=offerReason(reason) and offerLabel(reason) or "Uncataloged group quest"
     local owner=captureOffer()
     if not sameOffer(owner) or not manualOffer(id) or not sameOffer(owner) then return end
     pending={id=id,mouse=mouse,button=button,callback=original,owner=owner}
@@ -353,81 +398,100 @@ local function guardedClick(self,mouse,...)
     if not confirmationShown then pending=nil;say("Confirmation window was unavailable. Click Accept again after closing other dialogs.") end
 end
 wrapper=guardedClick
--- A group-start invitation uses Blizzard's QUEST_ACCEPT popup instead of
--- QUEST_DETAIL. Match its live sender/title to the synchronous event. Only
--- announce a positive escort ID; never replace or forward the native click.
-local invitation,announced
-local function accessible(value)
-    if not ordinary(value) then return false end
-    return type(canaccessvalue)=="function" and read(canaccessvalue,value)==true
-end
-local function readablePopup(obj)
-    return accessible(obj) and obj and method(obj,"IsForbidden")==false
-        and method(obj,"CanBeAccessedInContext")==true and method(obj,"IsProtected")==false
-end
-local function popupField(obj,key) return obj[key] end
-local function matchingDialog(find,r)
-    local dialog=read(find,r.which)
-    if not readablePopup(dialog) or method(dialog,"IsVisible")~=true then return end
-    local label=read(popupField,dialog,"Text")
-    if not readablePopup(label) or method(label,"IsVisible")~=true then return end
-    local sender,title=read(popupField,label,"text_arg1"),read(popupField,label,"text_arg2")
-    if not accessible(sender) or not accessible(title) or sender~=r.sender or title~=r.title then return end
-    return dialog
-end
-local function warnInvitation()
-    local r=invitation
-    if not r then return end
-    local find=read(popupField,_G,"StaticPopup_FindVisible")
-    local dialog=matchingDialog(find,r)
-    if not dialog or rawequal(announced,dialog) then return end
-    r.dialog=dialog
-    local now=read(GetTime)
-    if type(now)~="number" or not (now>=r.time and now-r.time<=1) or not enabled()
-        or not rawequal(r.db,AT.db) or not rawequal(r.char,AT.char) or grouped()~=true
-        or not rawequal(r.log,C_QuestLog) or read(r.log.IsOnQuest,r.id)~=false
-        or AT.GetGroupEscortReason(r.id,nil)~="escort" then return end
-    if not rawequal(find,(read(popupField,_G,"StaticPopup_FindVisible")))
-        or not rawequal(dialog,(matchingDialog(find,r))) or invitation~=r then return end
-    invitation=nil
-    announced=dialog
-    local msg="Escort quest: "..r.title:gsub("|","||")..". Make sure your group is ready before accepting."
-    say(msg)
-    method(UIErrorsFrame,"AddMessage",msg,1,.75,.2,1)
-end
+-- QUEST_ACCEPT_CONFIRM is a synchronous native invitation, with its own
+-- exact ID and title. Advisory only: no popup inspection, replacement,
+-- mutation or forwarded click; protected/unreadable popups remain native.
+local inviteReceipt
 local function sharedOffer(sender,title,id)
-    invitation=nil
-    if not enabled() or not accessible(id) or not qid(id) or not accessible(sender) or not accessible(title)
-        or type(sender)~="string" or sender=="" or type(title)~="string" or title==""
-        or title:find("%c") or grouped()~=true or not ordinary(C_QuestLog) or not C_QuestLog
-        or type(C_QuestLog.GetNumQuestLogEntries)~="function" then return end
-    -- Blizzard enables the same full-log popup when space opens.
-    -- Match that exact invitation before its native Yes becomes available.
-    local limit=read(popupField,_G,"MAX_QUESTS")
-    local ok,_,count=pcall(C_QuestLog.GetNumQuestLogEntries)
-    if not ok or not accessible(count) or type(count)~="number" or count<0 or count%1~=0
-        or not accessible(limit) or not qid(limit) or count>limit then return end
+    if not enabled() or not qid(id) or not ordinary(sender) or not ordinary(title)
+        or type(sender)~="string" or sender=="" or type(title)~="string" or title=="" then return end
+    if type(canaccessvalue)=="function" and (read(canaccessvalue,id)~=true
+        or read(canaccessvalue,sender)~=true or read(canaccessvalue,title)~=true) then return end
+    local reason=AT.GetGroupEscortReason(id,nil)
+    -- The authoritative native group-start event is enough to advise a
+    -- genuinely uncataloged group invitation, but not to claim scripted
+    -- or escort mechanics. A known ordinary catalog identity is never
+    -- upgraded merely because a generic native event row exists.
+    if not positiveReason(reason) and not (reason=="unclassified" and not known(id) and grouped()==true) then return end
     local now=read(GetTime)
-    if type(now)~="number" or not (now>=0 and now<math.huge) then return end
-    local r={sender=sender,title=title,id=id,db=AT.db,char=AT.char,log=C_QuestLog,time=now,
-        which=count==limit and "QUEST_ACCEPT_LOG_FULL" or "QUEST_ACCEPT"}
-    invitation=r
-    warnInvitation()
-    -- NQT can precede Blizzard's listener. PopupOpened handles that order
-    -- immediately. Expire any unmatched receipt on the next frame.
-    if invitation~=r then return end
-    local function finish()
-        if invitation==r then warnInvitation() end
-        if invitation==r then invitation=nil end
+    if inviteReceipt and inviteReceipt.id==id and inviteReceipt.sender==sender
+        and inviteReceipt.title==title and type(now)=="number" and now>=inviteReceipt.time
+        and now-inviteReceipt.time<=1 then return end
+    inviteReceipt=type(now)=="number" and {id=id,sender=sender,title=title,time=now} or nil
+    warn(offerLabel(reason)..": "..cleanTitle(title,id)
+        ..". Make sure your group is ready before accepting.")
+end
+
+-- Native QUEST_ACCEPTED is the authoritative quest-start receipt, even
+-- when the quest detail was never shown (auto-accepted/event offers), or
+-- the native button/pop-up was protected or otherwise unavailable.
+-- This lane NEVER accepts or declines. It only shows a local warning for
+-- exact static evidence or an ordinary native objective linked to that ID.
+local acceptedReceipts,acceptedSerial={},0
+local function sameAccepted(r)
+    return r and acceptedReceipts[r.id]==r and enabled() and ordinary(AT.db) and ordinary(AT.char)
+        and ordinary(C_QuestLog) and rawequal(r.db,AT.db) and rawequal(r.char,AT.char)
+        and rawequal(r.log,C_QuestLog)
+end
+local function acceptedTitle(id)
+    local q=C_QuestLog
+    local title=read(function()return q and read(q.GetTitleForQuestID,id) end)
+    if type(title)~="string" or title=="" then
+        local rows=AT.ForeverLevelGuideQuests
+        if type(rows)=="table" and type(rows[id])=="table" then title=rows[id][9] end
     end
-    local armed,result=pcall(C_Timer and C_Timer.After,0,finish)
-    if invitation==r and (not armed or not ordinary(result) or result==false) then invitation=nil end
+    return cleanTitle(title,id)
+end
+local function acceptedWarning(r)
+    if not sameAccepted(r) or r.finished then return true end
+    local reason=AT.GetGroupEscortReason(r.id,nil)
+    if not positiveReason(reason) then
+        local held=read(function()return read(r.log.IsOnQuest,r.id)end)
+        if held~=true then return false end
+        local native,complete=nativeObjectiveReason(r.id)
+        if not sameAccepted(r) then return true end
+        if not native then return complete==true end
+        reason=native
+    elseif not sameAccepted(r) then return true end
+    local title=acceptedTitle(r.id)
+    if not sameAccepted(r) or r.finished then return true end
+    r.finished=true
+    warn((reason=="escort" and "Escort quest started: " or "Scripted event quest started: ")..title
+        ..(reason=="escort" and ". Stay with and protect the escort." or ". Stay ready; the scripted event may begin immediately."))
+    return true
+end
+local function startAccepted(id)
+    if not enabled() or not qid(id) or not ordinary(C_QuestLog) or type(C_QuestLog)~="table"
+        or acceptedReceipts[id] then return end
+    acceptedSerial=acceptedSerial+1
+    -- A bounded receipt cache prevents duplicate notices on repeated
+    -- event delivery, without per-frame scans or SavedVariables.
+    local count,oldId,oldSerial=0,nil,nil
+    for key,row in pairs(acceptedReceipts) do
+        count=count+1
+        if not oldSerial or row.serial<oldSerial then oldId,oldSerial=key,row.serial end
+    end
+    if count>=64 then acceptedReceipts[oldId]=nil end
+    local r={id=id,serial=acceptedSerial,db=AT.db,char=AT.char,log=C_QuestLog}
+    acceptedReceipts[id]=r
+    if acceptedWarning(r) then r.finished=true;return end
+    local delays={.10,.25,.65}
+    local function retry(i)
+        if not sameAccepted(r) or r.finished then return end
+        if acceptedWarning(r) then r.finished=true;return end
+        if delays[i+1] and C_Timer and type(C_Timer.After)=="function" then
+            pcall(C_Timer.After,delays[i+1],function()retry(i+1)end)
+        else r.finished=true end
+    end
+    if C_Timer and type(C_Timer.After)=="function" then
+        pcall(C_Timer.After,delays[1],function()retry(1)end)
+    end
 end
 function AT.RefreshEscortConfirm()
     if not frame then return end
     if not enabled() then
-        invitation,announced=nil,nil
-        guardedEscortId=nil
+        inviteReceipt=nil
+        acceptedReceipts={}
         clear()
         if button and read(InCombatLockdown)==false and safeButton(button)
             and method(button,"GetScript","OnClick")==wrapper then
@@ -461,66 +525,27 @@ end
 function AT.InitEscortConfirm()
     if frame then return end
     frame=CreateFrame("Frame")
-    local popups=read(popupField,_G,"PopupEventManager")
-    local register=popups and read(popupField,popups,"RegisterCallback")
-    if type(register)=="function" then
-        pcall(register,popups,"PopupOpened",warnInvitation,frame)
-        pcall(register,popups,"PopupClosed",function(_,dialog)
-            if (announced or invitation) and accessible(dialog) then
-                if rawequal(dialog,announced) then announced=nil end
-                if invitation and rawequal(dialog,invitation.dialog) then invitation=nil end
-            end
-        end,frame)
-    end
     frame:SetScript("OnEvent",function(_,event,sender,title,offerID)
         if event=="QUEST_ACCEPT_CONFIRM" then sharedOffer(sender,title,offerID);return end
-        if event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_LEAVING_WORLD" then announced=nil end
-        if event~="PLAYER_REGEN_ENABLED" and event~="GROUP_ROSTER_UPDATE" then invitation=nil end
+        if event=="QUEST_ACCEPTED" then startAccepted(sender) end
+        if (event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") and qid(sender) then acceptedReceipts[sender]=nil end
+        if event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_LEAVING_WORLD" then
+            inviteReceipt=nil;acceptedReceipts={}
+        end
+        if event~="PLAYER_REGEN_ENABLED" and event~="GROUP_ROSTER_UPDATE" then inviteReceipt=nil end
         if event=="PLAYER_REGEN_ENABLED" then AT.RefreshEscortConfirm();return end
         if event=="GROUP_ROSTER_UPDATE" then
-            if invitation and grouped()~=true then invitation=nil end
+            if grouped()~=true then inviteReceipt=nil end
             clear()
-            -- The grouped dialog was the only warning. If the player
-            -- leaves the party with that offer open, the next click is solo.
-            local receipt=guardedEscortId
-            if receipt and grouped()==false then
-                -- Unknown detail/ID/held data can accompany a roster update.
-                -- Keep only this exact open offer for at most two further
-                -- ordinary roster events; never replay on a new offer.
-                if not enabled() or not sameWarningReceipt(receipt) then
-                    guardedEscortId=nil
-                    return
-                end
-                local shown=detail()
-                local id=read(GetQuestID)
-                if shown==false or (qid(id) and id~=receipt.id) then
-                    if guardedEscortId==receipt then guardedEscortId=nil end
-                    return
-                end
-                if shown==true and id==receipt.id then
-                    local auto=read(QuestGetAutoAccept)
-                    local held=read(C_QuestLog and C_QuestLog.IsOnQuest,receipt.id)
-                    if auto==true or held==true then
-                        if guardedEscortId==receipt then guardedEscortId=nil end
-                        return
-                    end
-                    if auto==false and held==false and sameWarningReceipt(receipt)
-                        and passiveOfferWarning(receipt.id,receipt) then return end
-                end
-                if guardedEscortId==receipt then
-                    receipt.retries=receipt.retries+1
-                    if receipt.retries>=3 then guardedEscortId=nil end
-                end
-            end
             return
         end
         -- Quest-log changes for a different ID need not close an NPC offer.
         -- Invalidate any click consent, but keep the existing warning only
         -- while the exact same manual detail is still positively readable.
         if event=="QUEST_REMOVED" or event=="QUEST_ACCEPTED" or event=="QUEST_TURNED_IN" then
-            local offer=guardedEscortId or pendingWarning
+            local offer=pendingWarning
             if offer and qid(sender) and sender~=offer.id and enabled() then
-                local owner=guardedEscortId and guardedEscortId.owner or pendingWarning
+                local owner=pendingWarning
                 if sameOffer(owner) and manualOffer(offer.id) and sameOffer(owner) then
                     clear()
                     return
@@ -528,7 +553,6 @@ function AT.InitEscortConfirm()
             end
         end
         pendingWarning=nil
-        guardedEscortId=nil
         if event=="QUEST_DETAIL" then
             clear();AT.RefreshEscortConfirm();checkOfferWarning();return
         end

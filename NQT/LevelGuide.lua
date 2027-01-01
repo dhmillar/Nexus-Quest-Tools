@@ -33831,6 +33831,12 @@ local function buildWindow()
         finishResize();menu:Hide();scaleMenu:Hide();optionsPanel:Hide();w.nativeMapOpenPending,w.nativeMapStrataLease=nil,nil;w:SetFrameStrata("FULLSCREEN_DIALOG");w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
     end)
     w:SetScript("OnEvent",function(_,event,qid,second)
+        if w.batchView and w.batchView.CloseStaleTop10Detail
+            and (event=="PLAYER_LEVEL_UP" or event=="PLAYER_ENTERING_WORLD"
+                or event=="UNIT_LEVEL" and plain(qid) and qid=="player"
+                or event=="UNIT_FACTION" and plain(qid) and qid=="player") then
+            w.batchView:CloseStaleTop10Detail(event,qid)
+        end
         if w.openCensus and (event=="QUEST_LOG_UPDATE" or event=="QUEST_ACCEPTED" or event=="QUEST_TURNED_IN"
             or event=="QUEST_REMOVED" or event=="GROUP_ROSTER_UPDATE" or event=="PLAYER_ENTERING_WORLD"
             or event=="ZONE_CHANGED_NEW_AREA" or event=="PLAYER_LEVEL_UP") then w.openCensus.dirty=true end

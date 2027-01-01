@@ -8615,6 +8615,7 @@ do
                 local combat=AT.EstimateTop10ZoneCombatXP(combatNodes,z.place and z.place.map,combatContext,combatCache)
                 o.killXP,o.killCount,o.killKnown,o.killUnknown,o.killConditional,o.killPartySize=
                     combat.xp,combat.kills,combat.known,combat.unknown,combat.conditional,combat.partySize
+                o.killModels=combat.models
                 o.xp=o.questXP+combat.xp
                 local nominalKillMinutes=combat.kills*.5
                 if o.timed==o.count and nominalKillMinutes>o.minutes then
@@ -20633,11 +20634,70 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         for j,h in ipairs(comparison.headings) do
             h:SetShown(j==1)
             if j==1 then
-                h:SetText("Ranked by leveling fit  •  Current quest + monster XP  •  Click a zone for details")
+                h:SetText("Ranked by leveling fit  •  Current quest + monster XP  •  Click a zone for itemized details")
                 column(h,comparison,18,48,width-8,16)
             end
         end
         return gx,tw
+    end
+    function frame:CloseStaleTop10Detail(event,value)
+        local d=comparison.details
+        if not d or not d.receipt then return end
+        local r=d.receipt
+        if event=="PLAYER_ENTERING_WORLD" or event=="UNIT_FACTION"
+            or event=="PLAYER_LEVEL_UP" and id(value) and value~=r.level
+            or not (AT.IsLevelingTop10SnapshotEligible(w.result) and r.owner==AT.char and r.who==characterKey()
+                and r.level==w.result.level) then d:Close() end
+    end
+    function comparison:OpenZoneDetail(row)
+        local stamp=w.result and w.result.levelingOfferIdentity
+        local who=characterKey()
+        local live=read(AT.GetLiveLevelGuideLevel)
+        if not (stamp and stamp.owner==AT.char and who and stamp.guid==who and stamp.level==w.result.level
+            and AT.IsLevelingTop10SnapshotEligible(w.result)) or id(live) and live~=stamp.level then return end
+        if not self.details then
+            self.details=AT.CreateTop10DetailPanel(areaPicker,theme)
+            areaPicker:HookScript("OnHide",function() self.details:Close() end)
+            w:HookScript("OnHide",function() self.details:Close() end)
+        end
+        self.details:Open({key=row.item.id,owner=AT.char,who=who,snapshot=w.result,
+            level=w.result and w.result.level,view=row.zoneCard.view,row=row},
+            self.cardWidth,self.detailHeight,function(receipt)
+                local r=receipt.row
+                local current=w.result and w.result.levelingOfferIdentity
+                local liveLevel=read(AT.GetLiveLevelGuideLevel)
+                if w:IsVisible() and self:IsVisible() and frame.areaMode=="topZones" and r:IsVisible()
+                    and current and current.owner==AT.char and current.guid==receipt.who and current.level==receipt.level
+                    and AT.IsLevelingTop10SnapshotEligible(w.result)
+                    and (not id(liveLevel) or liveLevel==receipt.level)
+                    and receipt.snapshot==w.result and receipt.owner==AT.char and receipt.who==characterKey()
+                    and r.item==r.area and r.item.id==receipt.key and r.zoneCard.view==receipt.view
+                    and r.zoneCard.hit:IsVisible() then
+                    local action=r.preview:GetScript("OnClick")
+                    if action then action(r.preview,"LeftButton") end
+                end
+            end)
+    end
+    function comparison:SyncZoneDetail(rows)
+        local d=self.details
+        if not (d and d.receipt) then return end
+        local r=d.receipt
+        local stamp=w.result and w.result.levelingOfferIdentity
+        local live=read(AT.GetLiveLevelGuideLevel)
+        if not (self:IsShown() and w:IsShown() and frame.areaMode=="topZones" and w.result
+            and stamp and stamp.owner==r.owner and stamp.guid==r.who and stamp.level==r.level
+            and AT.IsLevelingTop10SnapshotEligible(w.result)
+            and r.owner==AT.char and r.who==characterKey() and r.level==w.result.level
+            and (not id(live) or live==r.level)) then d:Close();return end
+        for _,row in ipairs(rows) do
+            if row:IsShown() and row.item and row.item==row.area and row.item.id==r.key
+                and row.zoneCard.view and row.zoneCard.hit:IsShown() then
+                d:Sync({key=r.key,owner=r.owner,who=r.who,snapshot=w.result,
+                    level=r.level,row=row,view=row.zoneCard.view},self.cardWidth,self.detailHeight)
+                return
+            end
+        end
+        d:Close()
     end
     function comparison:PaintChartAxis()
         AT.PaintTop10ChartAxis(self,self.cardWidth,self.cardScale,rewardNumber,column,theme)
@@ -21090,8 +21150,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 and row.area and row.area==row.item and w:IsVisible() and areaPicker:IsVisible()) then return end
             if press~=nil and not (press and press.area==row.area and press.item==row.item
                 and press.snapshot==w.result and press.owner==AT.char and press.who==characterKey()) then return end
-            local click=row.preview:GetScript("OnClick")
-            if click then click(row.preview,"LeftButton") end
+            comparison:OpenZoneDetail(row)
         end)
         card.hit:SetScript("OnEnter",function(b)
             if not (GameTooltip and b:IsVisible() and frame.areaMode=="topZones" and row.item==row.area) then return end
@@ -21211,7 +21270,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 end
             end
             GameTooltip:AddLine("Green: quest XP. Blue: estimated XP. Gold: possible XP.",.79,.79,.73,true)
-            GameTooltip:AddLine("Click to preview quests. Pickup and travel are confirmed separately.",.97,.84,.58,true)
+            GameTooltip:AddLine("Click to open zone breakdown. Quest preview and travel remain separate.",.97,.84,.58,true)
             GameTooltip:Show()
         end)
         card.hit:SetScript("OnLeave",function(b)
@@ -26196,6 +26255,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local frameHeight=canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM
         if comparing then
             comparison.cardScale=AT.Top10ChartScale(comparison.cardScale)
+            comparison.detailHeight=frameHeight
             comparison.chartTop=103
             comparison.chartRowHeight=math.max(40,math.min(58,math.floor((frameHeight-comparison.chartTop-AREA_FOOTER_INSET-AREA_BUTTON_HEIGHT-AREA_FOOTER_GAP)/math.min(10,#output))))
             comparison:PaintChartAxis()
@@ -26615,6 +26675,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end
         end
         if preview then areaPicker.previewBoard:PaintMap() end
+        comparison:SyncZoneDetail(list)
     end
     local adviceElapsed,fieldElapsed,locationElapsed=0,0,0
     local payoutElapsed=0

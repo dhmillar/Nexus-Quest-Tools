@@ -108,6 +108,7 @@ local defaults = {
     bossAutoMark = false,
     bossMarkPing = false,
     questPartyProgress = true,
+    nexusAutoAcceptShared = false,
     rankQuestPartyAnnouncements = true,
     rankQuestDropRates = true,
     bagItemLocks = true,
@@ -714,6 +715,7 @@ local function startModules()
     safeInit("Target portrait", AT.InitPortrait)
     safeInit("Minimap guidance", AT.InitQuestRoute)
     safeInit("Nexus Quest", AT.InitQuestHUD)
+    safeInit("Nexus quest shares", AT.InitNexusSharedQuests)
     safeInit("Quest party sync", AT.InitQuestPartySync)
     safeInit("Quest party announcements", AT.InitRankQuestAnnouncements)
     safeInit("Map cursor coordinates", AT.InitMapCoordinates)

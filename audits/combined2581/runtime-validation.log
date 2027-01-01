@@ -1,0 +1,14 @@
+PASS official .2580 all 438 exact runtime hashes, no mutations
+PASS changed Lua5.1 NQT/Core.lua
+PASS changed Lua5.1 NQT/EscortConfirm.lua
+PASS changed Lua5.1 NQT/LevelGuide.lua
+PASS changed Lua5.1 NQT/LevelGuideBatchView.lua
+PASS changed Lua5.1 NQT/LevelGuideTop10Details.lua
+PASS changed Lua5.1 NQT/NexusSharedQuests.lua
+PASS changed Lua5.1 NQT/Options.lua
+PASS changed Lua5.1 NQT/QuestHUD.lua
+PASS changed Lua5.1 NQT/QuestMenu.lua
+PASS manifest version/file presence NQT
+PASS manifest version/file presence NQT_Database
+PASS manifest version/file presence NQT_Terrain
+PASS both new dependency order rows, unchanged saved-variable namespace and Terrain load-on-demand

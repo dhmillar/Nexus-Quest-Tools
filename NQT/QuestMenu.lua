@@ -1805,7 +1805,17 @@ function AT.OpenRankQuestMenu(owner,id,controls)
         if not blocked and IsInGroup and IsInGroup() and menuCall(q.IsPushableQuest,id)==true and (QuestLogPushQuest or q.QuestLogPushQuest) then
             root:CreateButton("Share Quest",activeOnly(function()
                 if IsInGroup() and menuCall(q.IsPushableQuest,id)==true then
-                    withSelectedQuest(id,function() return pcall(QuestLogPushQuest or q.QuestLogPushQuest) end)
+                    withSelectedQuest(id,function()
+                        local intent=menuCall(AT.AdvertiseNexusQuestShare,id)
+                        if menuCall(q.GetSelectedQuest)~=id then
+                            menuCall(AT.CancelNexusQuestShareIntent,intent)
+                            return false
+                        end
+                        local ok,result=pcall(QuestLogPushQuest or q.QuestLogPushQuest)
+                        local refused=not ok or (not issecretvalue or not issecretvalue(result)) and result==false
+                        if refused then menuCall(AT.CancelNexusQuestShareIntent,intent) end
+                        return ok
+                    end)
                 end
             end))
         end

@@ -1,0 +1,27 @@
+# Nexus shared quests — candidate based on installed 1.5.2579
+Frozen source remains unchanged. Drop-in runtime files: NQT/Core.lua, NQT/Options.lua, NQT/QuestHUD.lua, NQT/QuestMenu.lua, NQT/NQT.toc, and new NQT/NexusSharedQuests.lua. No version bump or release.
+
+## Native contract
+Pinned [Blizzard UI mirror 71619](https://github.com/Gethe/wow-ui-source/tree/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns).
+- Generated [QuestLogDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_APIDocumentationGenerated/QuestLogDocumentation.lua): QUEST_DETAIL optional item ID; native quest ownership, share eligibility, capacity and selection queries.
+- [QuestOfferDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_APIDocumentationGenerated/QuestOfferDocumentation.lua): QUEST_ACCEPT_CONFIRM separate group-start invitation; left manual.
+- Native [QuestFrame.lua](https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_UIPanels_Game/Mainline/QuestFrame.lua): ordinary detail acceptance invokes AcceptQuest after excluding PvP and auto-accept branches. A direct API attempt may be refused by native restrictions; no simulated clicks, protected-action bypass or repeated attempts.
+- [ChatInfoDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_APIDocumentationGenerated/ChatInfoDocumentation.lua): PARTY / INSTANCE_CHAT addon message native sender; native prefix registration/outgoing restrictions.
+- [Blizzard UI Add-On Development Policy](https://us.forums.blizzard.com/en/wow/t/ui-add-on-development-policy/24534). No external client/game interaction.
+
+Explicitly opt-in, default off. Only user-initiated Nexus native share actions emit bounded three-second intent immediately before the normal native share. Sender's actual normalized party name and player GUID, recipient GUID, exact quest ID, party data, native player questnpc and current native UI must agree, including normal quest classification. Native group-start/escort/PvP/item/full log/protected/unknown/opaque offers stay manual. No inference from timing/title or an addon message alone. The addon namespace is not cryptographic proof of sender software, so a party member capable of sending the same message and a matching real native share is indistinguishable. Actual availability of questnpc player GUID and native direct AcceptQuest authorization on Forever is not established by an offline fixture; missing/refused native evidence leaves the existing manual prompt.
+
+## Offline gate
+Run with Lua 5.1 Lupa from repository scratch root:
+`PYTHONPATH=/tmp/nqt-flight-runtime python nqt-shared-quests2580/tests/test-nexus-shared-quests.py`.
+Baseline exact .2579 red (no feature). Candidate 53 checks green: positive native lifecycle, actual settings at three resolutions, actual sender packet independently accepted by separate receiver, five further independent adversarial families (identity/recipient; native invitation permissions/exceptions; lifecycle expiration/cancel/replay; restricted/replaced provider and reentrant changes; actual bulk/context share handlers and native refusal/settings). All runtime Lua compile via Lua 5.1 luac. See tests/results.txt. No WoW, user PC, actual saved variables, deployment or production action.
+
+## Independent review correction, V2
+Independent source-backed review found red cancellation replay after roster, loading and option transitions, and replay after acceptance/abandon. Reproduced six actual native event cases before edit. Tombstones now remain 12 seconds independently of active scope, including temporary roster absence. At most 8 tokens per sender and 64 total; saturation refuses further receipts rather than evicting evidence, and queues no acceptance on that receipt.
+
+Pinned native QuestFrame.lua also sets frame.autoQuest separately from the native function and temporarily disables acceptance while native description fades. Reproduced direct calls despite frame autoQuest and missed genuine fade. V2 positively rejects ordinary or opaque frame autoQuest and retries only stock fading=1, still within the original 3-second receipt, a maximum of seven reads. Permanently disabled buttons remain manual. No direct native permission bypass.
+
+V2 actual source SHA256 a8d33f66cf8f1bec715b98c2c3ecf99803f58b30d74f2de3f117e0f036c06146. After all edits, reset all five independent families: 66 positive/adversarial checks pass, tests/results-v2.txt. Historical initial candidate source archived for red reproduction only under tests/pre-replay-fix-NexusSharedQuests.lua, not runtime.
+
+## Defensive item/opaque interruption, V3
+Independent review found an unusual adapter ordering: existing intent, native item detail, no intervening QUEST_FINISHED, then ordinary native detail. Native stock normally closes that item quest, but the defensive gate must not rely on that close event. Item and secret/opaque detail now discard all live intents, without deleting any replay tombstone. Three prior red cases (item, opaque, same receipt replay) now zero accept attempts; a new matching receipt after the interruption still accepts. All 70 full-reset checks green in tests/results-v3.txt; source SHA256 210744cf029449689491f85c7cc79bb96a38d3dbcdd5cdb6914cda9d8638602f. Lua5.1 compile passes.

@@ -173,6 +173,7 @@ local function updateState()
     if AT.RefreshQuests then AT.RefreshQuests() end
     if AT.RefreshQuestMenuLifecycle then AT.RefreshQuestMenuLifecycle() end
     if AT.RefreshQuestPartySync then AT.RefreshQuestPartySync() end
+    if AT.RefreshNexusSharedQuestAcceptance then AT.RefreshNexusSharedQuestAcceptance() end
     if AT.RefreshTargetMacro then AT.RefreshTargetMacro() end
     if AT.RefreshPortrait then AT.RefreshPortrait() end
     if AT.RefreshQuestRoute then AT.RefreshQuestRoute() end
@@ -718,6 +719,10 @@ local function buildPanel()
                 if AT.RefreshGatherer then AT.RefreshGatherer(key=="gathererEnabled") end
                 refreshPanel(); return
             end
+            if key=="nexusAutoAcceptShared" then
+                if AT.RefreshNexusSharedQuestAcceptance then AT.RefreshNexusSharedQuestAcceptance() end
+                refreshPanel();return
+            end
             if key=="rankQuestLocked" then refreshPanel();return end
             if key == "characterGearILVL" or key == "characterShowEnchants" then
                 if AT.RefreshCharacterGear then AT.RefreshCharacterGear() end
@@ -1203,8 +1208,8 @@ local function buildPanel()
     xpSlider("xpMeterWidth","XP bar width",-266,26,320,1600,840," px","Set the fill width before scaling. The meter fits the screen.")
     xpSlider("xpMeterHeight","XP bar height",-266,305,12,64,28," px","Set the fill height independently of the text.")
     xpSlider("xpMeterScale","XP bar scale",-309,26,50,200,100,"%","Scale the entire meter, including both text lines.")
-    option(general,"groupEscortConfirm","Confirm group escort quests",-524,
-        "Ask Yes or No before starting escort or group-event quests from the normal quest Accept button. Uncataloged group offers are also confirmed. On by default.",305,245)
+    option(general,"groupEscortConfirm","Escort and event quest warnings",-524,
+        "Warn about escort, scripted event, and verified encounter quests, including solo offers. In a group, ask before accepting eligible or uncataloged group offers. Native party-start invitations stay manual. On by default.",305,245)
     option(general,"dungeonFinderTools","Enable LFG Filters",-494,
         "Show NQT's role, class, search and zone filters beside Group Finder for dungeons and raids. Turn off to use Blizzard's results alone.",305,245)
     option(gather,"gathererEnabled","Enable Gatherer",-20,
@@ -1334,6 +1339,8 @@ local function buildPanel()
         "Calculate and display walking routes on the minimap and world map. Off stops route processing and clears its working cache without changing automatic quest selection.\nWoW Forever 71427: open the Stock map and use /at routepin for a visible waypoint in your current Badlands or Azshara zone.\nWoW Forever 71542: limited outdoor Stormwind paths for new Blizzard pins and selected quests. Approach lines stop before an unverified final walk. Stock Stormwind pins stay until cleared manually.")
     rankOption(rankLeft, 6, "showQuestFlightAdvice", "Suggest flights and ferries",
         "On the world map, suggest learned flights and supported ferry crossings for the current destination. Open the native flight map to learn connections. Never books or boards transport.")
+    rankOption(rankLeft, 7, "nexusAutoAcceptShared", "Accept all Shared Quests from Nexus",
+        "Accept eligible ordinary shared quests from a current party member using Nexus Quest sharing. Both clients need the matching NQT update. Other shares, escorts/group-start, PvP and unavailable or blocked native prompts still need your click.")
     rankOption(rankRight, 1, "questPartyProgress", "Quest Party Progress",
         "Show the party progress Blizzard reports on hover, and keep shared quests visible while a party member still needs objectives.")
     rankOption(rankRight, 2, "rankQuestPartyAnnouncements", "Announce quest completion in party chat",

@@ -1,0 +1,45 @@
+PASS nexus-normal-actual attempts=1 accepted=1
+PASS nexus-sleebo-actual attempts=0 accepted=0
+PASS nexus-escort-actual attempts=0 accepted=0
+PASS nexus-walton-actual attempts=0 accepted=0
+PASS nexus-native-group-actual attempts=0 accepted=0
+PASS exact final merged 26 developer lifecycle + 13 independent (8 original, 5 fresh) + 5 actual Nexus classifier integrations
+PASS	accepted-cancel	0	
+PASS	auto-protected	1	Scripted event quest started: Rock 'em and Sock 'em. Stay ready; the scripted event may begin immediately.
+PASS	disabled	0	
+PASS	escort-solo	1	Escort quest: Rescue OOX-17/TN!. Be ready before accepting.
+PASS	finished-native-escort	0	
+PASS	invite-duplicate	2	Scripted event quest: Rock 'em and Sock 'em. Make sure your group is ready before accepting. | Escort quest: Rescue OOX-17/TN!. Make sure your group is ready before accepting.
+PASS	late-objective	2	Escort quest started: Native event fixture. Stay with and protect the escort. | Escort quest started: Native event fixture. Stay with and protect the escort.
+PASS	late-solo-detail	1	Scripted event quest: Rock 'em and Sock 'em. Be ready before accepting.
+PASS	manual-confirm	2	Scripted event quest: Rock 'em and Sock 'em. Make sure your group is ready before accepting. | Scripted event quest: Rock 'em and Sock 'em. Make sure your group is ready before accepting.
+PASS	mixed-native-escort	1	Escort quest started: Native mixed escort. Stay with and protect the escort.
+PASS	native-event	0	
+PASS	native-normal	0	
+PASS	normal-sleebo	0	
+PASS	ordinary-invite	0	
+PASS	ordinary-report-offer	0	
+PASS	signed-event-overrides-generic	1	Scripted event quest started: Rock 'em and Sock 'em. Stay ready; the scripted event may begin immediately.
+PASS	sleebo-accept	1	Scripted event quest started: Rock 'em and Sock 'em. Stay ready; the scripted event may begin immediately.
+PASS	sleebo-group	1	Scripted event quest: Rock 'em and Sock 'em. Make sure your group is ready before accepting.
+PASS	sleebo-invite	1	Scripted event quest: Rock 'em and Sock 'em. Make sure your group is ready before accepting.
+PASS	sleebo-solo	1	Scripted event quest: Rock 'em and Sock 'em. Be ready before accepting.
+PASS	three-ordinary-interactions	0	
+PASS	unknown-native-invite	1	Group quest invitation: New native group quest. Make sure your group is ready before accepting.
+PASS	unknown-native-invite-opaque	0	
+PASS	walton-exact-solo	1	Encounter quest: Unwelcome Guests. Be ready before accepting.
+PASS	walton-group-manual	1	Encounter quest: Unwelcome Guests. Make sure your group is ready before accepting.
+PASS	walton-mismatched-evidence	0	
+PASS	escort-localized-protected	2
+PASS	event-offer-lifecycle	3
+PASS	foreign-accept-handler	1
+PASS	manual-consent-retirement	1
+PASS	native-category-invite	1
+PASS	native-objective-accessibility	1
+PASS	opaque-known-invitation	1
+PASS	ordinary-accept-path	0
+PASS	ordinary-campfire-event	0
+PASS	ordinary-report-event	0
+PASS	protected-invite-sequence	3
+PASS	walton-battle-offer	1
+PASS	walton-exact-identity-chain	1
