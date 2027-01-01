@@ -1,0 +1,6 @@
+PASS	own-ready-leave-restart-wire	119	74	36	31	13	3	35	1	4	4
+PASS	instance-party-channel-switch	145	85	36	26	24	4	37	2	2	2
+PASS	native-only-no-prefix	0	0	0	0	0	0	0	0	0	0
+PASS	own-same-frame-with-foreign	74	44	24	22	12	2	19	1	1	1
+PASS	foreign-does-not-refresh-peer-cache	9	5	0	1	1	1	5	0	0	0
+PASS	own-prefix-matching-case	74	43	24	19	12	2	20	1	1	1

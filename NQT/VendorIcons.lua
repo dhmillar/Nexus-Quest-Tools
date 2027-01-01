@@ -1872,6 +1872,10 @@ local function deferQuestCursor(delay)
     if cursorTimers[delay]==receipt and (not ok or not plain(result) or result==false) then cursorTimers[delay]=nil end
 end
 queueQuestCursor=function(settle)
+    -- Both the stock hook and cursor reconciliation refuse combat.
+    -- Retain existing receipts and pending precombat work; the existing
+    -- PLAYER_REGEN_ENABLED wake reconciles the current native cursor.
+    if safe(InCombatLockdown)==true then return end
     watchStockQuestCursor()
     if not questCursorBuild() and not next(questCursorReceipts) and not platerQuestReceipt
         or not (C_Timer and type(C_Timer.After)=="function") then return end

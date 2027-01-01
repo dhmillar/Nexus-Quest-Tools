@@ -1,0 +1,6 @@
+PASS	friendly-vendor-during-combat	14	17	31	2	6	5	2	0	3	0	0	0	2	1
+PASS	gamepad-then-mouse-after-combat	14	18	27	6	9	3	2	0	1	0	1	0	1	1
+PASS	cursor-changed-in-combat	22	27	29	14	22	3	2	0	1	0	2	0	1	1
+PASS	cold-world-combat-then-enter	15	20	27	6	9	2	1	0	1	0	1	0	1	1
+PASS	current-ordinary-nil-lockdown	14	17	27	6	9	3	2	0	1	0	1	0	1	1
+PASS	native-turnin-art	12	15	26	6	9	2	1	0	1	0	1	0	1	1

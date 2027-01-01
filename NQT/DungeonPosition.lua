@@ -2219,6 +2219,11 @@ do
         if deathInstance~=id then defeatedByName,deathInstance={},id end
     end
     local function observeBossDeath(event,arg1,arg2,arg5)
+        -- Friendly health/flag floods cannot supply a boss death receipt.
+        -- Check the same existing identity predicate before native context.
+        if (event=="UNIT_HEALTH" or event=="UNIT_FLAGS") and
+            (not usable(arg1,"string") or (arg1~="target" and not allowedToken(arg1)
+                and not arg1:match("^boss%d$"))) then return end
         local dungeon,id=context()
         if not dungeon then return end
         enterDeathScope(id)
@@ -3047,17 +3052,21 @@ do
                 end
             end
             if not AT.db or not AT.db.bossAutoMark then return end
+            if event=="RAID_TARGET_UPDATE" then markRevision=markRevision+1 end
+            if event=="UNIT_TARGET" and (not usable(arg1,"string")
+                or not (arg1:match("^party%d$") or arg1:match("^raid%d+$"))) then return end
+            -- Death, target, nameplate and marker witnesses have already
+            -- been processed. The macro editor is a no-op in combat, and
+            -- PLAYER_REGEN_ENABLED is the existing lawful reconciliation.
+            if safe(InCombatLockdown)==true then return end
             if event=="NAME_PLATE_UNIT_REMOVED" or event=="NAME_PLATE_UNIT_ADDED"
                 or event=="PLAYER_TARGET_CHANGED" or event=="UNIT_TARGET" then
                 local _,id=context()
-                if event=="UNIT_TARGET" and (not usable(arg1,"string")
-                    or not (arg1:match("^party%d$") or arg1:match("^raid%d+$"))) then return end
-                if id and #factRoster(id)>0 and safe(InCombatLockdown)~=true and AT.RefreshBossActionBar then
+                if id and #factRoster(id)>0 and AT.RefreshBossActionBar then
                     AT.RefreshBossActionBar()
                 end
             end
-            if event=="RAID_TARGET_UPDATE" then markRevision=markRevision+1 end
-            if event=="RAID_TARGET_UPDATE" and safe(InCombatLockdown)~=true then
+            if event=="RAID_TARGET_UPDATE" then
                 -- The action-bar body is prepared between presses. Rebuild
                 -- on WoW's marker-change event, not the delayed scan timer.
                 if AT.RefreshBossActionBar then AT.RefreshBossActionBar() end
@@ -3067,7 +3076,7 @@ do
             queued=true
             local function update()
                 queued=nil
-                if canMark() and AT.RefreshBossActionBar then AT.RefreshBossActionBar() end
+                if canMark() and safe(InCombatLockdown)~=true and AT.RefreshBossActionBar then AT.RefreshBossActionBar() end
             end
             if C_Timer and C_Timer.After then C_Timer.After(.12,update) else update() end
         end)

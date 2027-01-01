@@ -1,0 +1,8 @@
+PASS	default-off	0	0	0	0	0	0	0
+PASS	living-health-then-zero	8	8	2	2	2	0	16
+PASS	kill-receipt-party	4	4	0	1	1	0	7
+PASS	kill-receipt-unit	4	4	0	1	1	0	7
+PASS	unsuccessful-encounter	4	4	0	1	1	0	7
+PASS	native-roster-party-target-after-combat	3	3	0	1	1	0	8
+PASS	unknown-lockdown-then-combat-then-open	3	3	0	2	2	0	11
+PASS	positive-enemy-nameplate-storm	123	123	121	1	1	0	127

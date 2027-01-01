@@ -859,6 +859,11 @@ local function census(force)
 end
 
 local function onSyncEvent(_,event,a,b,c,d)
+    -- CHAT_MSG_ADDON is shared with unrelated addons. An ordinary
+    -- non-NQT prefix owns no sync, roster or quest-recovery work.
+    -- Preserve the existing path for our prefix and unreadable payloads;
+    -- genuine native quest/roster events still own timer recovery.
+    if event=="CHAT_MSG_ADDON" and is(a,"string") and a~=PREFIX then return end
     if event=="GROUP_ROSTER_UPDATE" or event=="PLAYER_ENTERING_WORLD" then
         if event=="PLAYER_ENTERING_WORLD" then localWatchDirty={};localPublishedHeld=nil end
         AT.RefreshQuestPartySync(true,event=="PLAYER_ENTERING_WORLD")

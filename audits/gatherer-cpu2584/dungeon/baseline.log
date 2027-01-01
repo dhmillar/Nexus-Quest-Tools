@@ -1,0 +1,10 @@
+PASS	friendly-combat-storm	1200	1200	0	120	120	0	120
+PASS	boss-death-combat	4	4	1	2	2	0	5
+PASS	target-death-combat	4	4	1	1	1	0	4
+PASS	nameplate-death-combat	6	6	1	1	1	0	6
+PASS	party-target-positive	4	4	0	3	2	0	9
+PASS	mark-positive	7	7	0	6	3	0	18
+PASS	combat-entry-before-queued-timer	3	3	0	2	2	0	5
+PASS	unknown-combat-preserves-retry	3	3	0	2	2	0	5
+PASS	opaque-unit-payload	1	1	0	1	1	0	1
+PASS	outside-dungeon-events-removed	3	1	0	0	1	0	1

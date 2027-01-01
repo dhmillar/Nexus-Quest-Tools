@@ -1,0 +1,7 @@
+PASS INDEPENDENT10H	direct-independent-opaque
+PASS INDEPENDENT10H	fallback-independent-opaque
+PASS INDEPENDENT10H	positive-guid-mismatch
+PASS INDEPENDENT10H	stale-negative-then-unavailable
+PASS INDEPENDENT10H	rebind-uncomparable-cursors
+PASS INDEPENDENT10H	fallback-ambiguous
+PASS INDEPENDENT10H	fallback-profession-denied

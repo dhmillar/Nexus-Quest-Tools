@@ -1,0 +1,43 @@
+FAIL art-refusal-direct-host-then-alias-missing [string "<python>"]:193: no marker
+stack traceback:
+	[string "<python>"]:296: in main chunk
+	[string "<python>"]:263: in function 'seen'
+	[string "<python>"]:193: in function 'exact'
+	[C]: in function 'assert'
+FAIL cursor-refusal-direct-host-then-alias-missing [string "<python>"]:193: no marker
+stack traceback:
+	[string "<python>"]:299: in main chunk
+	[string "<python>"]:263: in function 'seen'
+	[string "<python>"]:193: in function 'exact'
+	[C]: in function 'assert'
+FAIL unlearned-herb-while-mining-known [string "<python>"]:193: no marker
+stack traceback:
+	[string "<python>"]:302: in main chunk
+	[string "<python>"]:263: in function 'seen'
+	[string "<python>"]:193: in function 'exact'
+	[C]: in function 'assert'
+FAIL retired-pending-direct-stale-census [string "<python>"]:276: removed/unadmitted object visible
+stack traceback:
+	[string "<python>"]:305: in main chunk
+	[string "<python>"]:276: in function 'blank'
+	[C]: in function 'assert'
+FAIL pending-two-eligible-hosts-ambiguity [string "<python>"]:193: no marker
+stack traceback:
+	[string "<python>"]:316: in main chunk
+	[string "<python>"]:263: in function 'seen'
+	[string "<python>"]:193: in function 'exact'
+	[C]: in function 'assert'
+FAIL pending-direct-parent-hide-and-restore [string "<python>"]:193: no marker
+stack traceback:
+	[string "<python>"]:320: in main chunk
+	[string "<python>"]:263: in function 'seen'
+	[string "<python>"]:193: in function 'exact'
+	[C]: in function 'assert'
+FAIL pending-direct-overflow-add-remove [string "<python>"]:276: removed/unadmitted object visible
+stack traceback:
+	[string "<python>"]:324: in main chunk
+	[string "<python>"]:276: in function 'blank'
+	[C]: in function 'assert'
+PASS GATHERER V14 FRESH	pending-direct-world-reset
+STATIONARY	700	800	100	4
+PASS GATHERER V14 FRESH	stationary-direct-repeated-reads

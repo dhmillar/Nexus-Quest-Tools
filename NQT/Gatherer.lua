@@ -1556,8 +1556,9 @@ local function GetNamePlate(unit)
 end
 local function SoftTargetExists()
     local isUnit,isObject=SafeCall(UnitExists,SOFT),SafeCall(UnitIsGameObject,SOFT)
-    if isUnit==true or isObject==true then return true end
-    if isUnit==false and isObject==false then return false end
+    if isUnit==true or isObject==true then return true,isUnit,isObject end
+    if isUnit==false and isObject==false then return false,isUnit,isObject end
+    return nil,isUnit,isObject
 end
 -- Direct-first. An independently exposed ordinary game-object
 -- nameplate is a valid drawing host in its own right, not evidence of
@@ -1600,6 +1601,10 @@ end
 -- current object may displace an unproven observation when capacity is
 -- reached; no hidden identity or intended marker is inferred.
 function world.remember(unit,positive)
+    if world.pendingDirect and world.pendingDirect[unit]=="retired" then return false end
+    if positive and world.pendingDirectOverflow and not world.pendingDirectAdmitted[unit] then return false end
+    if world.transitionRemoved and world.transitionRemoved[unit] then return false end
+    if positive and world.transitionOverflow and not (world.transitionAdmitted and world.transitionAdmitted[unit]) then return false end
     local gameObject=positive and true or SafeCall(UnitIsGameObject,unit)
     if gameObject==false and SafeCall(UnitExists,unit)==true then
         if world.activeUnits[unit] then world.activeUnits[unit]=nil;world.count=world.count-1 end
@@ -1661,17 +1666,16 @@ function world.seedVisibleObjects()
 end
 local function resolveTarget()
     world.borrowed=nil
-    local exists=SoftTargetExists()
+    local exists,softUnit,softObject=SoftTargetExists()
     if exists==false then world.pendingSoft=nil;world.hostReason="no-soft-target";return nil end
+    if softObject~=true and softUnit==true then world.pendingSoft=nil;world.hostReason="direct-non-object";return nil end
     local plate=GetNamePlate(SOFT)
-    local softObject=SafeCall(UnitIsGameObject,SOFT)
     if plate and softObject==true then
         local pending=world.pendingRebind
         if pending and pending.plate==plate and not pending.added then world.seedVisibleObjects() end
         world.hostReason="direct";return SOFT,plate
     end
-    if softObject~=true and SafeCall(UnitExists,SOFT)==true then world.pendingSoft=nil;world.hostReason="direct-non-object";return nil end
-    if plate and softObject==nil and SafeCall(UnitExists,SOFT)~=true and world.validHost(plate,SOFT) and method(plate,"IsVisible")==true then
+    if plate and softObject==nil and softUnit~=true and world.validHost(plate,SOFT) and method(plate,"IsVisible")==true then
         local provider=C_NamePlate;local getter=skillField(provider,"GetNamePlateForUnit")
         local u=method(plate,"GetUnit")
         local old=world.pendingSoft;local identity=world.directMismatch;local typed=world.directCursorMismatch
@@ -1766,6 +1770,18 @@ end
 -- distinct game-object token from the direct soft lookup, an ADD event,
 -- or an ordinary census must independently prove current ownership.
 function world.removalBlocks(p,u)
+    if world.pendingDirect then
+        local token=u==SOFT and plateToken(p) or u
+        if world.pendingDirect[u]=="retired" or token and world.pendingDirect[token]=="retired" then return true end
+        if world.pendingDirectOverflow and (not token or not world.pendingDirectAdmitted[token]) then return true end
+    end
+    local transition=world.transitionRemoved
+    if transition or world.transitionOverflow then
+        local token=u
+        if u==SOFT then token=plateToken(p) end
+        if transition and (transition[u] or token and transition[token]) then return true end
+        if world.transitionOverflow and (not token or not world.transitionAdmitted or not world.transitionAdmitted[token]) then return true end
+    end
     local removed=world.removed
     if not removed then return false end
     local token=plateToken(p)
@@ -1891,25 +1907,84 @@ function world.reset()
     world.epoch=(world.epoch or 0)+1
     Release()
     world.activeUnits,world.count={},0
+    world.pendingDirect=nil;world.pendingDirectCount=0;world.pendingDirectOverflow=nil;world.pendingDirectAdmitted=nil;world.pendingDirectAdmittedCount=0
+    world.loading=nil;world.transitionRemoved=nil;world.transitionRemovedCount=0
+    world.transitionOverflow=nil;world.transitionAdmitted=nil;world.transitionAdmittedCount=0
     world.removed,world.retarget,world.censusDone=nil,nil,nil
     world.pendingRebind=nil;world.pendingSoft=nil;world.rebindCheck=nil;world.directMismatch=nil;world.directCursorMismatch=nil;world.borrowed=nil
     world.censusAttempts,world.censusAt=nil,nil
     world.censusProvider,world.censusGetter,world.censusPositive,world.censusRearm,world.censusEpoch=nil,nil,nil,nil,nil
 end
+function world.admitTransition(unit)
+    local admitted=world.transitionAdmitted
+    if not admitted or admitted[unit] or not world.activeUnits[unit] then return end
+    if world.transitionAdmittedCount>=128 then
+        for other in pairs(admitted) do
+            if not world.activeUnits[other] and SafeCall(UnitIsGameObject,other)~=true then
+                admitted[other]=nil;world.transitionAdmittedCount=world.transitionAdmittedCount-1;break
+            end
+        end
+    end
+    if world.transitionAdmittedCount<128 then admitted[unit]=true;world.transitionAdmittedCount=world.transitionAdmittedCount+1 end
+end
 function world.change(unit,add)
     world.epoch=(world.epoch or 0)+1
     if add then
-        world.remember(unit,false)
+        if world.pendingDirect and world.pendingDirect[unit] then
+            world.pendingDirect[unit]=nil;world.pendingDirectCount=world.pendingDirectCount-1
+        end
+        local transition=world.transitionRemoved
+        if transition and transition[unit] then
+            transition[unit]=nil;world.transitionRemovedCount=world.transitionRemovedCount-1
+            if not world.loading and world.transitionRemovedCount==0 then world.transitionRemoved=nil end
+        end
+        local observed=world.remember(unit,false)
+        if observed and world.transitionOverflow and not world.loading then world.admitTransition(unit) end
+        if observed and world.pendingDirectOverflow and not world.pendingDirectAdmitted[unit] then
+            if world.pendingDirectAdmittedCount>=128 then
+                for other in pairs(world.pendingDirectAdmitted) do
+                    if not world.activeUnits[other] and SafeCall(UnitIsGameObject,other)~=true then
+                        world.pendingDirectAdmitted[other]=nil;world.pendingDirectAdmittedCount=world.pendingDirectAdmittedCount-1;break
+                    end
+                end
+            end
+            if world.pendingDirectAdmittedCount<128 then
+                world.pendingDirectAdmitted[unit]=true;world.pendingDirectAdmittedCount=world.pendingDirectAdmittedCount+1
+            end
+        end
         local pending=world.pendingRebind
         if pending and pending.token==unit then pending.added=true end
         if world.removed and world.removed.unit==unit then world.removed=nil end
     else
+        if world.pendingDirect and world.pendingDirect[unit] then world.pendingDirect[unit]="retired" end
+        if world.pendingDirectAdmitted and world.pendingDirectAdmitted[unit] then
+            world.pendingDirectAdmitted[unit]=nil;world.pendingDirectAdmittedCount=world.pendingDirectAdmittedCount-1
+        end
+        local admitted=world.transitionAdmitted
+        if admitted and admitted[unit] then admitted[unit]=nil;world.transitionAdmittedCount=world.transitionAdmittedCount-1 end
+        if world.loading and world.transitionRemoved then
+            local object=SafeCall(UnitIsGameObject,unit)
+            local known=world.activeUnits[unit] or object==true
+            if known or object~=false or SafeCall(UnitExists,unit)~=true then
+                local retired=world.transitionRemoved
+                if retired[unit] then
+                    if known then retired[unit]="known" end
+                else
+                    if known and world.transitionRemovedCount>=128 then
+                        for other,value in pairs(retired) do
+                            if value=="pending" then retired[other]=nil;world.transitionRemovedCount=world.transitionRemovedCount-1;break end
+                        end
+                        if world.transitionRemovedCount>=128 then world.transitionOverflow=true end
+                    end
+                    if world.transitionRemovedCount<128 then retired[unit]=known and "known" or "pending";world.transitionRemovedCount=world.transitionRemovedCount+1 end
+                end
+            end
+        end
         if world.activeUnits[unit] then
             world.activeUnits[unit]=nil;world.count=world.count-1
         end
         local r=world.receipt
-        local plate=GetNamePlate(unit)
-        if r and (r.unit==unit or r.token==unit or r.plate==plate) then
+        if r and (r.unit==unit or r.token==unit or r.plate==GetNamePlate(unit)) then
             world.removed={unit=unit,plate=r.plate}
             Release()
         end
@@ -2150,6 +2225,14 @@ local function Present(plate,unit,category,state)
     world.retarget=nil
     world.pendingSoft=nil;world.rebindCheck=nil;world.directMismatch=nil;world.directCursorMismatch=nil
     world.receipt={unit=unit,plate=plate,token=plateToken(plate),category=category}
+    local token=world.receipt.token
+    if token and world.pendingDirect and world.pendingDirect[token]=="observed" then
+        world.pendingDirect[token]=nil;world.pendingDirectCount=world.pendingDirectCount-1
+    end
+    if unit==SOFT and token and not world.activeUnits[token] and SafeCall(UnitIsGameObject,token)==true and GetNamePlate(token)==plate
+        and world.validHost(plate,token) and plateToken(plate)==token and not world.removalBlocks(plate,token) then
+        world.remember(token,true)
+    end
     world.activeRoot,activePlate,activeUnit,activeStyle=marker,plate,unit,style
     return true
 end
@@ -2163,6 +2246,30 @@ local function Decide()
     local u,p,category,blocked=resolveTarget()
     if not u or not p then return end
     if not current(u,p) then world.hostReason=world.hostReason.."-host-rejected";return end
+    -- Retain only a currently visible independently verified ordinary
+    -- native token, even if the cursor/profession/art is not ready yet.
+    -- Fallback must still freshly classify and validate the object.
+    if u==SOFT and epoch==world.epoch then
+        local token=plateToken(p)
+        if token and not (world.receipt and world.receipt.plate==p and world.receipt.token==token)
+            and not (world.pendingDirect and world.pendingDirect[token]) and SafeCall(UnitIsGameObject,token)==true and GetNamePlate(token)==p
+            and world.validHost(p,token) and method(p,"IsVisible")==true and plateToken(p)==token
+            and not world.removalBlocks(p,token) and epoch==world.epoch then
+            if (world.pendingDirectCount or 0)<128 and world.remember(token,true) then
+                world.pendingDirect=world.pendingDirect or {}
+                if not world.pendingDirect[token] then world.pendingDirectCount=(world.pendingDirectCount or 0)+1 end
+                world.pendingDirect[token]="observed"
+            elseif (world.pendingDirectCount or 0)>=128 and not world.pendingDirectOverflow then
+                world.pendingDirectOverflow=true;world.pendingDirectAdmitted={};world.pendingDirectAdmittedCount=0
+                for established in pairs(world.activeUnits) do
+                    if world.pendingDirect[established]~="retired" then
+                        world.pendingDirectAdmitted[established]=true;world.pendingDirectAdmittedCount=world.pendingDirectAdmittedCount+1
+                    end
+                end
+            end
+        end
+        if epoch~=world.epoch then return end
+    end
     world.stage="not-eligible-category"
     if not category then category,blocked=world.classify(u) end
     if not category or epoch~=world.epoch then return end
@@ -2463,9 +2570,16 @@ function AT.InitGatherer()
         elseif event=="PLAYER_LOGOUT" then
             inWorld=false;world.reset();clearUpdateRetry();syncUpdate(false,true);restore();return
         elseif event=="PLAYER_LEAVING_WORLD" then
-            inWorld=false;world.reset();clearUpdateRetry();hide();return
+            inWorld=false;world.reset();world.loading=true;world.transitionRemoved={};clearUpdateRetry();hide();return
         elseif event=="PLAYER_ENTERING_WORLD" then
-            inWorld=true;world.reset();AT.RefreshGatherer();return
+            local arrivals=world.loading and world.activeUnits or nil
+            local retired,count=world.loading and world.transitionRemoved or nil,world.transitionRemovedCount
+            local overflow=world.loading and world.transitionOverflow
+            inWorld=true;world.reset()
+            if retired and count>0 then world.transitionRemoved,world.transitionRemovedCount=retired,count end
+            if overflow then world.transitionOverflow=true;world.transitionAdmitted={} end
+            if arrivals then for u in pairs(arrivals) do if world.remember(u,false) and overflow then world.admitTransition(u) end end end
+            AT.RefreshGatherer();return
         elseif event=="PLAYER_REGEN_ENABLED" or event=="INPUT_DEVICE_INTERFACE_TRANSITION" then
             AT.RefreshGatherer();return
         elseif event=="PLAYER_REGEN_DISABLED" then hide()

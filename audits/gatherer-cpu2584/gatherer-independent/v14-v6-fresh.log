@@ -1,0 +1,9 @@
+PASS GATHERER V6 FRESH	borrowed-direct-census-cold
+PASS GATHERER V6 FRESH	borrowed-positive-ordinary-npc
+PASS GATHERER V6 FRESH	borrowed-protected-host-combat
+PASS GATHERER V6 FRESH	borrowed-forbidden-before-first-proof
+PASS GATHERER V6 FRESH	borrowed-known-identity-mismatch
+PASS GATHERER V6 FRESH	borrowed-lost-soft-receipt-during-cursor
+PASS GATHERER V6 FRESH	startup-getter-generation-swap
+PASS GATHERER V6 FRESH	full-disable-getter-generation-swap
+PASS GATHERER V6 FRESH	deferred-restore-getter-generation-swap

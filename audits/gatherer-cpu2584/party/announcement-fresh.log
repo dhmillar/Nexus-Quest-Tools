@@ -1,0 +1,9 @@
+PASS ANNOUNCEMENTS2583	unwatched-native-log-ready
+PASS ANNOUNCEMENTS2583	dialog-only-no-credit
+PASS ANNOUNCEMENTS2583	solo-join-ready-baseline
+PASS ANNOUNCEMENTS2583	ready-reload-no-reannounce
+PASS ANNOUNCEMENTS2583	two-objective-last-ready
+PASS ANNOUNCEMENTS2583	watch-progress-with-setting-off
+PASS ANNOUNCEMENTS2583	actual-reaccept-repeatable
+PASS ANNOUNCEMENTS2583	ready-zero-count-interaction
+PASS ANNOUNCEMENTS2583	ready-without-objective-list

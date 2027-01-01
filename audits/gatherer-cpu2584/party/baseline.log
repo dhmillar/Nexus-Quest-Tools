@@ -1,0 +1,10 @@
+PASS	foreign-addon-storm	600	600	360	600	0	0	0	0	0	0
+PASS	foreign-then-own-progress	64	48	24	30	3	3	19	0	2	2
+PASS	own-wrong-channel-and-sender	83	50	24	21	12	2	21	1	1	1
+PASS	ordinary-native-quest-log	37	21	12	3	8	1	9	1	0	0
+PASS	lost-bag-timer-genuine-wake	83	47	24	6	13	2	18	1	1	0
+PASS	genuine-roster-leave-rejoin	148	87	68	48	24	4	38	2	2	2
+PASS	native-registration-audit	89	51	37	18	16	2	18	1	1	0
+PASS	opaque-prefix	75	44	24	20	12	2	20	1	1	1
+PASS	disable-reenable	117	67	72	46	23	3	27	2	1	1
+PASS	restricted-foreign-and-resume	37	21	12	3	8	1	9	1	0	0

@@ -1,0 +1,9 @@
+PASS	mixed-combat-nameplates	300	900	0	300	0	150	0	0	150	0	0	0	0	0
+PASS	quest-events-in-combat	0	120	0	0	0	0	0	0	0	0	0	0	0	0
+PASS	actual-cursor-regen	12	15	26	6	9	2	1	0	1	0	1	0	1	1
+PASS	pending-before-combat	14	19	28	6	9	3	2	0	1	0	1	0	1	1
+PASS	unknown-lockdown	14	17	27	6	9	3	2	0	1	0	1	0	1	1
+PASS	native-cursor-primary-removed	21	26	29	12	18	3	2	0	1	0	1	1	1	1
+PASS	hostile-cursor-not-hidden	11	13	26	4	4	2	1	0	1	0	0	0	1	1
+PASS	actual-native-hook-after-combat	19	22	27	14	20	3	2	0	1	0	2	0	1	1
+PASS	disabled-master	12	15	49	4	6	2	1	0	1	0	0	0	1	0

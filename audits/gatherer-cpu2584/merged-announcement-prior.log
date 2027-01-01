@@ -1,0 +1,126 @@
+PASS	settings-off	{rt7} [Patrol] Scouts slain: 3/3 - Quest complete!
+PASS	join	{rt7} [Patrol] Scouts slain: 3/3 - Quest complete! | {rt7} [Patrol] Scouts slain: 3/3 - Quest complete!
+PASS	cold-guid	{rt7} [Patrol] Scouts slain: 3/3 - Quest complete!
+PASS	cold-log	{rt7} [Patrol] Scouts slain: 3/3 - Quest complete!
+PASS	locked-login	{rt7} [Patrol] Scouts slain: 3/3 - Quest complete!
+PASS	locked-login-already-ready	{rt7} [Patrol] Scouts slain: 3/3 - Quest complete!
+PASS	mute-reopen	{rt7} [Patrol] Scouts slain: 3/3 - Quest complete!
+PASS 12 reconnect/roster replacement + settings off/on + world loading + repeat accept cycles; exactly 12 verified new announcements, no replay
+PASS 10 exclusive home/instance party category transitions with unknown roster and native chat closed, correct native channels, no raid or preexisting completion replay
+PASS 20 ordinary own/peer unit-quest-log races, 200 peer events, 100 unchanged roster wakes, 100 repeated player updates; exactly 20 new notices, no premature peer credit or paid replay
+Quest announcements: setting=on; channel=PARTY; realm=open; lockdown=open; gate=open; last event=UNIT_QUEST_LOG_CHANGED; flow=native call attempted; session queued obj=0/whole=1; pending=0; native calls=1; last call=returned (delivery unconfirmed) [PARTY].
+PASS	normal
+Quest announcements: setting=on; channel=INSTANCE_CHAT; realm=open; lockdown=open; gate=open; last event=UNIT_QUEST_LOG_CHANGED; flow=native call attempted; session queued obj=0/whole=1; pending=0; native calls=1; last call=returned (delivery unconfirmed) [INSTANCE_CHAT].
+PASS	dual-equal-size
+Quest announcements: setting=on; channel=PARTY; realm=open; lockdown=open; gate=open; last event=UNIT_QUEST_LOG_CHANGED; flow=native call attempted; session queued obj=0/whole=1; pending=0; native calls=1; last call=returned (delivery unconfirmed) [PARTY].
+PASS	dual-same-size-same
+Quest announcements: setting=on; channel=INSTANCE_CHAT; realm=open; lockdown=open; gate=open; last event=UNIT_QUEST_LOG_CHANGED; flow=native call attempted; session queued obj=0/whole=1; pending=0; native calls=1; last call=returned (delivery unconfirmed) [INSTANCE_CHAT].
+PASS	dual-smaller-home
+Quest announcements: setting=on; channel=INSTANCE_CHAT; realm=open; lockdown=open; gate=open; last event=UNIT_QUEST_LOG_CHANGED; flow=native call attempted; session queued obj=0/whole=1; pending=0; native calls=1; last call=returned (delivery unconfirmed) [INSTANCE_CHAT].
+PASS	instance-only
+Quest announcements: setting=on; channel=PARTY; realm=open; lockdown=open; gate=party identity unknown; last event=UNIT_QUEST_LOG_CHANGED; flow=event observed; session queued obj=0/whole=0; pending=0; native calls=0; last call=none [none].
+PASS	dual-unreadable-instance
+Quest announcements: setting=on; channel=PARTY; realm=open; lockdown=open; gate=open; last event=GROUP_ROSTER_UPDATE; flow=native call attempted; session queued obj=0/whole=1; pending=0; native calls=1; last call=returned (delivery unconfirmed) [PARTY].
+PASS	restriction-roster
+Quest announcements: setting=on; channel=PARTY; realm=open; lockdown=open; gate=open; last event=GROUP_ROSTER_UPDATE; flow=native call attempted; session queued obj=0/whole=2; pending=0; native calls=2; last call=returned (delivery unconfirmed) [PARTY].
+PASS	same-roster-rate
+Quest announcements: setting=on; channel=PARTY; realm=open; lockdown=open; gate=open; last event=QUEST_WATCH_UPDATE; flow=native call attempted; session queued obj=0/whole=1; pending=0; native calls=1; last call=returned (delivery unconfirmed) [PARTY].
+PASS	restrict-at-start
+Quest announcements: setting=on; channel=PARTY; realm=open; lockdown=open; gate=open; last event=ADDON_RESTRICTION_STATE_CHANGED; flow=native call attempted; session queued obj=0/whole=1; pending=0; native calls=1; last call=returned (delivery unconfirmed) [PARTY].
+PASS	blocked-paid-unknown
+Quest announcements: setting=on; channel=PARTY; realm=open; lockdown=open; gate=open; last event=ADDON_RESTRICTION_STATE_CHANGED; flow=event observed; session queued obj=0/whole=0; pending=0; native calls=0; last call=none [none].
+PASS	blocked-paid-prior-ready
+Quest announcements: setting=on; channel=PARTY; realm=open; lockdown=open; gate=open; last event=ADDON_RESTRICTION_STATE_CHANGED; flow=event observed; session queued obj=0/whole=0; pending=0; native calls=0; last call=none [none].
+PASS	blocked-paid-accepting
+Quest announcements: setting=on; channel=PARTY; realm=open; lockdown=open; gate=open; last event=ADDON_RESTRICTION_STATE_CHANGED; flow=event observed; session queued obj=0/whole=0; pending=0; native calls=0; last call=none [none].
+PASS	blocked-paid-accepting-blocked
+Quest announcements: setting=on; channel=PARTY; realm=open; lockdown=open; gate=open; last event=ADDON_RESTRICTION_STATE_CHANGED; flow=baseline; session queued obj=0/whole=0; pending=0; native calls=0; last call=none [none].
+PASS	blocked-paid-cold
+Quest announcements: setting=on; channel=PARTY; realm=open; lockdown=open; gate=open; last event=ADDON_RESTRICTION_STATE_CHANGED; flow=baseline; session queued obj=0/whole=1; pending=0; native calls=0; last call=none [none].
+PASS	blocked-paid-changed-audience
+Quest announcements: setting=on; channel=PARTY; realm=open; lockdown=open; gate=open; last event=ADDON_RESTRICTION_STATE_CHANGED; flow=event observed; session queued obj=0/whole=0; pending=0; native calls=0; last call=none [none].
+PASS	blocked-paid-unknown-audience
+Quest announcements: setting=on; channel=PARTY; realm=open; lockdown=open; gate=open; last event=ADDON_RESTRICTION_STATE_CHANGED; flow=event observed; session queued obj=0/whole=1; pending=0; native calls=0; last call=none [none].
+PASS	blocked-paid-provider
+Quest announcements: setting=on; channel=PARTY; realm=open; lockdown=open; gate=open; last event=ADDON_RESTRICTION_STATE_CHANGED; flow=event observed; session queued obj=0/whole=0; pending=0; native calls=0; last call=none [none].
+PASS	blocked-paid-opaque
+Quest announcements: setting=on; channel=PARTY; realm=open; lockdown=open; gate=open; last event=ADDON_RESTRICTION_STATE_CHANGED; flow=event observed; session queued obj=0/whole=0; pending=0; native calls=0; last call=none [none].
+PASS	blocked-paid-zero
+Quest announcements: setting=on; channel=PARTY; realm=open; lockdown=open; gate=open; last event=ADDON_RESTRICTION_STATE_CHANGED; flow=event observed; session queued obj=0/whole=0; pending=0; native calls=0; last call=none [none].
+PASS	blocked-paid-removed
+PASS	blocked-paid-queued-loading
+PASS	blocked-paid-queued-loading-changed-party
+PASS	blocked-paid-queued-loading-provider
+PASS	blocked-paid-queued-loading-clock
+PASS	blocked-paid-queued-loading-reacquired
+PASS	blocked-paid-queued-loading-gate
+PASS	same-members-reordered
+PASS	new-party-queue-retire
+PASS	lost-native-pacing
+PASS	restriction-after-queue
+PASS	explicit-refusal
+PASS	mixed-queued-loading
+PASS	pending-log-paid-then-gate
+PASS	rowless-ready-paid-reorder-loading
+PASS	delayed-load-rowless-gated-paid
+PASS	control	1	{rt7} [Delivery quest] Deliver the letter: 1/1 - Quest complete!
+PASS	late-log	1	{rt7} [Delivery quest] Quest complete!
+PASS	hidden	1	{rt7} [Delivery quest] Quest complete!
+PASS	hidden-removed	1	{rt7} [Delivery quest] Quest complete!
+PASS	hidden-log-exit	1	{rt7} [Delivery quest] Quest complete!
+PASS	initial-ready	0	nil
+PASS	hidden-paused	1	{rt7} [Delivery quest] Quest complete!
+PASS	hidden-paused-removed	1	{rt7} [Delivery quest] Quest complete!
+PASS	hidden-removed-paused	1	{rt7} [Delivery quest] Quest complete!
+PASS	hidden-log-exit-paused	1	{rt7} [Delivery quest] Quest complete!
+PASS	hidden-paused-other-party	0	nil
+PASS	initial-ready-paused	0	nil
+PASS	hidden	1	{rt7} [Delivery quest] Quest complete!
+PASS	hidden-removed	1	{rt7} [Delivery quest] Quest complete!
+PASS	hidden-log-exit	1	{rt7} [Delivery quest] Quest complete!
+PASS	hidden-pending	1	{rt7} [Delivery quest] Quest complete!
+PASS	hidden-queued	3	{rt7} [Delivery quest] Quest complete!
+PASS	hidden-initial	0	nil
+PASS	hidden-reload	0	nil
+PASS	hidden-other-party	0	nil
+PASS	hidden-provider-change	0	nil
+PASS hidden first-ready then paced native paid, paid-before-removal, unrelated log/dialog and duplicate suppression
+PASS	hidden-paused	1	{rt7} [Delivery quesTOTAL 105 PASS 105 RED 0
+t] Quest complete!
+PASS native hidden watch discovery, unwatch retains held witness, coalesced log completion, paid dedupe
+PASS hidden held own-vs-peer UNIT_QUEST_LOG_CHANGED, watch/unwatch, paid dedupe
+PASS queued ready zone	control
+PASS queued ready zone	zone
+PASS queued ready zone	changed-roster
+PASS queued ready zone	ready-regressed
+PASS queued ready zone	restriction
+PASS queued ready zone	control
+PASS queued ready zone	zone
+PASS queued ready zone	duplicate
+PASS queued ready zone	changed-roster
+PASS queued ready zone	restriction
+PASS queued ready zone	reaccepted
+PASS 14 paid completions	control
+PASS 14 paid completions	zone
+PASS 14 paid completions	zone-dupe
+PASS 14 paid completions	changed-roster
+PASS 14 paid completions	restriction
+PASS 20 repeatable acceptance cycles, 80 whole quest notices; no duplicate, all paid/removal orderings, same roster reorder, 10 real loading transitions, pacing and objective-list absence
+PASS mixed loading queue/log	control
+PASS mixed loading queue/log	zone
+PASS mixed loading queue/log	zone-paid
+PASS mixed loading queue/log	changed-roster
+PASS mixed loading queue/log	restriction
+PASS mixed loading queue/log	regressed
+PASS mixed loading queue/log	bag-only
+PASS mixed loading queue/log	expired
+PASS long no-queue	control
+PASS long no-queue	zone
+PASS long no-queue	changed-roster
+PASS long no-queue	restriction
+PASS long no-queue	ready-regressed
+PASS long no-queue	expired
+PASS long no-queue	bag-only
+PASS real party-to-instance audience transition	instance
+PASS real party-to-instance audience transition	dual
+PASS 20 repeatable acceptance cycles, 80 whole quest notices; no duplicate, all paid/removal orderings, same roster reorder, 10 variable 2–30s loading transitions, 4-peer reorder, native own/log wakes, 6 restriction cycles, zero gated quest reads, pacing and objective-list absence

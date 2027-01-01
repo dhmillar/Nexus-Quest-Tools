@@ -1,0 +1,8 @@
+PASS GATHERER V13 FRESH	direct-observed-token-retained-no-add-census
+PASS GATHERER V13 FRESH	direct-observed-token-now-npc
+PASS GATHERER V13 FRESH	direct-unavailable-independent-token-proof
+PASS GATHERER V13 FRESH	direct-observed-retirement-no-census
+PASS GATHERER V13 FRESH	direct-observed-second-eligible-ambiguity
+PASS GATHERER V13 FRESH	direct-observed-recycled-host-without-add
+PASS GATHERER V13 FRESH	direct-observed-profession-lost-and-regained
+PASS GATHERER V13 FRESH	direct-observed-native-parent-fade-recover

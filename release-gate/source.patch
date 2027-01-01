@@ -1,788 +1,273 @@
+diff --git a/NQT/DungeonPosition.lua b/NQT/DungeonPosition.lua
+--- a/NQT/DungeonPosition.lua
++++ b/NQT/DungeonPosition.lua
+@@ -2219,6 +2219,11 @@
+         if deathInstance~=id then defeatedByName,deathInstance={},id end
+     end
+     local function observeBossDeath(event,arg1,arg2,arg5)
++        -- Friendly health/flag floods cannot supply a boss death receipt.
++        -- Check the same existing identity predicate before native context.
++        if (event=="UNIT_HEALTH" or event=="UNIT_FLAGS") and
++            (not usable(arg1,"string") or (arg1~="target" and not allowedToken(arg1)
++                and not arg1:match("^boss%d$"))) then return end
+         local dungeon,id=context()
+         if not dungeon then return end
+         enterDeathScope(id)
+@@ -3047,17 +3052,21 @@
+                 end
+             end
+             if not AT.db or not AT.db.bossAutoMark then return end
++            if event=="RAID_TARGET_UPDATE" then markRevision=markRevision+1 end
++            if event=="UNIT_TARGET" and (not usable(arg1,"string")
++                or not (arg1:match("^party%d$") or arg1:match("^raid%d+$"))) then return end
++            -- Death, target, nameplate and marker witnesses have already
++            -- been processed. The macro editor is a no-op in combat, and
++            -- PLAYER_REGEN_ENABLED is the existing lawful reconciliation.
++            if safe(InCombatLockdown)==true then return end
+             if event=="NAME_PLATE_UNIT_REMOVED" or event=="NAME_PLATE_UNIT_ADDED"
+                 or event=="PLAYER_TARGET_CHANGED" or event=="UNIT_TARGET" then
+                 local _,id=context()
+-                if event=="UNIT_TARGET" and (not usable(arg1,"string")
+-                    or not (arg1:match("^party%d$") or arg1:match("^raid%d+$"))) then return end
+-                if id and #factRoster(id)>0 and safe(InCombatLockdown)~=true and AT.RefreshBossActionBar then
++                if id and #factRoster(id)>0 and AT.RefreshBossActionBar then
+                     AT.RefreshBossActionBar()
+                 end
+             end
+-            if event=="RAID_TARGET_UPDATE" then markRevision=markRevision+1 end
+-            if event=="RAID_TARGET_UPDATE" and safe(InCombatLockdown)~=true then
++            if event=="RAID_TARGET_UPDATE" then
+                 -- The action-bar body is prepared between presses. Rebuild
+                 -- on WoW's marker-change event, not the delayed scan timer.
+                 if AT.RefreshBossActionBar then AT.RefreshBossActionBar() end
+@@ -3067,7 +3076,7 @@
+             queued=true
+             local function update()
+                 queued=nil
+-                if canMark() and AT.RefreshBossActionBar then AT.RefreshBossActionBar() end
++                if canMark() and safe(InCombatLockdown)~=true and AT.RefreshBossActionBar then AT.RefreshBossActionBar() end
+             end
+             if C_Timer and C_Timer.After then C_Timer.After(.12,update) else update() end
+         end)
 diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
 --- a/NQT/Gatherer.lua
 +++ b/NQT/Gatherer.lua
-@@ -182,10 +182,38 @@
- local function sameValue(a,b)
-     return a==b or a~=nil and b~=nil and tonumber(a)~=nil and tonumber(a)==tonumber(b)
+@@ -1556,8 +1556,9 @@
  end
--local function cset(k,v,gate)
-+local function cvarGetter(provider)
-+ if not ordinary(provider) then return nil end
-+ local getter
-+ if provider~=nil then
-+    if type(provider)~="table" then return nil end
-+    local ok,value=pcall(member,provider,"GetCVar")
-+    if not ok or not ordinary(value) or value~=nil and type(value)~="function" then return nil end
-+    getter=value
-+ end
-+ getter=getter or GetCVar
-+ if ordinary(getter) and type(getter)=="function" then return getter end
-+end
-+local function cvarGetterCurrent(provider,getter)
-+    return ordinary(C_CVar) and rawequal(provider,C_CVar) and type(getter)=="function" and rawequal(cvarGetter(provider),getter)
-+end
-+local function sameCvarReceipt(a,b)
-+    return a and b and rawequal(a.provider,b.provider) and rawequal(a.getter,b.getter)
-+end
-+local function cgetReceipt(k)
-+    local provider=C_CVar;local getter=cvarGetter(provider)
-+    if not cvarGetterCurrent(provider,getter) then return nil end
-+    local value=read(getter,k)
-+    if not cvarGetterCurrent(provider,getter) then return nil end
-+    local current=type(value)=="string" and value or type(value)=="number" and tostring(value) or nil
-+    if current then return current,{provider=provider,getter=getter} end
-+end
-+local function cset(k,v,gate,receipt)
-     if not outOfCombat() or type(v)~="string" then return false end
-     local native
-     local provider=C_CVar
-+    local getter=cvarGetter(provider)
-+    if not cvarGetterCurrent(provider,getter) or receipt and (not rawequal(provider,receipt.provider) or not rawequal(getter,receipt.getter)) then return false,false end
-     if not ordinary(provider) then return false,false end
-     if provider~=nil then
-         if type(provider)~="table" then return false,false end
-@@ -201,9 +229,10 @@
-     if current then nowSetter=skillField(provider,"SetCVar") else nowSetter=SetCVar end
-     if not ordinary(nowSetter) or not rawequal(nowSetter,f) then return false,false end
-     if gate and not gate() then return false,false end
-+    if not cvarGetterCurrent(provider,getter) then return false,false end
-     if lueurConflict() or not ordinary(C_CVar) or not rawequal(C_CVar,provider) or not outOfCombat() then return false,false end
-     if current then nowSetter=skillField(provider,"SetCVar") else nowSetter=SetCVar end
--    if not ordinary(nowSetter) or not rawequal(nowSetter,f) then return false,false end
-+    if not ordinary(nowSetter) or not rawequal(nowSetter,f) or not cvarGetterCurrent(provider,getter) then return false,false end
-     changing=true
-     local ok,result=pcall(f,k,v)
-     changing=false
-@@ -211,7 +240,11 @@
-     -- boolean. A legacy global setter can legitimately be void. Readback
-     -- alone is not authority to own an explicitly rejected change.
-     local accepted=ok and ordinary(result) and (current and result==true or not current and result~=false)
--    local actual=accepted and cget(k) or nil
-+    local actual
-+    if accepted and cvarGetterCurrent(provider,getter) then
-+        local value=read(getter,k)
-+        if cvarGetterCurrent(provider,getter) then actual=type(value)=="string" and value or type(value)=="number" and tostring(value) or nil end
-+    end
-     return accepted and sameValue(actual,v),accepted,actual
+ local function SoftTargetExists()
+     local isUnit,isObject=SafeCall(UnitExists,SOFT),SafeCall(UnitIsGameObject,SOFT)
+-    if isUnit==true or isObject==true then return true end
+-    if isUnit==false and isObject==false then return false end
++    if isUnit==true or isObject==true then return true,isUnit,isObject end
++    if isUnit==false and isObject==false then return false,isUnit,isObject end
++    return nil,isUnit,isObject
  end
- -- CVar changes are opt-in and transactional. Restore only a value this
-@@ -219,7 +252,7 @@
- -- A saved ledger permits repair after a crash without forcing stale values.
- local cvars = {
-     {"SoftTargetInteract","3"},
--    {"SoftTargetInteractRange","15",optional=true,clamp=true},
-+    {"SoftTargetInteractRange","15",true,optional=true,clamp=true},
-     {"SoftTargetInteractArc","2",optional=true,clamp=true},
-     {"SoftTargetInteractOnlyInRange","0",optional=true},
-     {"SoftTargetInteractRangeIsHard","0",optional=true},
-@@ -267,11 +300,12 @@
-     return AT.db and (AT.db.gathererObjectFeed==nil or AT.db.gathererObjectFeed==true)
- end
- function cvars.objectFeed()
-+    if cvars.objectOpted() then cvars.rearmFeedOptions() else cvars.restoreFeedOptions() end
-     local spec=cvars.objectFeedSpec
-     local k=spec[1]
-     local ledger=AT.db and AT.db.gathererCVarRestore
-     local row=type(ledger)=="table" and ledger[k]
--    if not cvars.objectOpted() and not row then return end
-+    if not cvars.objectOpted() and not row and not cvars.hasFeedOptionLease() then return end
-     if changing or not outOfCombat() or not hasInputStyle(0) then return end
-     local addons=C_AddOns
-     if not ordinary(addons) or type(addons)~="table" then return end
-@@ -291,7 +325,8 @@
-     end
-     if not wanted then
-         if type(row)=="table" and row.original=="0" and row.applied=="1" then
--            local current=cget(k)
-+            local current,receipt=cgetReceipt(k)
-+            if not sameCvarReceipt(receipt,{provider=provider,getter=getter}) then return end
-             if current=="0" then ledger[k]=nil
-             elseif current=="1" and not cvars.objectRestoreAttempted then
-                 cvars.objectRestoreAttempted=true
-@@ -306,7 +341,7 @@
-                             and rawequal(C_CVar,provider) and ordinary(C_AddOns) and rawequal(C_AddOns,addons)
-                             and AT.db.gathererCVarRestore==ledger and ledger[k]==row
-                             and not nativePreference(spec)
--                    end) then ledger[k]=nil end
-+                    end,receipt) then ledger[k]=nil end
-             end
-             if not ledger[k] then
-                 cvars.objectAttempted=false;cvars.objectRestoreAttempted=false
-@@ -316,7 +351,8 @@
-         return
-     end
-     local profile=AT.db
--    local current=cget(k)
-+    local current,receipt=cgetReceipt(k)
-+    if not sameCvarReceipt(receipt,{provider=provider,getter=getter}) then return end
-     -- Initialize the feed option once without discarding an existing
-     -- native-off preference. Only an explicit Enable may release it.
-     if profile.gathererObjectFeed==nil and (current=="0" or current=="1")
-@@ -377,7 +413,7 @@
-             and ordinary(C_CVar) and rawequal(C_CVar,provider)
-             and ordinary(C_AddOns) and rawequal(C_AddOns,addons)
-             and not nativePreference(spec)
--    end)
-+    end,receipt)
-     if applied and accepted and actual=="1" then
-         profile.gathererCVarRestore=type(profile.gathererCVarRestore)=="table" and profile.gathererCVarRestore or {}
-         profile.gathererCVarRestore[k]={original="0",applied="1"}
-@@ -388,23 +424,105 @@
-     local n=tonumber(actual)
-     return spec.clamp and n and n>0 and n<math.huge and n<=tonumber(spec[2])
- end
-+function cvars.feedLimits()
-+ local limits,actionable={},{};local provider=C_CVar
-+ if not ordinary(provider) or type(provider)~="table" then return limits,actionable,true end
-+ local getter=skillField(provider,"GetCVar");if type(getter)~="function" or read(skillField(provider,"AreCVarsLoaded"))~=true then return limits,actionable,true end
-+ local unknown=false;local ledger=AT.db and AT.db.gathererCVarRestore
-+ for _,spec in ipairs(cvars) do local k=spec[1]
-+  if k=="SoftTargetInteractRange" or k=="SoftTargetInteractArc" or k=="SoftTargetInteractOnlyInRange" or k=="nameplateGameObjectMaxDistance" then
-+   local v=read(getter,k);local current=type(v)=="string" and v or type(v)=="number" and tostring(v) or nil;local n=tonumber(current)
-+   if not n or n~=n or n<0 or n>=math.huge then unknown=true else
-+    local limited=k=="SoftTargetInteractRange" and n<15 or k=="SoftTargetInteractArc" and n<2 or k=="SoftTargetInteractOnlyInRange" and n==1 or k=="nameplateGameObjectMaxDistance" and n<15
-+    if limited then local row=type(ledger)=="table" and ledger[k];local note=cvarNotes[k]
-+     local clamped=spec.clamp and ((type(row)=="table" and sameValue(row.applied,current) and cvarClamp(spec,current)) or note and note.state=="native-clamped" and sameValue(note.value,current))
-+     local r={spec=spec,value=current};limits[k]=r;if not clamped then actionable[k]=r end
-+    end
-+   end
-+  end
-+ end
-+ if not ordinary(C_CVar) or not rawequal(C_CVar,provider) or not rawequal(skillField(provider,"GetCVar"),getter) then return {},{},true end
-+ return limits,actionable,unknown
-+end
-+-- Migration only: older NQT versions acquired this native NPC setting.
-+-- Never acquire it again; exact recorded 0->1 receipt may be rolled back.
-+function cvars.ownedRetiredNpcLease(spec,row)
-+    return spec[1]=="SoftTargetNameplateInteract" and spec.retired==true and type(row)=="table" and row.original=="0" and row.applied=="1"
-+end
-+function cvars.hasFeedOptionLease()
-+ local ledger=AT.db and AT.db.gathererCVarRestore
-+ for _,spec in ipairs(cvars) do
-+  local row=type(ledger)=="table" and ledger[spec[1]]
-+  if type(row)=="table" and type(row.original)=="string" and type(row.applied)=="string" and (not spec.retired or spec==cvars.objectFeedSpec or cvars.ownedRetiredNpcLease(spec,row)) then return true end
-+ end
-+ return false
-+end
-+function cvars.rearmFeedOptions()
-+ local req=cvars.feedOptionRequest;if not req then return end
-+ if req.profile~=AT.db or not enabled() or not inWorld or not cvars.objectOpted() or lueurConflict() then cvars.feedOptionRequest=nil;return end
-+ if not started or not outOfCombat() or not hasInputStyle(0) or read(skillField(C_CVar,"AreCVarsLoaded"))~=true then return end
-+ cvars.feedOptionRequest=nil
-+ for k,r in pairs(req.rows) do
-+  if req.profile~=AT.db or lueurConflict() or not enabled() or not inWorld or not cvars.objectOpted() then return end
-+  local spec=r.spec;local current,receipt=cgetReceipt(k)
-+  local ledger=req.profile.gathererCVarRestore
-+  local acquired=type(ledger)=="table" and ledger[k]
-+  if current and type(acquired)=="table" and type(acquired.original)=="string" and type(acquired.applied)=="string"
-+      and sameValue(acquired.original,r.value) and sameValue(acquired.applied,current) and not nativePreference(spec) then
-+   -- Startup apply completed this exact requested key; preserve its reversible receipt.
-+  elseif current and sameValue(current,r.value) then
-+   local previousPreference=nativePreference(spec)
-+   local applied,accepted,actual=cset(k,spec[2],function()return req.profile==AT.db and enabled() and inWorld and cvars.objectOpted() and not lueurConflict() and sameValue(cget(k),current) end,receipt)
-+   if accepted and (applied or cvarClamp(spec,actual)) then
-+    local profile=req.profile;local choices=profile.gathererNativePreferences;if type(choices)=="table" then choices[k]=nil end
-+    if not sameValue(current,actual) then profile.gathererCVarRestore=type(profile.gathererCVarRestore)=="table" and profile.gathererCVarRestore or {};profile.gathererCVarRestore[k]={original=current,applied=actual,feedLease=true,feedLeaseOriginalPreference=previousPreference} end
-+    if profile==AT.db then cvarNote(spec,applied and "owned" or "native-clamped",actual,false) end
-+   elseif req.profile==AT.db then
-+    if actual and not sameValue(actual,current) and not cvarDesired(spec,actual) then preservePreference(spec,actual) else cvarNote(spec,"optional-refused",current,true) end
-+   end
-+  elseif current then preservePreference(spec,current) end
-+ end
-+end
-+function cvars.restoreFeedOptions()
-+ local profile=AT.db;local ledger=profile and profile.gathererCVarRestore
-+ if type(ledger)~="table" or not outOfCombat() or not hasInputStyle(0) or lueurConflict() or read(skillField(C_CVar,"AreCVarsLoaded"))~=true then return end
-+ cvars.feedRestoreAttempted=cvars.feedRestoreAttempted or {}
-+ for _,spec in ipairs(cvars) do local k=spec[1];local row=ledger[k]
-+  if type(row)=="table" and (not spec.retired or cvars.ownedRetiredNpcLease(spec,row)) and type(row.original)=="string" and type(row.applied)=="string" then
-+   if nativePreference(spec) or not (sameValue(row.applied,spec[2]) or cvarClamp(spec,row.applied)) then ledger[k]=nil
-+   else
-+    local current,receipt=cgetReceipt(k)
-+    if profile~=AT.db or profile.gathererCVarRestore~=ledger or ledger[k]~=row then return end
-+    if current and not sameValue(current,row.applied) then preservePreference(spec,current)
-+    elseif current and not cvars.feedRestoreAttempted[k] then
-+     cvars.feedRestoreAttempted[k]=true
-+     if cset(k,row.original,function()return profile==AT.db and not cvars.objectOpted() and ledger==AT.db.gathererCVarRestore and ledger[k]==row and sameValue(cget(k),row.applied) and not nativePreference(spec) end,receipt) and profile==AT.db then preservePreference(spec,row.original) end
-+    end
-+   end
-+  end
-+ end
-+end
- local function restore()
-     if not AT.db or type(AT.db.gathererCVarRestore)~="table" then started=false;observingNative=false;return true end
-     if not outOfCombat() or lueurConflict() or not hasInputStyle(0) then return false end
-     if C_CVar and C_CVar.AreCVarsLoaded and read(C_CVar.AreCVarsLoaded)~=true then return false end
--    local ledger=AT.db.gathererCVarRestore
-+    local profile=AT.db;local ledger=profile.gathererCVarRestore
-     for _,spec in ipairs(cvars) do
--        if lueurConflict() then return false end
-+        if lueurConflict() or AT.db~=profile or profile.gathererCVarRestore~=ledger then return false end
-         local k=spec[1]; local row=ledger[k]
-         if type(row)=="table" and type(row.original)=="string" and type(row.applied)=="string" then
--            local curr=cget(k)
--            if lueurConflict() then return false end
--            if nativePreference(spec) or not (sameValue(row.applied,spec[2]) or not spec.retired and cvarClamp(spec,row.applied)) then ledger[k]=nil
-+            local curr,receipt=cgetReceipt(k)
-+            if lueurConflict() or AT.db~=profile or profile.gathererCVarRestore~=ledger or ledger[k]~=row then return false end
-+            if nativePreference(spec) or spec[1]=="SoftTargetNameplateInteract" and not cvars.ownedRetiredNpcLease(spec,row) or not (sameValue(row.applied,spec[2]) or not spec.retired and cvarClamp(spec,row.applied)) then ledger[k]=nil
-             elseif curr and not sameValue(curr,row.applied) then
-                 -- An original-value reversion is indistinguishable from a
-                 -- deliberate user toggle. Never reacquire that key.
-                 preservePreference(spec,curr)
--            elseif curr and (sameValue(curr,row.original) or cset(k,row.original)) then ledger[k]=nil end
-+            elseif curr and (sameValue(curr,row.original) or cset(k,row.original,function()
-+                return AT.db==profile and profile.gathererCVarRestore==ledger and ledger[k]==row and not nativePreference(spec) and sameValue(cget(k),curr)
-+            end,receipt)) then
-+                if row.feedLease==true and row.feedLeaseOriginalPreference==true then preservePreference(spec,row.original) else ledger[k]=nil end
-+            end
-         else ledger[k]=nil end
-     end
-     if next(ledger)==nil then AT.db.gathererCVarRestore=nil;started=false;observingNative=false;return true end
-@@ -418,7 +536,12 @@
- local startupRestores, startupRetried = {}, {}
- local function apply()
-     if started then return true end
--    if not enabled() or not inWorld or not outOfCombat() or lueurConflict() or hasInputStyle(1) then return false end
-+    if not enabled() or not inWorld or lueurConflict() then return false end
-+    if not cvars.objectOpted() then
-+        started=true;initialRetry=false;pendingRestore=false;observingNative=true
-+        retryDormant,retryHadUnready,retryBaseline=false,false,nil;return true
-+    end
-+    if not outOfCombat() or hasInputStyle(1) then return false end
-     if C_CVar and C_CVar.AreCVarsLoaded and read(C_CVar.AreCVarsLoaded)~=true then return false end
-     if not nativeAvailable() then
-         sessionPaused=true
-@@ -452,6 +575,7 @@
-     end
-     restorePendingNotice=false;pendingRestore=false
-     local plan={}
-+    local profile=AT.db
-     retryBaseline=retryBaseline or {}
-     for _,spec in ipairs(cvars) do
-         if lueurConflict() then return false end
-@@ -461,8 +585,8 @@
-         elseif nativePreference(spec) then
-             cvarNote(spec,"native-choice",cget(k),true)
-         elseif not cvars.skipped(spec) then
--            local current=cget(k)
--            if lueurConflict() then return false end
-+            local current,receipt=cgetReceipt(k)
-+            if lueurConflict() or AT.db~=profile then return false end
-             -- Lueur enables the game's own Interact input on an explicit
-             -- object-feed opt-in. Do not confuse a cold/default zero with
-             -- a later user change; an existing nativePreference still wins.
-@@ -479,27 +603,31 @@
-                     and not cvarDesired(spec,current) then preservePreference(spec,current)
-                 else
-                     if retryBaseline[k]==nil then retryBaseline[k]=current end
--                    if not cvarDesired(spec,current) then plan[#plan+1]={spec,current}
-+                    if not cvarDesired(spec,current) then plan[#plan+1]={spec,current,receipt}
-                     else cvarNote(spec,"native-ready",current) end
-                 end
-             end
-         end
-     end
--    AT.db.gathererCVarRestore=type(ledger)=="table" and ledger or {}
-+    if AT.db~=profile then return false end
-+    profile.gathererCVarRestore=type(ledger)=="table" and ledger or {}
-+    local ownedLedger=profile.gathererCVarRestore
-     for _,row in ipairs(plan) do
--        if lueurConflict() then return false end
--        local spec,original=row[1],row[2]
-+        if lueurConflict() or AT.db~=profile or profile.gathererCVarRestore~=ownedLedger then return false end
-+        local spec,original,plannedReceipt=row[1],row[2],row[3]
-         local k,desired=spec[1],spec[2]
-         -- A setter can synchronously deliver another addon's CVar change.
-         -- Re-read the actual ordinary baseline before acquiring this key.
--        local current=cget(k)
--        if lueurConflict() then return false end
-+        local current,receipt=cgetReceipt(k)
-+        if lueurConflict() or AT.db~=profile or profile.gathererCVarRestore~=ownedLedger then return false end
-         local applied,accepted,actual
-         if nativePreference(spec) then
-             cvarNote(spec,"native-choice",current,true)
-             applied=true
--        elseif sameValue(current,original) then
--            applied,accepted,actual=cset(k,desired)
-+        elseif sameValue(current,original) and sameCvarReceipt(receipt,plannedReceipt) then
-+            applied,accepted,actual=cset(k,desired,function()
-+                return AT.db==profile and profile.gathererCVarRestore==ownedLedger and not nativePreference(spec) and sameValue(cget(k),current)
-+            end,receipt)
-         elseif cvarDesired(spec,current) then
-             cvarNote(spec,"native-ready",current)
-             applied=true -- another owner already supplied the value; no lease
-@@ -508,12 +636,13 @@
-             else cvarNote(spec,spec.optional and "optional-changed" or "essential-changed",current,spec.optional) end
-         end
-         local externalConflict=lueurConflict()
-+        if AT.db~=profile or profile.gathererCVarRestore~=ownedLedger then return false end
-         if accepted and (applied or cvarClamp(spec,actual)) and not nativePreference(spec) then
-             -- Exact accepted ordinary readback is the lease, including
-             -- a lower engine-bounded numeric range. A native no-op never
-             -- earns ownership of the user's pre-existing value.
-             if not sameValue(original,actual) then
--                AT.db.gathererCVarRestore[k]={original=original,applied=actual}
-+                ownedLedger[k]={original=original,applied=actual}
-             end
-             cvarNote(spec,applied and "owned" or "native-clamped",actual,not applied and sameValue(original,actual))
-         elseif externalConflict then return false
-@@ -561,15 +690,15 @@
-     for k,pending in pairs(todo) do
-         local spec,row,baseline=pending.spec,pending.row,pending.value
-         local ledger=AT.db and AT.db.gathererCVarRestore
--        local current=cget(k)
-+        local current,receipt=cgetReceipt(k)
-         if type(ledger)=="table" and ledger[k]==row and current==baseline then
-             if enabled() and inWorld and AT.db.gathererObjectFeed==true and not lueurConflict()
--                and not nativePreference(spec) and outOfCombat() and hasInputStyle(0) and not startupRetried[k] then
-+                and not nativePreference(spec) and outOfCombat() and hasInputStyle(0) and not startupRetried[k] and sameCvarReceipt(receipt,pending.receipt) then
-                 startupRetried[k]=true
-                 local ok=cset(k,row.applied,function()
-                     return ledger==AT.db.gathererCVarRestore and ledger[k]==row
-                         and not nativePreference(spec) and cget(k)==baseline
--                end)
-+                end,receipt)
-                 if not ok then
-                     local v=cget(k)
-                     if v and not sameValue(v,row.applied) then preservePreference(spec,v) end
-@@ -591,14 +720,14 @@
-         local note=cvarNotes[k]
-         local retired=spec.retired and not (spec==cvars.objectFeedSpec and cvars.objectOpted() and note and (note.state=="owned" or note.state=="native-ready"))
-         if event or not key and (row or note and not retired and not nativePreference(spec)) then
--            local current=cget(k)
-+            local current,receipt=cgetReceipt(k)
-             if current then
-                 local eligible = AT.db.gathererObjectFeed==true and type(row)=="table"
-                     and (spec==cvars[1] or spec==cvars.objectFeedSpec)
-                     and not nativePreference(spec) and not startupRetried[k]
-                     and not sameValue(current,row.applied)
-                 if event and eligible and not startupRestores[k] and platerStartupEcho() then
--                    startupRestores[k]={spec=spec,row=row,value=current}
-+                    startupRestores[k]={spec=spec,row=row,value=current,receipt=receipt}
-                 elseif not event and startupRestores[k] and eligible and startupRestores[k].value==current then
-                     -- Wait for next normal update, outside the setter/event.
-                 else
-@@ -656,6 +785,7 @@
-     if not outOfCombat() or changing or lueurConflict() or not hasInputStyle(0) then return end
-     if C_CVar and C_CVar.AreCVarsLoaded and read(C_CVar.AreCVarsLoaded)~=true then return end
-     observeNativeChoices()
-+    if not cvars.objectOpted() then initialRetry=false;return end
-     if not initialRetry or activePlate then return end
-     -- Only bounded initialization of still-unowned, unoverridden settings.
-     -- The provider can settle, but a changed known preference never retries.
-@@ -782,21 +912,31 @@
-     -- independent getters. Read only this ordinary addon-owned probe
-     -- after the positive native assignment above; opaque/refused reads
-     -- cannot qualify an object using a stale or ambient cursor.
--    local function cursorField(key,optional)
-+    local function cursorField(key,optional,allowOrdinaryRefusal)
-         local got,fn=pcall(member,probe,key)
-         if not got or not ordinary(fn) then return nil,false end
-         if fn==nil and optional then return nil,true end
-         if type(fn)~="function" then return nil,false end
-         local ok,value=pcall(fn,probe)
--        if not ok or not ordinary(value) then return nil,false end
-+        if not ok then
-+            if allowOrdinaryRefusal and ordinary(probe) and method(probe,"IsForbidden")==false
-+                and method(probe,"CanBeAccessedInContext")==true then
-+                local gotProtect,protect=pcall(member,probe,"IsProtected")
-+                if gotProtect and ordinary(protect) and (protect==nil or type(protect)=="function" and read(protect,probe)==false) then
-+                    return nil,true,true
-+                end
-+            end
-+            return nil,false
-+        end
-+        if not ordinary(value) then return nil,false end
-         return value,true
-     end
-     local texture,textureKnown=cursorField("GetTexture")
-     local atlas,atlasKnown=cursorField("GetAtlas",true)
-     if not textureKnown or not atlasKnown then return false end
- 
--    local path,pathKnown=cursorField("GetTextureFilePath",true)
--    local fileID,idKnown=cursorField("GetTextureFileID",true)
-+    local path,pathKnown,pathRefused=cursorField("GetTextureFilePath",true,true)
-+    local fileID,idKnown,idRefused=cursorField("GetTextureFileID",true,true)
-     if not pathKnown or not idKnown then return false end
-     local category,blocked,kind
-     local function accept(c,b,k)
-@@ -822,9 +962,9 @@
-         if not file or file.ambiguous then return true end
-         return accept(file[1],file[2],select(3,ReadCursorName(file[3])))
-     end
--    if not accept(ReadCursorName(texture)) or not acceptID(texture)
--        or not accept(ReadCursorName(atlas)) or not accept(ReadCursorName(path))
--        or not acceptID(fileID) then return false end
-+    if not accept(ReadCursorName(texture)) or not acceptID(texture) or not accept(ReadCursorName(atlas)) then return false end
-+    if (pathRefused or idRefused) and not category then return false end
-+    if not accept(ReadCursorName(path)) or not acceptID(fileID) then return false end
- 	return true, category, blocked or false, atlas or texture, kind
- end
- 
-@@ -1427,7 +1567,7 @@
- -- game-object aliases. Only use an independently permitted exact GUID
- -- receipt, never query an identity flagged secret or unavailable.
- local function sameOrdinaryObject(a,b)
--    if SafeCall(UnitIsGameObject,a)~=true or SafeCall(UnitIsGameObject,b)~=true then return false end
-+    if SafeCall(UnitIsGameObject,a)~=true or SafeCall(UnitIsGameObject,b)~=true then return nil end
-     local provider=C_Secrets
-     local secret=skillField(provider,"ShouldUnitIdentityBeSecret")
-     local guid=UnitGUID
-@@ -1443,14 +1583,15 @@
-             and rawequal(UnitGUID,guid) and read(secret,alias)==false then return value end
-     end
-     local first,second=ordinaryObjectGUID(a),ordinaryObjectGUID(b)
--    return first~=nil and first==second and rawequal(C_Secrets,provider)
--        and rawequal(skillField(provider,"ShouldUnitIdentityBeSecret"),secret)
--        and rawequal(UnitGUID,guid) and read(secret,a)==false and read(secret,b)==false
-+    if first==nil or second==nil or not rawequal(C_Secrets,provider)
-+        or not rawequal(skillField(provider,"ShouldUnitIdentityBeSecret"),secret)
-+        or not rawequal(UnitGUID,guid) or read(secret,a)~=false or read(secret,b)~=false then return nil end
-+    return first==second
- end
- local function sameSoftUnit(unit)
-     if read(skillField(C_Secrets,"CanCompareUnitTokens"),unit,SOFT)==true then
-         local result=read(UnitIsUnit,unit,SOFT)
--        if result==false then return sameOrdinaryObject(unit,SOFT) end
-+        if result==false then return sameOrdinaryObject(unit,SOFT),true end
-         if result==true then return true end
-     end
- end
-@@ -1511,18 +1652,40 @@
-                 -- not a guess based on the frame's former object.
-                 if world.remember(u,true) and not world.removalBlocks(p,u) then
-                     world.censusDone,world.censusPositive=true,true
-+                    local pending=world.pendingRebind
-+                    if pending and pending.plate==p and pending.token==u then pending.added=true end
-                 end
-             end
-         end
-     end
+ -- Direct-first. An independently exposed ordinary game-object
+ -- nameplate is a valid drawing host in its own right, not evidence of
+@@ -1600,6 +1601,10 @@
+ -- current object may displace an unproven observation when capacity is
+ -- reached; no hidden identity or intended marker is inferred.
+ function world.remember(unit,positive)
++    if world.pendingDirect and world.pendingDirect[unit]=="retired" then return false end
++    if positive and world.pendingDirectOverflow and not world.pendingDirectAdmitted[unit] then return false end
++    if world.transitionRemoved and world.transitionRemoved[unit] then return false end
++    if positive and world.transitionOverflow and not (world.transitionAdmitted and world.transitionAdmitted[unit]) then return false end
+     local gameObject=positive and true or SafeCall(UnitIsGameObject,unit)
+     if gameObject==false and SafeCall(UnitExists,unit)==true then
+         if world.activeUnits[unit] then world.activeUnits[unit]=nil;world.count=world.count-1 end
+@@ -1661,17 +1666,16 @@
  end
  local function resolveTarget()
-+    world.borrowed=nil
-     local exists=SoftTargetExists()
--    if exists==false then world.hostReason="no-soft-target";return nil end
-+    if exists==false then world.pendingSoft=nil;world.hostReason="no-soft-target";return nil end
+     world.borrowed=nil
+-    local exists=SoftTargetExists()
++    local exists,softUnit,softObject=SoftTargetExists()
+     if exists==false then world.pendingSoft=nil;world.hostReason="no-soft-target";return nil end
++    if softObject~=true and softUnit==true then world.pendingSoft=nil;world.hostReason="direct-non-object";return nil end
      local plate=GetNamePlate(SOFT)
-     local softObject=SafeCall(UnitIsGameObject,SOFT)
--    if plate and softObject==true then world.hostReason="direct";return SOFT,plate end
--    if softObject==false and SafeCall(UnitExists,SOFT)==true then world.hostReason="direct-non-object";return nil end
-+    if plate and softObject==true then
-+        local pending=world.pendingRebind
-+        if pending and pending.plate==plate and not pending.added then world.seedVisibleObjects() end
-+        world.hostReason="direct";return SOFT,plate
-+    end
-+    if softObject~=true and SafeCall(UnitExists,SOFT)==true then world.pendingSoft=nil;world.hostReason="direct-non-object";return nil end
-+    if plate and softObject==nil and SafeCall(UnitExists,SOFT)~=true and world.validHost(plate,SOFT) and method(plate,"IsVisible")==true then
-+        local provider=C_NamePlate;local getter=skillField(provider,"GetNamePlateForUnit")
-+        local u=method(plate,"GetUnit")
-+        local old=world.pendingSoft;local identity=world.directMismatch;local typed=world.directCursorMismatch
-+        if type(u)=="string" and u:match("^nameplate%d+$") and SafeCall(UnitIsGameObject,u)==true and GetNamePlate(u)==plate
-+            and world.validHost(plate,u) and method(plate,"GetUnit")==u and GetNamePlate(SOFT)==plate
-+            and rawequal(C_NamePlate,provider) and rawequal(skillField(provider,"GetNamePlateForUnit"),getter)
-+            and not (old and old.plate==plate and (old.unit==u or old.token==u) and old.negative)
-+            and not (identity and identity.plate==plate and identity.token==u)
-+            and not (typed and typed.plate==plate and typed.token==u)
-+            and world.remember(u,true) and not world.removalBlocks(plate,u) then
-+            world.borrowed={plate=plate,token=u,provider=provider,getter=getter}
-+            world.hostReason="direct-native-object";return u,plate
-+        end
-+    end
-     world.hostReason="fallback-no-eligible-object"
-     local validCount,rejectedCount=0,0
-     world.seedVisibleObjects()
-@@ -1539,11 +1702,16 @@
-             if p and world.validHost(p,u) and method(p,"IsVisible")==true
-                 and not world.removalBlocks(p,u) then
-                 validCount=validCount+1
--                local same=sameSoftUnit(u)
-+                local same,negative=sameSoftUnit(u)
-+                local pending=world.pendingSoft
-+                local old=pending and pending.plate==p and (pending.unit==u or pending.token==u)
-+                if old and negative and same~=true then pending.negative=true end
-+                local blockedOld=old and pending.negative==true and same~=true
-                 if same==false then rejectedCount=rejectedCount+1 else
-                     local k,b=world.classify(u)
-                     if k then
--                        unit,chosenPlate,category,blocked=u,p,k,b;count=count+1
-+                        count=count+1
-+                        if not blockedOld then unit,chosenPlate,category,blocked=u,p,k,b else rejectedCount=rejectedCount+1 end
-                         if same==true then
-                             alias,aliasPlate,aliasCategory,aliasBlocked=u,p,k,b;aliasCount=aliasCount+1
-                         end
-@@ -1555,7 +1723,7 @@
-         end
+-    local softObject=SafeCall(UnitIsGameObject,SOFT)
+     if plate and softObject==true then
+         local pending=world.pendingRebind
+         if pending and pending.plate==plate and not pending.added then world.seedVisibleObjects() end
+         world.hostReason="direct";return SOFT,plate
      end
-     if aliasCount==1 then world.hostReason="fallback-confirmed";return alias,aliasPlate,aliasCategory,aliasBlocked end
--    if aliasCount==0 and count==1 then world.hostReason="fallback-unique";return unit,chosenPlate,category,blocked end
-+    if aliasCount==0 and count==1 and unit then world.hostReason="fallback-independent";return unit,chosenPlate,category,blocked end
-     if count>1 then world.hostReason="fallback-ambiguous"
-     elseif validCount>0 and validCount==rejectedCount then world.hostReason="fallback-selection-mismatch"
-     elseif validCount>0 then world.hostReason="fallback-cursor-or-profession"
-@@ -1619,14 +1787,67 @@
-     if not accessible then return false end
-     if SafeCall(UnitIsGameObject,u)~=true or GetNamePlate(u)~=p or not world.validHost(p,u) then return false end
-     if u~=SOFT and (not world.activeUnits[u] or method(p,"IsVisible")~=true) then return false end
-+    local borrowed=world.borrowed
-+    if borrowed and borrowed.plate==p and borrowed.token==u then
-+        if SafeCall(UnitExists,SOFT)==true or SafeCall(UnitIsGameObject,SOFT)==false or GetNamePlate(SOFT)~=p
-+            or not rawequal(C_NamePlate,borrowed.provider) or not rawequal(skillField(borrowed.provider,"GetNamePlateForUnit"),borrowed.getter)
-+            or plateToken(p)~=u then return false end
+-    if softObject~=true and SafeCall(UnitExists,SOFT)==true then world.pendingSoft=nil;world.hostReason="direct-non-object";return nil end
+-    if plate and softObject==nil and SafeCall(UnitExists,SOFT)~=true and world.validHost(plate,SOFT) and method(plate,"IsVisible")==true then
++    if plate and softObject==nil and softUnit~=true and world.validHost(plate,SOFT) and method(plate,"IsVisible")==true then
+         local provider=C_NamePlate;local getter=skillField(provider,"GetNamePlateForUnit")
+         local u=method(plate,"GetUnit")
+         local old=world.pendingSoft;local identity=world.directMismatch;local typed=world.directCursorMismatch
+@@ -1766,6 +1770,18 @@
+ -- distinct game-object token from the direct soft lookup, an ADD event,
+ -- or an ordinary census must independently prove current ownership.
+ function world.removalBlocks(p,u)
++    if world.pendingDirect then
++        local token=u==SOFT and plateToken(p) or u
++        if world.pendingDirect[u]=="retired" or token and world.pendingDirect[token]=="retired" then return true end
++        if world.pendingDirectOverflow and (not token or not world.pendingDirectAdmitted[token]) then return true end
 +    end
++    local transition=world.transitionRemoved
++    if transition or world.transitionOverflow then
++        local token=u
++        if u==SOFT then token=plateToken(p) end
++        if transition and (transition[u] or token and transition[token]) then return true end
++        if world.transitionOverflow and (not token or not world.transitionAdmitted or not world.transitionAdmitted[token]) then return true end
++    end
+     local removed=world.removed
+     if not removed then return false end
      local token=plateToken(p)
-+    local pending=world.pendingRebind
-+    if world.rebindCheck and world.rebindCheck.plate~=p then world.rebindCheck=nil end
-+    if pending and pending.plate~=p then world.pendingRebind=nil;pending=nil
-+    elseif pending and token and pending.token~=token then
-+        pending.token=token;pending.added=nil;world.rebindCheck={plate=p,token=token};world.censusRearm=true
-+    end
-     -- Lueur's positive direct lookup does not depend on token GUID-readiness.
-     -- Only a concrete, readable contradiction is a reason to reject it.
-     if token and token~=u and GetNamePlate(token)==p and SafeCall(UnitIsGameObject,token)==false then return false end
--    if token and token~=u and read(skillField(C_Secrets,"CanCompareUnitTokens"),u,token)==true
--        and read(UnitIsUnit,u,token)==false then
--        if u~=SOFT or GetNamePlate(token)~=p or not sameOrdinaryObject(u,token)
-+    local comparison,identity
-+    if token and token~=u and read(skillField(C_Secrets,"CanCompareUnitTokens"),u,token)==true then comparison=read(UnitIsUnit,u,token) end
-+    if comparison==false then
-+        if u~=SOFT or GetNamePlate(token)~=p or SafeCall(UnitIsGameObject,token)~=true
-             or plateToken(p)~=token or GetNamePlate(u)~=p or GetNamePlate(token)~=p then return false end
-+        identity=sameOrdinaryObject(u,token)
-+        if identity==false then world.directMismatch={plate=p,token=token};return false end
-+        local prior=world.receipt
-+        if identity==nil and prior and prior.plate==p and prior.token and prior.token~=token then
-+            world.pendingRebind={plate=p,token=token};world.rebindCheck={plate=p,token=token}
-+            world.censusRearm=true;return false
-+        end
-+        if identity==true then world.pendingRebind=nil;pending=nil;world.rebindCheck=nil end
-+    elseif comparison==true then world.pendingRebind=nil;pending=nil;world.rebindCheck=nil
-+    elseif u==SOFT and token and token~=u then
-+        local previous=world.receipt
-+        if previous and previous.plate==p and previous.token and previous.token~=token then
-+            if not world.validHost(p,token) or SafeCall(UnitIsGameObject,token)~=true or GetNamePlate(token)~=p or plateToken(p)~=token then return false end
-+            world.pendingRebind={plate=p,token=token};world.rebindCheck={plate=p,token=token}
-+            world.censusRearm=true;return false
-+        end
-+    end
-+    local mismatch=world.directMismatch
-+    if not (mismatch and mismatch.plate==p) then mismatch=world.directCursorMismatch end
-+    if mismatch and mismatch.plate==p then
-+        if token==mismatch.token then
-+            if mismatch==world.directMismatch then
-+                if comparison~=true and identity~=true then return false end
-+                world.directMismatch=nil
-+            elseif u~=SOFT then return false end
-+        elseif not token then return false
-+        elseif u==SOFT and token~=u and comparison~=true and identity~=true then
-+            local check=world.rebindCheck
-+            if not check or check.plate~=p or check.token~=token then
-+                if not world.validHost(p,token) or SafeCall(UnitIsGameObject,token)~=true or GetNamePlate(token)~=p or plateToken(p)~=token then return false end
-+                world.pendingRebind={plate=p,token=token};world.rebindCheck={plate=p,token=token}
-+                world.censusRearm=true;return false
-+            end
-+        end
-+    end
-+    pending=world.pendingRebind
-+    if pending and pending.plate==p then
-+        if not pending.added or token~=pending.token or SafeCall(UnitIsGameObject,token)~=true
-+            or GetNamePlate(token)~=p or plateToken(p)~=token or not world.validHost(p,token) then return false end
-+        world.pendingRebind=nil
-     end
-     if not world.validHost(p,u) or world.removalBlocks(p,u) then return false end
-     return world.validHost(p,u)
-@@ -1671,6 +1892,7 @@
+@@ -1891,25 +1907,84 @@
+     world.epoch=(world.epoch or 0)+1
      Release()
      world.activeUnits,world.count={},0
++    world.pendingDirect=nil;world.pendingDirectCount=0;world.pendingDirectOverflow=nil;world.pendingDirectAdmitted=nil;world.pendingDirectAdmittedCount=0
++    world.loading=nil;world.transitionRemoved=nil;world.transitionRemovedCount=0
++    world.transitionOverflow=nil;world.transitionAdmitted=nil;world.transitionAdmittedCount=0
      world.removed,world.retarget,world.censusDone=nil,nil,nil
-+    world.pendingRebind=nil;world.pendingSoft=nil;world.rebindCheck=nil;world.directMismatch=nil;world.directCursorMismatch=nil;world.borrowed=nil
+     world.pendingRebind=nil;world.pendingSoft=nil;world.rebindCheck=nil;world.directMismatch=nil;world.directCursorMismatch=nil;world.borrowed=nil
      world.censusAttempts,world.censusAt=nil,nil
      world.censusProvider,world.censusGetter,world.censusPositive,world.censusRearm,world.censusEpoch=nil,nil,nil,nil,nil
  end
-@@ -1678,6 +1900,8 @@
++function world.admitTransition(unit)
++    local admitted=world.transitionAdmitted
++    if not admitted or admitted[unit] or not world.activeUnits[unit] then return end
++    if world.transitionAdmittedCount>=128 then
++        for other in pairs(admitted) do
++            if not world.activeUnits[other] and SafeCall(UnitIsGameObject,other)~=true then
++                admitted[other]=nil;world.transitionAdmittedCount=world.transitionAdmittedCount-1;break
++            end
++        end
++    end
++    if world.transitionAdmittedCount<128 then admitted[unit]=true;world.transitionAdmittedCount=world.transitionAdmittedCount+1 end
++end
+ function world.change(unit,add)
      world.epoch=(world.epoch or 0)+1
      if add then
-         world.remember(unit,false)
-+        local pending=world.pendingRebind
-+        if pending and pending.token==unit then pending.added=true end
+-        world.remember(unit,false)
++        if world.pendingDirect and world.pendingDirect[unit] then
++            world.pendingDirect[unit]=nil;world.pendingDirectCount=world.pendingDirectCount-1
++        end
++        local transition=world.transitionRemoved
++        if transition and transition[unit] then
++            transition[unit]=nil;world.transitionRemovedCount=world.transitionRemovedCount-1
++            if not world.loading and world.transitionRemovedCount==0 then world.transitionRemoved=nil end
++        end
++        local observed=world.remember(unit,false)
++        if observed and world.transitionOverflow and not world.loading then world.admitTransition(unit) end
++        if observed and world.pendingDirectOverflow and not world.pendingDirectAdmitted[unit] then
++            if world.pendingDirectAdmittedCount>=128 then
++                for other in pairs(world.pendingDirectAdmitted) do
++                    if not world.activeUnits[other] and SafeCall(UnitIsGameObject,other)~=true then
++                        world.pendingDirectAdmitted[other]=nil;world.pendingDirectAdmittedCount=world.pendingDirectAdmittedCount-1;break
++                    end
++                end
++            end
++            if world.pendingDirectAdmittedCount<128 then
++                world.pendingDirectAdmitted[unit]=true;world.pendingDirectAdmittedCount=world.pendingDirectAdmittedCount+1
++            end
++        end
+         local pending=world.pendingRebind
+         if pending and pending.token==unit then pending.added=true end
          if world.removed and world.removed.unit==unit then world.removed=nil end
      else
++        if world.pendingDirect and world.pendingDirect[unit] then world.pendingDirect[unit]="retired" end
++        if world.pendingDirectAdmitted and world.pendingDirectAdmitted[unit] then
++            world.pendingDirectAdmitted[unit]=nil;world.pendingDirectAdmittedCount=world.pendingDirectAdmittedCount-1
++        end
++        local admitted=world.transitionAdmitted
++        if admitted and admitted[unit] then admitted[unit]=nil;world.transitionAdmittedCount=world.transitionAdmittedCount-1 end
++        if world.loading and world.transitionRemoved then
++            local object=SafeCall(UnitIsGameObject,unit)
++            local known=world.activeUnits[unit] or object==true
++            if known or object~=false or SafeCall(UnitExists,unit)~=true then
++                local retired=world.transitionRemoved
++                if retired[unit] then
++                    if known then retired[unit]="known" end
++                else
++                    if known and world.transitionRemovedCount>=128 then
++                        for other,value in pairs(retired) do
++                            if value=="pending" then retired[other]=nil;world.transitionRemovedCount=world.transitionRemovedCount-1;break end
++                        end
++                        if world.transitionRemovedCount>=128 then world.transitionOverflow=true end
++                    end
++                    if world.transitionRemovedCount<128 then retired[unit]=known and "known" or "pending";world.transitionRemovedCount=world.transitionRemovedCount+1 end
++                end
++            end
++        end
          if world.activeUnits[unit] then
-@@ -1700,6 +1924,37 @@
-         return "quest",blocked
-     end
-     if has and kind=="chest" and AT.db.gathererLootables==true then return "loot",blocked end
-+end
-+local function independentDirectCategory(u,p,category)
-+    if u~=SOFT then return true end
-+    local token=plateToken(p)
-+    local check=world.rebindCheck
-+    local typed=world.directCursorMismatch
-+    local typedPending=typed and typed.plate==p and typed.token==token
-+    local witnessed=(check and check.plate==p) or typedPending
-+    if check and check.plate==p and (not token or token~=check.token) then return false end
-+    if typed and typed.plate==p and not token then return false end
-+    if not token or token==u then return not witnessed end
-+    local comparison
-+    if read(skillField(C_Secrets,"CanCompareUnitTokens"),u,token)==true then comparison=read(UnitIsUnit,u,token) end
-+    if not witnessed and comparison~=false then return true end
-+    if not world.validHost(p,token) or GetNamePlate(token)~=p or SafeCall(UnitIsGameObject,token)~=true then return false end
-+    local identity
-+    if comparison==false then identity=sameOrdinaryObject(u,token) end
-+    if identity==true or comparison==true then if not typedPending then return true end end
-+    if identity==false then world.directMismatch={plate=p,token=token};return false end
-+    local has,kind=ReadCursor(token)
-+    if not world.validHost(p,token) or plateToken(p)~=token or GetNamePlate(token)~=p or GetNamePlate(u)~=p
-+        or SafeCall(UnitIsGameObject,token)~=true or SafeCall(UnitIsGameObject,u)~=true then return false end
-+    local expected=category=="loot" and "chest" or category
-+    if has and (kind=="herb" or kind=="ore" or kind=="quest" or kind=="chest") and kind~=expected then
-+        world.directCursorMismatch={plate=p,token=token};return false
-+    end
-+    if witnessed then
-+        if category=="quest" then return AT.db.gathererQuestObjects==true and read(skillField(C_QuestLog,"UnitIsRelatedToActiveQuest"),token)==true end
-+        return has==true and kind==expected
-+    end
-+    return true
- end
- -- Lueur 2.3.0 Glow.lua / Effects.lua in-world rendering.
- -- NewLayer, Attach, Present, ProposeState and the original arrival,
-@@ -1893,6 +2148,7 @@
-     end
-     if not current(unit,plate) or method(marker,"IsShown")~=true then return end
+             world.activeUnits[unit]=nil;world.count=world.count-1
+         end
+         local r=world.receipt
+-        local plate=GetNamePlate(unit)
+-        if r and (r.unit==unit or r.token==unit or r.plate==plate) then
++        if r and (r.unit==unit or r.token==unit or r.plate==GetNamePlate(unit)) then
+             world.removed={unit=unit,plate=r.plate}
+             Release()
+         end
+@@ -2150,6 +2225,14 @@
      world.retarget=nil
-+    world.pendingSoft=nil;world.rebindCheck=nil;world.directMismatch=nil;world.directCursorMismatch=nil
+     world.pendingSoft=nil;world.rebindCheck=nil;world.directMismatch=nil;world.directCursorMismatch=nil
      world.receipt={unit=unit,plate=plate,token=plateToken(plate),category=category}
++    local token=world.receipt.token
++    if token and world.pendingDirect and world.pendingDirect[token]=="observed" then
++        world.pendingDirect[token]=nil;world.pendingDirectCount=world.pendingDirectCount-1
++    end
++    if unit==SOFT and token and not world.activeUnits[token] and SafeCall(UnitIsGameObject,token)==true and GetNamePlate(token)==plate
++        and world.validHost(plate,token) and plateToken(plate)==token and not world.removalBlocks(plate,token) then
++        world.remember(token,true)
++    end
      world.activeRoot,activePlate,activeUnit,activeStyle=marker,plate,unit,style
      return true
-@@ -1910,6 +2166,9 @@
+ end
+@@ -2163,6 +2246,30 @@
+     local u,p,category,blocked=resolveTarget()
+     if not u or not p then return end
+     if not current(u,p) then world.hostReason=world.hostReason.."-host-rejected";return end
++    -- Retain only a currently visible independently verified ordinary
++    -- native token, even if the cursor/profession/art is not ready yet.
++    -- Fallback must still freshly classify and validate the object.
++    if u==SOFT and epoch==world.epoch then
++        local token=plateToken(p)
++        if token and not (world.receipt and world.receipt.plate==p and world.receipt.token==token)
++            and not (world.pendingDirect and world.pendingDirect[token]) and SafeCall(UnitIsGameObject,token)==true and GetNamePlate(token)==p
++            and world.validHost(p,token) and method(p,"IsVisible")==true and plateToken(p)==token
++            and not world.removalBlocks(p,token) and epoch==world.epoch then
++            if (world.pendingDirectCount or 0)<128 and world.remember(token,true) then
++                world.pendingDirect=world.pendingDirect or {}
++                if not world.pendingDirect[token] then world.pendingDirectCount=(world.pendingDirectCount or 0)+1 end
++                world.pendingDirect[token]="observed"
++            elseif (world.pendingDirectCount or 0)>=128 and not world.pendingDirectOverflow then
++                world.pendingDirectOverflow=true;world.pendingDirectAdmitted={};world.pendingDirectAdmittedCount=0
++                for established in pairs(world.activeUnits) do
++                    if world.pendingDirect[established]~="retired" then
++                        world.pendingDirectAdmitted[established]=true;world.pendingDirectAdmittedCount=world.pendingDirectAdmittedCount+1
++                    end
++                end
++            end
++        end
++        if epoch~=world.epoch then return end
++    end
      world.stage="not-eligible-category"
      if not category then category,blocked=world.classify(u) end
      if not category or epoch~=world.epoch then return end
-+    if not independentDirectCategory(u,p,category) or epoch~=world.epoch then
-+        world.hostReason=world.hostReason.."-cursor-contradiction";return
-+    end
-     world.stage="owned-art-pending"
-     local state=ReadState(u,blocked)
-     if epoch~=world.epoch then return end
-@@ -1944,7 +2203,8 @@
-             retryReadiness()
-             if sessionPaused and nativeAvailable() then sessionPaused=false end
-             if not started then if outOfCombat() then apply() end else recoverNative() end
--            if cvars.objectOpted() or cvars.objectAttempted then cvars.objectFeed() end
-+            if cvars.objectOpted() or cvars.objectAttempted or cvars.hasFeedOptionLease() or cvars.feedOptionRequest then cvars.objectFeed() end
-+        else cvars.feedOptionRequest=nil
-         end
-     end
-     -- The original Lueur poll interval. No full nameplate census or
-@@ -2045,6 +2305,7 @@
-     -- known ordinary native mode does not provide the Interact feed.
-     if enabled() and inWorld then
-         if interactNotAlways() or cget("SoftTargetIconGameObject")=="0" then return false end
-+        local _,actionable=cvars.feedLimits();if next(actionable) and not lueurConflict() then return false end
-     end
-     return cvars.objectOpted()==true and not cvars.feedBlocked()
- end
-@@ -2056,7 +2317,8 @@
-     if not enabled() or not inWorld or lueurConflict() or AT.db.gathererObjectFeed==false then return end
-     -- A fresh explicit Enable click can rearm an opted-in native feed.
-     -- A previous explicit feed-off choice still wins, and login never calls this.
--    if interactNotAlways() or cget(cvars.objectFeedSpec[1])=="0" then
-+    local _,actionable=cvars.feedLimits()
-+    if interactNotAlways() or cget(cvars.objectFeedSpec[1])=="0" or next(actionable) then
-         AT.SetGathererObjectFeed(true)
-     elseif AT.db.gathererObjectFeed==nil and not nativePreference(cvars[1]) and not nativePreference(cvars.objectFeedSpec) then
-         AT.db.gathererObjectFeed=true
-@@ -2083,6 +2345,11 @@
-         return external and "Feed off - check Lueur" or "Native object feed off",false
-     end
-     if icon~=1 and icon~="1" then return "Native feed unverified",false end
-+    local limited,actionable,unknown=cvars.feedLimits()
-+    if not ordinary(C_CVar) or provider~=C_CVar or getter~=skillField(provider,"GetCVar") then return "Native feed unverified",false end
-+    if next(limited) then return (external~=false or not cvars.objectOpted()) and "Existing native feed limited" or next(actionable) and "Native feed limited" or "Native feed game-limited",false end
-+    if not cvars.objectOpted() then return "Existing native plates only",true end
-+    if unknown then return "Native feed on; range unverified",true end
-     return external~=false and "Feed on - existing plates only" or "Native object feed on",true
- end
- function AT.GetGathererObjectFeed()
-@@ -2092,20 +2359,23 @@
- function AT.SetGathererObjectFeed(value)
-     if not AT.db or type(value)~="boolean" then return end
-     local interactOff=value and interactNotAlways()
--    local rearm=value and (cvars.feedBlocked() or interactOff or cget(cvars.objectFeedSpec[1])=="0")
-+    local actionable={}
-+    if value and not lueurConflict() then local _,r=cvars.feedLimits();actionable=r end
-+    local rearm=value and (cvars.feedBlocked() or interactOff or cget(cvars.objectFeedSpec[1])=="0" or next(actionable)~=nil)
-     if (cvars.objectOpted()==true)==value and not rearm then return end
-     if rearm then
-         -- The native value is already back to zero. A stale lease must not
-         -- consume the explicit click as a second observation of manual off.
-         local ledger=AT.db.gathererCVarRestore
-         if type(ledger)=="table" then
--            ledger[cvars.objectFeedSpec[1]]=nil
-+            if cget(cvars.objectFeedSpec[1])=="0" then ledger[cvars.objectFeedSpec[1]]=nil end
-             if interactOff then ledger.SoftTargetInteract=nil end
-         end
-     end
-     cvars.feedDeferrals=0
-     startupLeaseAt=nil;startupRestores={};startupRetried={}
-     AT.db.gathererObjectFeed=value
-+    cvars.feedOptionRequest=value and next(actionable) and {profile=AT.db,rows=actionable} or nil;cvars.feedRestoreAttempted={}
-     AT.db.gathererObjectFeedSawNative=nil
-     cvars.objectAttempted=false;cvars.objectRestoreAttempted=false
-     if value then
-@@ -2117,6 +2387,7 @@
-         cvarNotes[cvars.objectFeedSpec[1]]=nil
-         if interactOff then cvarNotes.SoftTargetInteract=nil;started=false;retryBaseline=nil end
-     else
-+        initialRetry=false;retryDormant=false
-         cvars.objectAttempted=true -- permit pending ordinary restore on existing wake
-     end
-     AT.RefreshGatherer()
-@@ -2131,7 +2402,7 @@
- function AT.RefreshGatherer(reset)
-     if not watch or not AT.db then return end
-     professionDirty=true;cvars.objectRestoreAttempted=false
--    if not enabled() then cvars.objectAttempted=false;cvars.feedDeferrals=0 end
-+    if not enabled() then cvars.objectAttempted=false;cvars.feedDeferrals=0;cvars.feedOptionRequest=nil end
-     if reset then
-         sessionPaused=false;pausedNotice=false;initialRetry=false;restorePendingNotice=false;pendingRestore=false
-         recoveryCount,recoveryAt,recoveryWindow=0,0,0
-@@ -2146,6 +2417,7 @@
-     end
-     syncUpdate(true,reset==true)
-     if lueurConflict() then
-+        cvars.feedOptionRequest=nil
-         -- Use only the native host already exposed. No foreign effect
-         -- inspection, icon masking, setting ownership or native CVar write.
-         evaluate();return
-@@ -2154,7 +2426,7 @@
-     retryReadiness()
-     if not sessionPaused then
-         apply()
--        if cvars.objectOpted() or cvars.objectAttempted then cvars.objectFeed() end
-+        if cvars.objectOpted() or cvars.objectAttempted or cvars.hasFeedOptionLease() or cvars.feedOptionRequest then cvars.objectFeed() end
-         evaluate()
-     end
- end
-@@ -2185,7 +2457,7 @@
-             if not changing and not enabled() and AT.db and AT.db.gathererCVarRestore then restore() end
-             if not changing and AT.RefreshGathererFeedStatus and ordinary(unit) and type(unit)=="string" then
-                 local key=unit:lower()
--                if key=="softtargetinteract" or key=="softtargeticongameobject" then AT.RefreshGathererFeedStatus() end
-+                if key=="softtargetinteract" or key=="softtargeticongameobject" or key=="softtargetinteractrange" or key=="softtargetinteractarc" or key=="softtargetinteractonlyinrange" or key=="nameplategameobjectmaxdistance" then AT.RefreshGathererFeedStatus() end
-             end
-             return
+@@ -2463,9 +2570,16 @@
          elseif event=="PLAYER_LOGOUT" then
-@@ -2205,6 +2477,8 @@
-         elseif event=="PLAYER_SOFT_INTERACT_CHANGED" then
-             -- The native event itself is sufficient. Do not inspect or
-             -- compare the potentially secret target-change payloads.
-+            local previous=world.receipt
-+            if previous then world.pendingSoft={plate=previous.plate,unit=previous.unit,token=previous.token} end
-             world.epoch=(world.epoch or 0)+1
-             world.retarget=true
-             if world.censusDone and not world.censusPositive then world.censusRearm=true end
+             inWorld=false;world.reset();clearUpdateRetry();syncUpdate(false,true);restore();return
+         elseif event=="PLAYER_LEAVING_WORLD" then
+-            inWorld=false;world.reset();clearUpdateRetry();hide();return
++            inWorld=false;world.reset();world.loading=true;world.transitionRemoved={};clearUpdateRetry();hide();return
+         elseif event=="PLAYER_ENTERING_WORLD" then
+-            inWorld=true;world.reset();AT.RefreshGatherer();return
++            local arrivals=world.loading and world.activeUnits or nil
++            local retired,count=world.loading and world.transitionRemoved or nil,world.transitionRemovedCount
++            local overflow=world.loading and world.transitionOverflow
++            inWorld=true;world.reset()
++            if retired and count>0 then world.transitionRemoved,world.transitionRemovedCount=retired,count end
++            if overflow then world.transitionOverflow=true;world.transitionAdmitted={} end
++            if arrivals then for u in pairs(arrivals) do if world.remember(u,false) and overflow then world.admitTransition(u) end end end
++            AT.RefreshGatherer();return
+         elseif event=="PLAYER_REGEN_ENABLED" or event=="INPUT_DEVICE_INTERFACE_TRANSITION" then
+             AT.RefreshGatherer();return
+         elseif event=="PLAYER_REGEN_DISABLED" then hide()
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -790,1428 +275,40 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2582
-+## Version: 1.5.2583
+-## Version: 1.5.2583
++## Version: 1.5.2584
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Route.lua b/NQT/Route.lua
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -2074,14 +2074,19 @@
- end
- -- SimpleLine setters return nothing. Confirm changed body anchors before
- -- publishing the cache. Allow single-precision UI-unit roundoff only.
--function watchedSwitch.ink.endpoint(region,get,expected,host,x,y)
-+function watchedSwitch.ink.endpoint(region,get,expected,host,x,y,repair,index,kind)
-     if not ordinary(get) then error("opaque line reader") end
-     if get==nil then return end -- legacy line adapters without readback
-     if type(get)~="function" then error("invalid line reader") end
-     local point,relative,u,v=get(region)
-     if not ordinary(point) or point~=expected or not ordinary(relative) or not rawequal(relative,host)
--        or not finite(u) or not finite(v) or math.abs(u-x)>1e-6*math.max(1,math.abs(x))
--        or math.abs(v-y)>1e-6*math.max(1,math.abs(y)) then error("line anchor not confirmed") end
-+        or not finite(u) or not finite(v) then error("line anchor not confirmed") end
-+    if math.abs(u-x)>1e-6*math.max(1,math.abs(x)) or math.abs(v-y)>1e-6*math.max(1,math.abs(y)) then
-+        if repair and repair(region,index,kind,x,y)==true then
-+            return watchedSwitch.ink.endpoint(region,get,expected,host,x,y)
-+        end
-+        error("line anchor not confirmed")
-+    end
- end
- local function anchorStroke(region,x,y,u,v)
-     local ink=watchedSwitch.ink
-@@ -2209,6 +2214,20 @@
-     if not ordinary(shown) or shown~=false and not (allowShown and shown==true) then return false end
-     local parent=region:GetParent()
-     return ordinary(parent) and rawequal(parent,host)
-+end
-+-- The native 71619 SimpleRegion color read may legitimately return no
-+-- values. Distinguish that documented absence from an opaque/error or
-+-- known zero-alpha vertex; no getter alone proves actual texel contents.
-+function AT.ReadRouteLineVertexAlpha(region)
-+    local getter=region and region.GetVertexColor
-+    if not ordinary(getter) then return false end
-+    if getter==nil then return true end
-+    if type(getter)~="function" then return false end
-+    local ok,r,g,b,a=pcall(getter,region)
-+    if not ok or not ordinary(r) or not ordinary(g) or not ordinary(b) or not ordinary(a) then return false end
-+    if r==nil and g==nil and b==nil and a==nil then return true end
-+    if not (finite(r) and finite(g) and finite(b) and finite(a) and a>=0 and a<=1) then return false end
-+    return true,a
- end
- function watchedSwitch.ink.takeSpare()
-     local ink=watchedSwitch.ink
-@@ -2238,6 +2257,33 @@
-             or ink.ownerPool~=pool or ink.host~=host or ink.plan~=plan or ink.staged~=staged or ink.retiring
-             or #spare~=slot or spare[slot]~=r or r and r.autoTrackGlow~=g then error("route spare ownership changed") end
-         spare[slot]=nil
-+        if accepted and r.nqtWidthUnproved then
-+            local width=call(r.GetThickness,r)
-+            if finite(width) and width>=0 and math.abs(width-1.65)>.0001 then
-+                local ok,result=pcall(r.SetThickness,r,1.65)
-+                local actual=call(r.GetThickness,r)
-+                accepted=ok and ordinary(result) and result~=false and finite(actual)
-+                    and math.abs(actual-1.65)<=.0001
-+            else accepted=finite(width) and math.abs(width-1.65)<=.0001 end
-+            if accepted and (frame~=host or lines~=pool or currentPath~=path or ink.spare~=spare
-+                or ink.plan~=plan or ink.staged~=staged or ink.retiring or call(ink.readHidden,r,host)~=true) then
-+                error("route spare width ownership changed")
-+            end
-+            if accepted then r.nqtWidthUnproved=nil end
-+        end
-+        if accepted and r.nqtVertexUnproved then
-+            local known,alpha=AT.ReadRouteLineVertexAlpha(r)
-+            if known and alpha==0 then
-+                local ok,result=pcall(r.SetVertexColor,r,1,1,1,1)
-+                known,alpha=AT.ReadRouteLineVertexAlpha(r)
-+                accepted=ok and ordinary(result) and result~=false and known and alpha==1
-+            else accepted=known==true end
-+            if accepted and (frame~=host or lines~=pool or currentPath~=path or ink.spare~=spare
-+                or ink.plan~=plan or ink.staged~=staged or ink.retiring or call(ink.readHidden,r,host)~=true) then
-+                error("route spare vertex ownership changed")
-+            end
-+            if accepted then r.nqtVertexUnproved=nil end
-+        end
-         if accepted then return r end
-         if r then
-             -- Quarantine is local to the spare. Never switch an active
-@@ -2288,7 +2334,7 @@
-             local b=pcall(g.Hide,g)
-             if not b then b=pcall(g.Hide,g) end
-             if a and b then
--                r.nqtShown=false;g.nqtShown=false
-+                r.nqtShown=false;g.nqtShown=false;r.nqtWidthUnproved,r.nqtVertexUnproved=true,true
-                 ink.spare[#ink.spare+1]=r
-             else clean=false end
-         end
-@@ -2475,10 +2521,10 @@
-     local result=call(fn,object)
-     return ordinary(result) and rawequal(result,value)
- end
--function watchedSwitch.ink.localInk(host,parent,bank,count,path)
-+function watchedSwitch.ink.localInk(host,parent,bank,count,path,requested)
-     if not (path and count>0 and host and parent and host==frame and rawequal(parent,Minimap) and bank==lines and watchedSwitch.ink.livePath==path and not dunemaulDisplayMuted) then return end
--    local index=(bank.nqtProbe or 0)%count+1
--    bank.nqtProbe=index
-+    local index=requested or (bank.nqtProbe or 0)%count+1
-+    if not requested then bank.nqtProbe=index end
-     local r=bank[index]
-     if not (r and r.nqtShown) then return end
-     if host.IsForbidden and not watchedSwitch.ink.receipt(host.IsForbidden,host,false)
-@@ -2488,8 +2534,9 @@
-     local layer=host:GetAlpha()
-     local alpha=r:GetAlpha()
-     local shown=r:IsShown()
--    if not (finite(layer) and finite(alpha) and ordinary(shown)) then return end
--    if layer>0 and alpha>0 and shown==true then return end
-+    local vertexKnown,vertexAlpha=AT.ReadRouteLineVertexAlpha(r)
-+    if not (finite(layer) and finite(alpha) and ordinary(shown) and vertexKnown) then return end
-+    if layer>0 and alpha>0 and shown==true and vertexAlpha~=0 then return end
-     local function allowed(f,owner)
-         return (not f.IsForbidden or watchedSwitch.ink.receipt(f.IsForbidden,f,false))
-             and (not f.CanBeAccessedInContext or watchedSwitch.ink.receipt(f.CanBeAccessedInContext,f,true))
-@@ -2501,6 +2548,7 @@
-     end
-     if layer==0 and current() then host:SetAlpha(1) end
-     if alpha==0 and current() then r:SetAlpha(1) end
-+    if vertexAlpha==0 and current() then r:SetVertexColor(1,1,1,1) end
-     if shown==false and current() then r:Show() end
- end
- -- A ticket owns exactly one minimap draft and one world pass. No
-@@ -2511,11 +2559,13 @@
-     if not t then return end
-     AT.routeInkPair=nil
-     if t.rollback then pcall(t.rollback) end
-+    if not t.published and t.surfaceRollback then pcall(t.surfaceRollback) end
-     if t.staged and not t.published then
-         for _,r in ipairs(t.staged) do
-             local glow=r.autoTrackGlow
-             if pcall(r.Hide,r) and pcall(glow.Hide,glow) then
-                 r.nqtShown,glow.nqtShown=false,false
-+                r.nqtWidthUnproved,r.nqtVertexUnproved=true,true
-                 if frame==t.host and ink.spare==t.free then t.free[#t.free+1]=r end
-             end
-         end
-@@ -2559,22 +2609,36 @@
-         local scale=call(r.GetEffectiveScale,r)
-         if not finite(scale) or scale<=0 then return false end
-     end
-+    if type(r.GetThickness)=="function" then
-+        local known,alpha=AT.ReadRouteLineVertexAlpha(r)
-+        if not known or alpha==0 then return false end
-+    end
-     return true
+diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
+--- a/NQT/PartyProgress.lua
++++ b/NQT/PartyProgress.lua
+@@ -859,6 +859,11 @@
  end
  
--function watchedSwitch.ink.visibleBodies(pool,count,visible)
-+function watchedSwitch.ink.visibleBodies(pool,count,visible,repair)
-     local ink=watchedSwitch.ink
-     for i=1,count do
-         local r=pool[i]
--        if not (r and r.nqtShown and ink.movable(r,frame) and visible(r)
--            and finite(r.nqtX) and finite(r.nqtY) and finite(r.nqtEndX) and finite(r.nqtEndY)
-+        local physical=r and r.nqtShown and ink.movable(r,frame) and visible(r)
-+        if not physical and r and r.nqtShown and repair then
-+            repair(r,i)
-+            physical=ink.movable(r,frame) and visible(r)
-+        end
-+        if not (physical and finite(r.nqtX) and finite(r.nqtY) and finite(r.nqtEndX) and finite(r.nqtEndY)
-             and (r.nqtX~=r.nqtEndX or r.nqtY~=r.nqtEndY)) then return false end
-         if r.GetThickness then
-             local width=call(r.GetThickness,r)
--            if not finite(width) or math.abs(width-1.65)>.0001 then return false end
--        end
--        ink.endpoint(r,r.GetStartPoint,"CENTER",frame,r.nqtX,r.nqtY)
--        ink.endpoint(r,r.GetEndPoint,"CENTER",frame,r.nqtEndX,r.nqtEndY)
-+            if not finite(width) or math.abs(width-1.65)>.0001 then
-+                if finite(width) and width>=0 and repair and repair(r,i,"width",1.65)==true then width=call(r.GetThickness,r) end
-+                if not finite(width) or math.abs(width-1.65)>.0001 then
-+                    r.nqtWidthUnproved=true
-+                    return false
-+                end
-+            end
-+        end
-+        ink.endpoint(r,r.GetStartPoint,"CENTER",frame,r.nqtX,r.nqtY,repair,i,"start")
-+        ink.endpoint(r,r.GetEndPoint,"CENTER",frame,r.nqtEndX,r.nqtEndY,repair,i,"end")
-     end
-     return true
+ local function onSyncEvent(_,event,a,b,c,d)
++    -- CHAT_MSG_ADDON is shared with unrelated addons. An ordinary
++    -- non-NQT prefix owns no sync, roster or quest-recovery work.
++    -- Preserve the existing path for our prefix and unreadable payloads;
++    -- genuine native quest/roster events still own timer recovery.
++    if event=="CHAT_MSG_ADDON" and is(a,"string") and a~=PREFIX then return end
+     if event=="GROUP_ROSTER_UPDATE" or event=="PLAYER_ENTERING_WORLD" then
+         if event=="PLAYER_ENTERING_WORLD" then localWatchDirty={};localPublishedHeld=nil end
+         AT.RefreshQuestPartySync(true,event=="PLAYER_ENTERING_WORLD")
+diff --git a/NQT/VendorIcons.lua b/NQT/VendorIcons.lua
+--- a/NQT/VendorIcons.lua
++++ b/NQT/VendorIcons.lua
+@@ -1872,6 +1872,10 @@
+     if cursorTimers[delay]==receipt and (not ok or not plain(result) or result==false) then cursorTimers[delay]=nil end
  end
-@@ -2590,10 +2654,38 @@
-             and AT.db and AT.db.enabled~=false and AT.db.showQuestRoute~=false
-     end
-     ticket.visible=ink.pairVisible
-+    local function repair(r,i,kind,x,y)
-+        if not (current() and pool==ticket.prior and ticket.prior==lines and ink.livePath==path and pool[i]==r) then return false end
-+        if not kind then
-+            ink.localInk(frame,Minimap,lines,count,path,i)
-+            return current()
-+        end
-+        -- Only repair positive ordinary same-frame anchor displacement.
-+        -- Opaque/foreign anchors failed before this callback and never write.
-+        if not (ink.movable(r,frame) and ticket.visible(r) and current()) then return false end
-+        local ok,result
-+        if kind=="width" then
-+            local width=call(r.GetThickness,r)
-+            if not finite(width) or width<0 or not current() then return false end
-+            ok,result=pcall(r.SetThickness,r,x)
-+        else
-+            local setter=kind=="start" and r.SetStartPoint or r.SetEndPoint
-+            ok,result=pcall(setter,r,"CENTER",frame,x,y)
-+        end
-+        return ok and ordinary(result) and result~=false and current() and ink.movable(r,frame) and ticket.visible(r)
-+    end
-+    function ticket.frontVisible()
-+        if not current() or not ticket.visible(frame) or not ink.receipt(frame.IsVisible,frame,true) then return false end
-+        for i=1,count do
-+            local r=pool[i]
-+            if not r or not r.nqtShown or not ink.movable(r,frame) or not ticket.visible(r) then return false end
-+        end
-+        return current()
-+    end
-     function ticket.ready()
-         if not ticket.visible(frame) then return false end
-         if not current() or not ink.receipt(frame.GetParent,frame,Minimap) or not ink.receipt(frame.IsVisible,frame,true) then return false end
--        if not ink.visibleBodies(pool,count,ticket.visible) then return false end
-+        if not ink.visibleBodies(pool,count,ticket.visible,repair) then return false end
-         return current()
-     end
-     AT.routeInkPair=ticket
-@@ -2607,7 +2699,12 @@
-     plan.refused=nil
-     if not finite(count) or count<=0 or count>minimapScanBudget*2+2 then ink.abort();return false end
-     if count>ink.peak then ink.peak=count end
--    local pair=plan.routePath and ink.visibleHost and call(AT.HasWorldRouteBank)==true
-+    local pair=plan.routePath and (ink.visibleHost and call(AT.HasWorldRouteBank)==true
-+        or call(AT.RequiresWorldRouteReplacement,scopeQuest)==true)
-+    -- The minimap may already have committed a different route while the
-+    -- stock world map was genuinely closed. Its offscreen former world
-+    -- art is no visible partner: permit immediate world-only reprojection.
-+    if pair and ink.livePath==plan.routePath and call(AT.HasParkedOtherWorldRoute,plan.routePath,scopeQuest)==true then pair=false end
-     if AT.routeInkPair then return false end
-     -- Same-route motion is a projection update, not a new route.
-     -- Keep the actual native bodies on BOTH open surfaces instead of
-@@ -2693,28 +2790,61 @@
-             or ink.visibleHost and call(body.IsVisible,body)~=true then return false end
-     end
-     if motion and not ink.slide(plan,count,valid) then return false end
--    local function publish()
--        for i=1,lines.used or 0 do
--            local r=lines[i]
-+    -- Native Hide can invoke a nested provider callback. Keep ownership
-+    -- and old-body receipts until every retirement is confirmed, and
-+    -- restore only same-owned hidden old art if the new pair loses proof.
-+    local function publish(check,finalCheck,defer)
-+        local prior,host=lines,frame
-+        local ticket=AT.routeInkPair
-+        local removed={}
-+        local function owns()
-+            return lines==prior and frame==host and not ink.retiring
-+                and (not ticket or AT.routeInkPair==ticket and not ticket.revoked)
-+        end
-+        local function restore()
-+            if not owns() then return false end
-+            for _,r in ipairs(removed) do
-+                if not owns() then return false end
-+                if r.nqtShown~=false and call(ink.readHidden,r,host,true)==true and ink.receipt(r.IsShown,r,false) then call(r.Show,r) end
-+                local g=r.autoTrackGlow
-+                if g.nqtShown~=false and call(ink.readHidden,g,host,true)==true and ink.receipt(g.IsShown,g,false) then call(g.Show,g) end
-+            end
-+            return false
-+        end
-+        for i=1,prior.used or 0 do
-+            local r=prior[i]
-             if not retained[r] then
-+                if not owns() or check and call(check)~=true then return restore() end
-+                removed[#removed+1]=r
-                 if r.nqtShown~=false then
--                    if not pcall(r.Hide,r) and not pcall(r.Hide,r) then ink.retiring=true;error("route ink retirement failed") end
--                    r.nqtShown=false
-+                    if not pcall(r.Hide,r) and not pcall(r.Hide,r) then return restore() end
-+                    if not ink.receipt(r.IsShown,r,false) or not owns() then return restore() end
-                 end
-                 if r.autoTrackGlow.nqtShown~=false then
-                     local g=r.autoTrackGlow
--                    if not pcall(g.Hide,g) and not pcall(g.Hide,g) then ink.retiring=true;error("route ink retirement failed") end
--                    g.nqtShown=false
-+                    if not pcall(g.Hide,g) and not pcall(g.Hide,g) then return restore() end
-+                    if not ink.receipt(g.IsShown,g,false) or not owns() then return restore() end
-                 end
-+                if check and call(check)~=true then return restore() end
-+            end
-+        end
-+        if not owns() or finalCheck and call(finalCheck)~=true then return restore() end
-+        local function finish()
-+            if not owns() or finalCheck and call(finalCheck)~=true then return restore() end
-+            for _,r in ipairs(removed) do
-+                r.nqtShown,r.autoTrackGlow.nqtShown=false,false
-                 free[#free+1]=r
-             end
--        end
--        for i=(lines.used or 0)+1,#lines do free[#free+1]=lines[i] end
--        ink.livePath=plan.routePath
--        nextLines.used=count
--        for i=#lines,1,-1 do retained[lines[i]]=nil;lines[i]=nil end
--        ink.idleLines,ink.idleMarks=lines,retained
--        lines=nextLines;ink.ownerPool=lines;ink.spare=free
-+            for i=(prior.used or 0)+1,#prior do free[#free+1]=prior[i] end
-+            ink.livePath=plan.routePath
-+            nextLines.used=count
-+            for i=#prior,1,-1 do retained[prior[i]]=nil;prior[i]=nil end
-+            ink.idleLines,ink.idleMarks=prior,retained
-+            lines=nextLines;ink.ownerPool=lines;ink.spare=free
-+            return true
-+        end
-+        if defer then return finish,restore end
-+        return finish()
-     end
-     if pair then
-         local t=ink.preparePair(plan.routePath,nextLines,count)
-@@ -2722,7 +2852,15 @@
-         ink.plan,ink.staged,ink.idlePlan=nil,nil,plan
-         return true
-     end
--    publish()
-+    local physical
-+    if ink.visibleHost then
-+        physical=function()
-+            return ink.bankCurrent() and ink.pairVisible(frame)
-+                and ink.visibleBodies(nextLines,count,ink.pairVisible)==true
-+        end
-+        if call(physical)~=true then return false end
-+    end
-+    if not publish(physical,physical) then return false end
-     for i=#ink.staged,1,-1 do ink.staged[i]=nil end
-     ink.idleStage=ink.staged
-     ink.plan,ink.staged,ink.idlePlan=nil,nil,plan
-@@ -5818,7 +5956,7 @@
-     local u,f=call(v.GetXY,v)
-     if not frac(u,f) or u==0 and f==0 then return end
-     local width,height=routeMapSize(m)
--    if not (finite(width) and width>0 and finite(height) and height>0) then return end
-+    if not (finite(width) and width>=0 and finite(height) and height>0) then return end
-     local rotating=rotateEnabled()
-     if not ordinary(rotating) or type(rotating)~="boolean" then return end
-     local facing=rotating and call(GetPlayerFacing) or 0
-@@ -5883,7 +6021,7 @@
-         if marker=="gap" then markerGap=t.markerReceipt elseif marker~="current" then return end
-     end
-     local width,height=routeMapSize(p.map)
--    if not (finite(width) and width>0 and finite(height) and height>0) then return end
-+    if not (finite(width) and width>=0 and finite(height) and height>0) then return end
-     local rotating=rotateEnabled()
-     if not ordinary(rotating) or type(rotating)~="boolean" then return end
-     local facing=0
-@@ -7255,6 +7393,95 @@
-         return true
-     end
- end
-+-- Native Minimap can be replaced while the ordinary route remains
-+-- owned. For an equivalent visible host, move the same positively
-+-- verified private frame intact rather than first erasing its front.
-+-- Failed/unequal host moves use the normal rebind/reprojection path.
-+function swNotice.moveOrdinaryFront(host)
-+    local ink=watchedSwitch.ink
-+    local r=ink.presentation
-+    local old=frame and frame.nqtHost
-+    if not (r and frame==r.frame and r.host==old and old~=host and lines==r.bank and ink.livePath==r.path
-+        and AT.char==r.character and AT.db==r.settings and scopeQuest==r.quest and scopeTurnIn==r.turnIn
-+        and r.maps==C_Map and r.best==C_Map.GetBestMapForUnit
-+        and r.log==C_QuestLog and r.nav==AT.GetWalkingNavigationID and routeFaction()==r.side
-+        and old and call(old.IsVisible,old)==true and ink.pairVisible(old)
-+        and call(AT.GetWalkingTravelSuspension)==nil and call(r.log.IsOnQuest,r.quest)==true) then return false end
-+    if not ink.presentationCurrent(r,true,true) then return false end
-+    local q,source=call(r.nav)
-+    if q~=r.quest or source~=selectionSource or not ink.questSource(source)
-+        or call(AT.IsQuestTurnInNavigation,q)~=r.turnIn
-+        or not ink.pairVisible(frame) or call(ink.visibleBodies,lines,lines.used,ink.pairVisible)~=true then return false end
-+    local valid,blank=ink.presentationChart(r,true)
-+    if not valid then return false end
-+    if blank or not (watchedSwitch.miniReadable(host) and call(host.GetObjectType,host)=="Minimap"
-+        and call(InCombatLockdown)==false and call(host.IsVisible,host)==true and ink.pairVisible(host)
-+        and finite(call(host.GetWidth,host)) and call(host.GetWidth,host)>0
-+        and finite(call(host.GetHeight,host)) and call(host.GetHeight,host)>0) then return "held" end
-+    local art,bank=frame,lines
-+    local function private(owner)
-+        return frame==art and bank==lines and (not art.IsForbidden or ink.receipt(art.IsForbidden,art,false))
-+            and (not art.CanBeAccessedInContext or ink.receipt(art.CanBeAccessedInContext,art,true))
-+            and ink.receipt(art.IsProtected,art,false) and ink.receipt(art.GetParent,art,owner)
-+    end
-+    local function write(fn,...)
-+        local ok,v=pcall(fn,art,...);return ok and ordinary(v) and v~=false
-+    end
-+    local function anchor(to)
-+        if art.GetPoint==nil then return true,true end
-+        if type(art.GetPoint)~="function" then return false,false end
-+        local count=art.GetNumPoints and call(art.GetNumPoints,art) or nil
-+        if art.GetNumPoints and not finite(count) then return false,false end
-+        if count~=nil and count~=2 then return false,true end
-+        local first,second
-+        for i=1,count or 1 do
-+            local ok,point,relative,relativePoint,x,y=pcall(art.GetPoint,art,i)
-+            if not ok or not ordinary(point) or not ordinary(relative) or not ordinary(relativePoint)
-+                or not ordinary(x) or not ordinary(y) then return false,false end
-+            if relative~=to or (point~="TOPLEFT" and point~="BOTTOMRIGHT") or relativePoint~=point
-+                or not finite(x) or not finite(y) or math.abs(x)>=.001 or math.abs(y)>=.001 then return false,true end
-+            if point=="TOPLEFT" then first=true else second=true end
-+        end
-+        return not not (count==nil and (first or second) or first and second),true
-+    end
-+    local _,oldAnchorReadable=anchor(old)
-+    if not oldAnchorReadable then return "held" end
-+    local function move(to,from)
-+        local level=call(to.GetFrameLevel,to)
-+        return private(from) and finite(level) and call(InCombatLockdown)==false
-+            and write(art.ClearAllPoints) and write(art.SetParent,to)
-+            and private(to) and write(art.SetAllPoints,to) and anchor(to) and write(art.SetFrameLevel,level+1) and private(to)
-+    end
-+    if not move(host,old) then
-+        if private(host) then move(old,host) end
-+        if private(old) then
-+            write(art.SetAllPoints,old)
-+            if anchor(old) and ink.pairVisible(art) and call(ink.visibleBodies,bank,bank.used,ink.pairVisible)==true then return "held" end
-+        end
-+        return false
-+    end
-+    if host~=Minimap or not private(host) or call(art.IsVisible,art)~=true
-+        or not ink.pairVisible(art) or call(ink.visibleBodies,bank,bank.used,ink.pairVisible)~=true then
-+        if private(host) then move(old,host) end
-+        if private(old) then
-+            write(art.SetAllPoints,old)
-+            if anchor(old) and ink.pairVisible(art) and call(ink.visibleBodies,bank,bank.used,ink.pairVisible)==true then return "held" end
-+        end
-+        return false
-+    end
-+    art.nqtHost=host;r.host=host
-+    if meter then
-+        -- The distance meter is independent of route pixels.
-+        local level=call(host.GetFrameLevel,host)
-+        if finite(level) and call(meter.IsProtected,meter)==false then
-+            pcall(function()
-+                meter:ClearAllPoints();meter:SetParent(host);meter:SetPoint("BOTTOM",host,"BOTTOM",0,5)
-+                meter:SetFrameLevel(level+12);meter.atOffset=5;meter.coordLift,meter.collisionHost,meter.collisionAt=0,nil,nil
-+            end)
-+        end
-+    end
-+    return true
-+end
- function swNotice.board(event,unit)
-     if not (swNotice.boarding and routeStatus=="routed" and currentPath and currentPath.sw71542
-         and mapRoute and rawequal(currentPath,mapRoute.path)) then return end
-@@ -7729,16 +7956,42 @@
-     return source=="selected" or source=="nearby" or source=="watched" or source=="hud"
-         or source=="order" or source=="turn-in" or source=="nearby-turn-in"
- end
--function watchedSwitch.ink.presentationCurrent(record)
-+-- The prior ordinary presentation captures a positive native body only
-+-- when it first publishes or its verified map position changes. During an
-+-- ordinary nil player-chart gap, that same body may hold old display ink
-+-- only inside the 10-yard/floor neighborhood. No new path/arrival/distance.
-+function watchedSwitch.ink.rememberPresentationBody(r,d)
-+    local o=d and d.origin
-+    if not o or not frac(o.x,o.y) or o.map~=r.map then return end
-+    if r.body==UnitPosition and r.bodyMapX==o.x and r.bodyMapY==o.y then return end
-+    local body=UnitPosition
-+    local ok,x,y,z,w=pcall(body,"player")
-+    if ok and finite(x) and finite(y) and finite(z) and z~=0 and finite(w)
-+        and body==UnitPosition and call(r.best,"player")==r.map and C_Map==r.maps then
-+        r.body,r.bodyX,r.bodyY,r.bodyZ,r.bodyWorld=body,x,y,z,w
-+        r.bodyMapX,r.bodyMapY=o.x,o.y
-+    else r.body=nil end
-+end
-+function watchedSwitch.ink.presentationChart(r,allowBlank)
-+    local ok,chart=pcall(r.best,"player")
-+    if not ok or not ordinary(chart) then return false end
-+    if chart==r.map then return true,false end
-+    if not allowBlank or chart~=nil or r.body~=UnitPosition or type(r.body)~="function" then return false end
-+    local got,x,y,z,w=pcall(r.body,"player")
-+    return got and finite(x) and finite(y) and finite(z) and z~=0 and finite(w)
-+        and w==r.bodyWorld and finite(r.bodyX) and finite(r.bodyY) and finite(r.bodyZ)
-+        and (x-r.bodyX)^2+(y-r.bodyY)^2<=100 and math.abs(z-r.bodyZ)<=4,true
-+end
-+function watchedSwitch.ink.presentationCurrent(record,allowBlank,logicalNativeGap)
-     local ink=watchedSwitch.ink
-     local r=record
--    if not (r and ink.presentation==r and not ink.retiring and frame==r.frame and Minimap==r.host
-+    if not (r and ink.presentation==r and not ink.retiring and frame==r.frame and (logicalNativeGap or Minimap==r.host)
-         and lines==r.bank and ink.livePath==r.path and AT.char==r.character and AT.db==r.settings
-         and AT.db and AT.db.enabled~=false and AT.db.showQuestRoute~=false and not dunemaulDisplayMuted
-         and scopeQuest==r.quest and not (scopeWaypoint or scopeGuide or exteriorWake)
-         and C_Map==r.maps and C_Map.GetBestMapForUnit==r.best and C_QuestLog==r.log and AT.GetWalkingNavigationID==r.nav
--        and call(r.best,"player")==r.map and call(frame.IsShown,frame)==true
--        and call(frame.IsVisible,frame)==true and (lines.used or 0)>0
-+        and ink.presentationChart(r,allowBlank)==true
-+        and (logicalNativeGap or call(frame.IsShown,frame)==true and call(frame.IsVisible,frame)==true) and (lines.used or 0)>0
-         and routeFaction()==r.side) then return false end
-     local q,source=call(r.nav)
-     if not (finite(q) and q==r.quest and ordinary(source) and ink.questSource(source)
-@@ -7755,8 +8008,15 @@
-     if not (stationaryMode(IsIndoors) and stationaryMode(IsInInstance)
-         and stationaryMode(IsFlying) and stationaryMode(UnitOnTaxi,"player")
-         and stationaryMode(UnitInVehicle,"player") and stationaryMode(UnitIsDeadOrGhost,"player")
--        and call(AT.GetWalkingTravelSuspension)==nil and call(r.maps.GetBestMapForUnit,"player")==r.map) then return false end
--    if not (ink.pairVisible(frame) and call(ink.visibleBodies,lines,lines.used,ink.pairVisible)==true) then return false end
-+        and call(AT.GetWalkingTravelSuspension)==nil and ink.presentationChart(r,allowBlank)==true) then return false end
-+    if logicalNativeGap then
-+        -- Logical ownership is only enough to retain the other old front.
-+        -- It never qualifies hidden/temporarily unavailable minimap pixels
-+        -- as a new visible replacement or authorizes any native write.
-+        if frame.nqtHost~=r.host or not ink.receipt(frame.GetParent,frame,r.host)
-+            or frame.IsForbidden and not ink.receipt(frame.IsForbidden,frame,false)
-+            or frame.CanBeAccessedInContext and not ink.receipt(frame.CanBeAccessedInContext,frame,true) then return false end
-+    elseif not (ink.pairVisible(frame) and call(ink.visibleBodies,lines,lines.used,ink.pairVisible)==true) then return false end
-     return ink.presentation==r and frame==r.frame and lines==r.bank and AT.char==r.character and AT.db==r.settings
- end
- function watchedSwitch.ink.capturePresentation()
-@@ -7784,13 +8044,46 @@
-     if r and r.frame==frame and r.bank==lines and r.path==path and r.quest==s.quest and r.map==p.map
-         and r.turnIn==scopeTurnIn and r.character==AT.char and r.settings==AT.db and r.maps==C_Map
-         and r.log==C_QuestLog and r.nav==AT.GetWalkingNavigationID and r.best==C_Map.GetBestMapForUnit then
--        r.paint=p;ink.presentationHeld=nil;return
-+        r.paint=p;ink.rememberPresentationBody(r,d);r.blankChartHeld=nil;ink.presentationHeld=nil;return
-     end
-     ink.livePath=path
-     ink.presentation={paint=p,path=path,quest=s.quest,map=p.map,turnIn=scopeTurnIn,side=routeFaction(),
-         character=AT.char,settings=AT.db,frame=frame,host=Minimap,bank=lines,maps=C_Map,log=C_QuestLog,
-         nav=AT.GetWalkingNavigationID,best=C_Map.GetBestMapForUnit}
-+    ink.rememberPresentationBody(ink.presentation,d)
-     ink.presentationHeld=nil
-+end
-+-- A successful fast minimap trim can exchange its native pool when
-+-- rotation/zoom clips or reveals a tail stroke. Refresh only the existing
-+-- same-path presentation receipt at that actual committed painter boundary.
-+-- Otherwise the next pending planner poll would see a retired bank pointer
-+-- and withdraw both still-valid native fronts. No new route/ETA authority.
-+function watchedSwitch.ink.trimPresentation(p,previousBank)
-+    local ink=watchedSwitch.ink
-+    local r=ink.presentation
-+    local d=p and p.minimapData
-+    local origin=p and p.minimapOrigin
-+    if not (r and d and origin and frac(origin.x,origin.y) and previousBank~=lines and r.bank==previousBank and r.paint==p
-+        and p==painted and p.snapshot and p.snapshot.path==d.path and d.path==currentPath
-+        and ink.livePath==d.path and r.path==d.path and r.quest==d.quest and r.map==origin.map
-+        and scopeQuest==r.quest and scopeTurnIn==r.turnIn and AT.char==r.character and AT.db==r.settings
-+        and C_Map==r.maps and C_Map.GetBestMapForUnit==r.best and C_QuestLog==r.log
-+        and AT.GetWalkingNavigationID==r.nav and frame==r.frame and Minimap==r.host
-+        and not AT.routeInkPair and not ink.retiring and not ink.plan and (lines.used or 0)>0
-+        and padOpenWake.miniReady() and ink.receipt(frame.GetParent,frame,r.host)
-+        and ink.receipt(frame.IsVisible,frame,true) and ink.pairVisible(frame)
-+        and call(ink.visibleBodies,lines,lines.used,ink.pairVisible)==true) then return end
-+    local q,source=call(r.nav)
-+    if q~=r.quest or source~=selectionSource or not ink.questSource(source)
-+        or call(r.log.IsOnQuest,q)~=true or call(AT.IsQuestTurnInNavigation,q)~=r.turnIn
-+        or ink.presentationChart(r,true)~=true then return end
-+    local map=WorldMapFrame
-+    if map and call(map.IsVisible,map)==true and call(AT.HasWorldRouteBank,d.path,d.quest)~=true then return end
-+    if ink.presentation~=r or painted~=p or r.bank~=previousBank or currentPath~=d.path
-+        or ink.livePath~=d.path or frame~=r.frame or Minimap~=r.host then return end
-+    r.bank=lines
-+    ink.rememberPresentationBody(r,{origin=origin})
-+    r.blankChartHeld=nil
- end
- function watchedSwitch.ink.holdPresentation(reason,authority)
-     local ink=watchedSwitch.ink
-@@ -7802,7 +8095,10 @@
-     if routeStatus=="position_conflict" or routeStatus=="no_quest" or routeStatus=="disabled"
-         or routeStatus=="arrival" or routeStatus=="not_walking" or routeStatus=="interior" then return false end
-     local r=ink.presentation
--    if not ink.presentationCurrent(r) then return false end
-+    if not ink.presentationCurrent(r) then
-+        if reason~="provider-no-data" or not ink.presentationCurrent(r,true) then return false end
-+        r.blankChartHeld=true
-+    else r.blankChartHeld=nil end
-     if ink.plan and not ink.abort() then return false end
-     -- The previous native strokes remain intact; never publish this old
-     -- snapshot as the current walking result or display its old distance.
-@@ -7812,12 +8108,49 @@
-     routeStatus="loading"
-     return true
- end
--function AT.ShouldKeepQuestWorldInk(quest,path)
-+function AT.ShouldKeepQuestWorldInk(quest,path,nativeChartGap)
-     local ink=watchedSwitch.ink
-     local r=ink.presentation
-+    local logical=nativeChartGap==true and call(AT.RequiresWorldRouteReplacement,quest)==true
-     if not (r and r.quest==quest and r.path==path and (ink.presentationHeld or watchedSwitch.frozenInk
--        or AT.routeInkPair and not AT.routeInkPair.revoked and not AT.routeInkPair.published)) then return false end
--    return ink.presentationCurrent(r)
-+        or AT.routeInkPair and not AT.routeInkPair.revoked and not AT.routeInkPair.published
-+        or logical)) then return false end
-+    return ink.presentationCurrent(r,r.blankChartHeld==true or logical,logical)
-+end
-+
-+-- Do not independently promote the world while its previous minimap
-+-- partner is hidden/fading. Require a positive same-goal ordinary solve
-+-- and the currently owned visible map scope, not a stale pin/other chart.
-+function watchedSwitch.ink.holdHiddenPair(oldPaint,d,quest,old,oldSource,origin)
-+    local previous=oldPaint and oldPaint.snapshot
-+    local goal=previous and previous.selected
-+    if previous and goal and d.selected and old==quest and oldSource==origin
-+        and oldPaint.map==d.origin.map and previous.quest==quest
-+        and goal.map==d.selected.map and goal.x==d.selected.x and goal.y==d.selected.y
-+        and frame and lines and (lines.used or 0)>0 and watchedSwitch.ink.livePath==previous.path
-+        and (call(frame.IsVisible,frame)~=true or not watchedSwitch.ink.pairVisible(frame))
-+        and call(AT.RequiresWorldRouteReplacement,quest)==true then
-+        local ink=watchedSwitch.ink
-+        local host,parent,bank=frame,Minimap,lines
-+        local function ownVisibleParent()
-+            return host==frame and parent==Minimap and bank==lines and ink.livePath==previous.path
-+                and host.nqtHost==parent and not dunemaulDisplayMuted and watchedSwitch.miniReady()
-+                and (not host.IsForbidden or ink.receipt(host.IsForbidden,host,false))
-+                and (not host.CanBeAccessedInContext or ink.receipt(host.CanBeAccessedInContext,host,true))
-+                and ink.receipt(host.IsProtected,host,false) and ink.receipt(host.GetParent,host,parent)
-+                and ink.receipt(parent.IsVisible,parent,true) and ink.pairVisible(parent)
-+        end
-+        -- Restore our own known private frame only. Never Show/SetAlpha the
-+        -- native Minimap or an ancestor, and never undo intentional mute.
-+        if ownVisibleParent() then
-+            local alpha,shown=call(host.GetAlpha,host),call(host.IsShown,host)
-+            if finite(alpha) and alpha==0 and ownVisibleParent() then call(host.SetAlpha,host,1) end
-+            if ordinary(shown) and shown==false and ownVisibleParent() then call(host.Show,host) end
-+            if ownVisibleParent() and call(host.IsVisible,host)==true and ink.pairVisible(host) then return false end
-+        end
-+        routeStatus="loading";watchedSwitch.frozenInk=true
-+        return true
-+    end
- end
- 
- local function draw(diagnostic)
-@@ -7856,15 +8189,17 @@
-     -- Existing line and meter parents belong to the old host, even when
-     -- the replacement has the same dimensions, zoom and rotation.
-     if frame and not watchedSwitch.miniReady() then
--        call(hide,"minimap-host-before-read","host unavailable or replaced")
--        if meter then call(meter.Hide,meter) end
-+        local host=ordinary(Minimap) and Minimap or nil
-+        local moved=not rawequal(frame.nqtHost,host) and call(swNotice.moveOrdinaryFront,host)
-+        if moved=="held" then return nil,nil,nil,nil,nil,true end
-+        if moved~=true then
-+            call(hide,"minimap-host-before-read","host unavailable or replaced")
-+            if meter then call(meter.Hide,meter) end
-+            if Minimap and not rawequal(frame.nqtHost,Minimap) and watchedSwitch.miniReadable(Minimap) then
-+                call(swNotice.bind,Minimap)
-+            end
-+        end
-         if painted then painted.minimapAt=nil end
--        -- Reuse the existing guarded native reparent operation for all
--        -- route kinds. On a restricted/partial host, leave our art hidden
--        -- and continue the independently checked world route.
--        if Minimap and not rawequal(frame.nqtHost,Minimap) and watchedSwitch.miniReadable(Minimap) then
--            call(swNotice.bind,Minimap)
--        end
-     end
-     local source=AT.GetWalkingNavigationID or AT.GetQuestNavigationID or AT.GetFocusedQuestID
-     local navOK,quest,origin=pcall(source)
-@@ -8309,10 +8644,15 @@
-         hide("surveyed-route-stale","unproved")
-         return
-     end
-+    if atomic.holdHiddenPair(oldPaint,d,quest,old,oldSource,origin) then return nil,nil,nil,nil,nil,true end
-     if not watchedSwitch.miniReady() then
-         -- A route is independent of the minimap that displays it. If the
--        -- host changed during the full read, keep world-map progression
--        -- but never paint onto a retired native frame.
-+        -- host changed during the full read, preserve both old fronts if
-+        -- their same ordinary owner and actual native old art still exist.
-+        -- Do not reparent or project from this partially read native host;
-+        -- the next complete refresh can establish its new positive pair.
-+        if frame and (not ordinary(Minimap) or not rawequal(frame.nqtHost,Minimap))
-+            and call(swNotice.moveOrdinaryFront,nil)=="held" then return nil,nil,nil,nil,nil,true end
-         call(hide,"minimap-host-after-read","host unavailable or replaced")
-         if meter then call(meter.Hide,meter) end
-         minimapScale=nil
-@@ -8840,7 +9180,8 @@
-     end
-     local preservePair=ok and watchedSwitch.frozenInk and not mapRoute and not gapVisual
-         and painted and painted.snapshot and (WorldMapFrame and call(WorldMapFrame.IsVisible,WorldMapFrame)==false
--            or call(AT.HasWorldRouteBank,painted.snapshot.path,statusQuest)==true)
-+            or call(AT.HasWorldRouteBank,painted.snapshot.path,statusQuest)==true
-+            or call(AT.RequiresWorldRouteReplacement,statusQuest)==true)
-     if AT.RenderWorldQuestRoute and not (ok and holdPair) and not preservePair then
-         local visual=mapRoute
-         if not visual and ok and not headingBlocked and watchedSwitch.frozenInk and gapVisual
-@@ -9752,6 +10093,7 @@
-     if not selectionPrepared and not repaintWorld and headingFrozen
-         and watchedSwitch.ink.holdHeading(painted,statusQuest) then return end
-     if not selectionPrepared and not repaintWorld and not headingFrozen then
-+        local priorBank,priorPaint=lines,painted
-         local ok,cached=pcall(fastMinimap)
-         if AT.routeInkPair then
-             if ok and cached and mapRoute and mapRoute.path==AT.routeInkPair.path then
-@@ -9760,7 +10102,10 @@
-             watchedSwitch.ink.settlePair()
-         end
-         if not ok and watchedSwitch.ink.plan then watchedSwitch.ink.abort() end
--        if ok and cached then pcall(padOpenWake.meterCoexistence);return end
-+        if ok and cached then
-+            if priorBank~=lines then call(watchedSwitch.ink.trimPresentation,priorPaint,priorBank) end
-+            pcall(padOpenWake.meterCoexistence);return
-+        end
-     end
-     local priorStatus,priorPath,priorQuest=routeStatus,currentPath,statusQuest
-     local fixedDisplay=watchedSwitch.frozenInk and painted and painted.atomicInk and painted.atomicInk.fixedLiftPin
-diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -804,35 +804,123 @@
- -- A small passive ring identifies the already verified route endpoint,
- -- including approach-only routes. It is not a native quest POI or an
- -- interactive destination; never invent a pin past the solved line.
-+function stockChartInk.routeEndOwned(bank,pin,parent)
-+    return bank and pin and bank.routeEnd==pin and parent and measurable(pin)
-+        and stockChartInk.receipt(pin.IsProtected,pin,false) and stockChartInk.receipt(pin.GetParent,pin,parent)
-+end
- function stockChartInk.paintRouteEnd(bank,path,used,w,h,turnIn)
--    if not bank then return end
-+    if not bank or bank~=lines then return end
-     local pin=bank.routeEnd
-+    local layer,host=overlay,canvas
-     local pt=path and points and points[#path.waypoints]
-     local bounds=viewBounds
-+    local function current()
-+        return bank==lines and layer==overlay and host==canvas and bank.walkPath==path and not bank.revoked
-+            and stockChartInk.routeEndOwned(bank,pin,layer)
-+    end
-     if used<=0 or not pt or not finite(pt[1]) or not finite(pt[2])
-         or not bounds or pt[1]<bounds[1] or pt[1]>bounds[2] or pt[2]<bounds[3] or pt[2]>bounds[4]
--        or not overlay or type(overlay.CreateTexture)~="function" then
--        if pin then call(pin.Hide,pin) end
-+        or not layer or type(layer.CreateTexture)~="function" then
-+        if stockChartInk.routeEndOwned(bank,pin,layer) then call(pin.Hide,pin) end
-         return
-     end
-     if not pin then
--        pin=overlay:CreateTexture(nil,"OVERLAY")
--        -- Some legacy frame adapters lack texture methods. Do not require
--        -- a new decoration for a successful route paint.
--        if not pin or type(pin.SetTexture)~="function" or type(pin.SetSize)~="function" or type(pin.SetPoint)~="function"
-+        local created=call(layer.CreateTexture,layer,nil,"OVERLAY")
-+        if not created or bank~=lines or layer~=overlay then return end
-+        pin=created;bank.routeEnd=pin
-+        if type(pin.SetTexture)~="function" or type(pin.SetSize)~="function" or type(pin.SetPoint)~="function"
-             or type(pin.Show)~="function" or type(pin.Hide)~="function" then return end
--        pin:SetTexture("Interface\\AddOns\\NQT\\LevelGuideQuestCircle")
--        pin:SetSize(16,16)
--        bank.routeEnd=pin
--    end
--    if type(pin.SetVertexColor)=="function" then pin:SetVertexColor(turnIn and .43 or 1,turnIn and 1 or .85,turnIn and .38 or .30,1) end
-+    end
-+    if not current() then return end
-+    local asset="Interface\\AddOns\\NQT\\LevelGuideQuestCircle"
-+    local function write(fn,...)
-+        if not current() or type(fn)~="function" then return false end
-+        local ok,r=pcall(fn,pin,...)
-+        return ok and clean(r) and r~=false and current()
-+    end
-+    local function texture(assigned)
-+        if type(pin.GetTexture)~="function" then return bank.endTexture==asset or assigned,true end
-+        local ok,value=pcall(pin.GetTexture,pin)
-+        if not ok or not clean(value) then return nil,false end
-+        if value==nil then return false,true end
-+        local id=finite(value) and value>0 and value or nil
-+        if type(pin.GetTextureFilePath)=="function" then
-+            local found,p=pcall(pin.GetTextureFilePath,pin)
-+            if not found or not clean(p) then return nil,false end
-+            if type(p)=="string" then value=p end
-+        end
-+        if type(value)=="string" then
-+            return value:gsub("/","\\"):lower():gsub("%.tga$","")==asset:lower(),true,id
-+        end
-+        if id then return bank.endTextureID==id or assigned and bank.endTextureID==nil,true,id end
-+        return false,true
-+    end
-+    local textureOK,readable,id=texture()
-+    if not readable then return end
-+    if not textureOK then
-+        if not write(pin.SetTexture,asset) then write(pin.Hide);return end
-+        textureOK,readable,id=texture(true)
-+        if not readable then return end
-+        if not textureOK then write(pin.Hide);return end
-+    end
-+    if id then bank.endTextureID=id end
-+    bank.endTexture=asset
-+    local width,height=call(pin.GetWidth,pin),call(pin.GetHeight,pin)
-+    if not clean(width) or not clean(height) then return end
-+    local wrongSize=finite(width) and finite(height) and (math.abs(width-16)>.001 or math.abs(height-16)>.001)
-+    if not bank.endSize or wrongSize then
-+        if not write(pin.SetSize,16,16) then if wrongSize then write(pin.Hide) end;return end
-+        width,height=call(pin.GetWidth,pin),call(pin.GetHeight,pin)
-+        if not clean(width) or not clean(height) then return end
-+        if finite(width) and finite(height) and (math.abs(width-16)>.001 or math.abs(height-16)>.001) then write(pin.Hide);return end
-+        bank.endSize=true
-+    end
-+    local r,g,b=turnIn and .43 or 1,turnIn and 1 or .85,turnIn and .38 or .30
-+    local tint=turnIn and 2 or 1
-+    local function tintRead()
-+        if type(pin.GetVertexColor)~="function" then return bank.endTint==tint,true,false end
-+        local ok,R,G,B,A=pcall(pin.GetVertexColor,pin)
-+        if not ok or not clean(R) or not clean(G) or not clean(B) or not clean(A) then return nil,false,false end
-+        if finite(R) and finite(G) and finite(B) and finite(A) then
-+            return math.abs(R-r)<.005 and math.abs(G-g)<.005 and math.abs(B-b)<.005 and math.abs(A-1)<.005,true,true
-+        end
-+        return bank.endTint==tint,true,false
-+    end
-+    local tintOK,tintReadable,tintKnown=tintRead()
-+    if not tintReadable then return end
-+    if type(pin.SetVertexColor)=="function" and not tintOK then
-+        if not write(pin.SetVertexColor,r,g,b,1) then if tintKnown then write(pin.Hide) end;return end
-+        local correct,readable,known=tintRead()
-+        if not readable then return end
-+        if known and not correct then write(pin.Hide);return end
-+        bank.endTint=tint
-+    end
-+    local alpha=call(pin.GetAlpha,pin)
-+    if finite(alpha) and alpha==0 and not write(pin.SetAlpha,1) then return end
-     local x,y=pt[1]*w,-pt[2]*h
--    if bank.endX~=x or bank.endY~=y then
--        if pin.ClearAllPoints then pin:ClearAllPoints() end
--        pin:SetPoint("CENTER",overlay,"TOPLEFT",x,y)
-+    local moved=bank.endX~=x or bank.endY~=y
-+    local actualPoint
-+    if type(pin.GetPoint)=="function" then
-+        local ok,p,relative,rp,a,b=pcall(pin.GetPoint,pin,1)
-+        if not ok or not clean(p) or not clean(relative) or not clean(rp) or not clean(a) or not clean(b) then return end
-+        actualPoint=p
-+        moved=not (p=="CENTER" and relative==layer and rp=="TOPLEFT" and finite(a) and finite(b)
-+            and math.abs(a-x)<.001 and math.abs(b-y)<.001)
-+    end
-+    if moved then
-+        if actualPoint and actualPoint~="CENTER" and pin.ClearAllPoints and not write(pin.ClearAllPoints) then write(pin.Hide);return end
-+        if not write(pin.SetPoint,"CENTER",layer,"TOPLEFT",x,y) then if type(pin.GetPoint)=="function" then write(pin.Hide) end;return end
-+        if type(pin.GetPoint)=="function" then
-+            local p,relative,rp,a,b
-+            local ok
-+            ok,p,relative,rp,a,b=pcall(pin.GetPoint,pin,1)
-+            if not ok or not clean(p) or not clean(relative) or not clean(rp) or not clean(a) or not clean(b) then return end
-+            if p~="CENTER" or relative~=layer or rp~="TOPLEFT" or not finite(a) or not finite(b)
-+                or math.abs(a-x)>=.001 or math.abs(b-y)>=.001 then write(pin.Hide);return end
-+        end
-         bank.endX,bank.endY=x,y
-     end
--    if not pin.IsShown or call(pin.IsShown,pin)~=true then pin:Show() end
-+    if not pin.IsShown or stockChartInk.receipt(pin.IsShown,pin,false) then write(pin.Show) end
- end
- function stockChartInk.retire(used)
-     for i=used+1,#lines do
-@@ -1029,6 +1117,18 @@
-         lines[i]=region
-     end
-     local glow=region.autoTrackGlow
-+    if region.nqtVertexUnproved and not region.nqtShown then
-+        local known,alpha=call(AT.ReadRouteLineVertexAlpha,region)
-+        if known~=true then error("world draft vertex unavailable") end
-+        if alpha==0 then
-+            if not measurable(region) or call(region.IsProtected,region)~=false or call(region.GetParent,region)~=overlay
-+                or call(region.IsShown,region)~=false then error("world draft vertex owner changed") end
-+            stockChartInk.write(region,region.SetVertexColor,1,1,1,1)
-+            known,alpha=call(AT.ReadRouteLineVertexAlpha,region)
-+            if known~=true or alpha~=1 then error("world draft vertex refused") end
-+        end
-+        region.nqtVertexUnproved=nil
-+    end
-     if region.nqtScale~=artScale then
-         stockChartInk.write(region,region.SetThickness,1.65/artScale)
-         stockChartInk.write(glow,glow.SetThickness,4/artScale)
-@@ -1190,33 +1290,172 @@
-     end
-     if matched==true and stockChartInk.captionOwns(art,pool,host,tick) then pool.captionColor=key end
- end
--local function setup(parent)
-+-- A visible-map host swap is itself a route replacement. Keep old
-+-- private art on its original native host until the new pair is proved.
-+function stockChartInk.retireSurface(prior)
-+    if not prior or prior.retired then return end
-+    prior.retired=true
-+    local bank,layer=prior.bank,prior.layer
-+    if not bank or not layer then return end
-+    call(layer.Hide,layer)
-+    if stockChartInk.routeEndOwned(bank,bank.routeEnd,layer) then call(bank.routeEnd.Hide,bank.routeEnd) end
-+    for _,r in ipairs(bank) do
-+        if r.nqtShown then
-+            call(r.Hide,r)
-+            if r.autoTrackGlow then call(r.autoTrackGlow.Hide,r.autoTrackGlow) end
-+            r.nqtShown=false
-+        end
-+    end
-+    bank.walkPath,bank.walkQuest,bank.parked,bank.closedPin=nil,nil,nil,nil
-+    bank.parentPin,bank.childPin,bank.pendingSuffix,bank.guard=nil,nil,nil,nil
-+    bank.revoked,bank.drained=true,true
-+    if prior.caption then call(prior.caption.SetText,prior.caption,"") end
-+end
-+
-+-- WorldMap providers may recreate native canvases. Retain a small
-+-- stock/OpenMap/spare set rather than one immortal line pool per native
-+-- object. Only a hidden, unprotected addon-owned inactive layer may move;
-+-- never reparent the current front, a pending ticket, or native art.
-+function stockChartInk.anchorHiddenSurface(layer,to)
-+    if not measurable(layer) or call(layer.IsProtected,layer)~=false or call(InCombatLockdown)~=false
-+        or not stockChartInk.receipt(layer.IsShown,layer,false) then return false end
-+    if call(layer.GetParent,layer)~=to then
-+        local ok,result=pcall(layer.SetParent,layer,to)
-+        if not ok or not clean(result) or result==false or call(layer.GetParent,layer)~=to then return false end
-+    end
-+    local a,ar=pcall(layer.ClearAllPoints,layer)
-+    local b,br=pcall(layer.SetAllPoints,layer,to)
-+    if not a or not b or not clean(ar) or not clean(br) or ar==false or br==false or call(layer.GetParent,layer)~=to then return false end
-+    local g=layer.GetPoint
-+    if type(g)=="function" then
-+        local point,relative=call(g,layer,1)
-+        if not clean(point) or point==nil or relative~=to then return false end
-+    end
-+    return stockChartInk.receipt(layer.IsShown,layer,false)
-+end
-+function stockChartInk.inactiveSurface(parent)
-+    local count=0
-+    for _ in pairs(surfaces) do count=count+1 end
-+    if count<3 then return nil,false end
-+    if call(InCombatLockdown)~=false or not measurable(parent) then return nil,true end
-+    for host,saved in pairs(surfaces) do
-+        local layer,bank,caption=unpack(saved)
-+        if host~=canvas and layer and bank and (caption or saved.partial) and not bank.walkPath
-+            and measurable(layer) and call(layer.IsProtected,layer)==false
-+            and stockChartInk.receipt(layer.IsShown,layer,false) and call(layer.GetParent,layer)==host then
-+            local hidden=true
-+            for _,r in ipairs(bank) do
-+                if r.nqtShown or not stockChartInk.receipt(r.IsShown,r,false)
-+                    or not r.autoTrackGlow or not stockChartInk.receipt(r.autoTrackGlow.IsShown,r.autoTrackGlow,false) then hidden=false;break end
-+            end
-+            if hidden and stockChartInk.routeEndOwned(bank,bank.routeEnd,layer) then
-+                call(bank.routeEnd.Hide,bank.routeEnd)
-+                hidden=stockChartInk.receipt(bank.routeEnd.IsShown,bank.routeEnd,false)
-+            end
-+            if hidden then
-+                if stockChartInk.anchorHiddenSurface(layer,parent) then
-+                    surfaces[host]=nil;surfaces[parent]=saved;saved.unusable=nil
-+                    for _,r in ipairs(bank) do
-+                        r.nqtScale,r.nqtStyle,r.nqtX,r.nqtY,r.nqtEndX,r.nqtEndY=nil,nil,nil,nil,nil,nil
-+                        r.nqtVertexUnproved=true
-+                    end
-+                    bank.walkPath,bank.walkQuest,bank.parked,bank.closedPin=nil,nil,nil,nil
-+                    bank.chart,bank.mapHost,bank.canvasHost,bank.artID,bank.chartW,bank.chartH=nil,nil,nil,nil,nil,nil
-+                    bank.parentPin,bank.childPin,bank.pendingSuffix,bank.guard,bank.leading,bank.zoomPending=nil,nil,nil,nil,nil,nil
-+                    bank.stitchedView,bank.continues,bank.zoomChart,bank.endX,bank.endY=nil,nil,nil,nil,nil
-+                    bank.captionX,bank.captionY,bank.captionText,bank.captionColor=nil,nil,nil,nil
-+                    bank.wantX,bank.wantY,bank.wantText,bank.wantColor=nil,nil,nil,nil
-+                    bank.anchorRetry,bank.textRetry,bank.colorRetry=nil,nil,nil
-+                    bank.captionTick=(bank.captionTick or 0)+1
-+                    layer.questRouteLevel=nil
-+                    if layer.nqtDunemaulMuted then call(layer.SetAlpha,layer,1);layer.nqtDunemaulMuted=nil end
-+                    if caption then call(caption.ClearAllPoints,caption);call(caption.SetPoint,caption,"TOP",parent,"TOP",0,-15) end
-+                    return saved,false
-+                end
-+                -- A refused reparent cannot authorize a mismatched pool on
-+                -- a future native host. Restore or quarantine this hidden
-+                -- allocation; the bounded table still accounts for it.
-+                if call(layer.GetParent,layer)~=host and not stockChartInk.anchorHiddenSurface(layer,host) then saved.unusable=true end
-+            end
-+        end
-+    end
-+    return nil,true
-+end
-+
-+local function setup(parent,path,quest)
-     if parent==canvas and overlay and lines and legend then return true end
-+    local handoff=path and call(AT.RequiresWorldRouteReplacement,quest)==true
-+    if handoff then
-+        local display=call(WorldMapFrame.GetMapID,WorldMapFrame)
-+        if not finite(display) or display~=lines.chart then return false,true end
-+    end
-+    local ticket=handoff and AT.routeInkPair
-+    if handoff and not (ticket and ticket.path==path and ticket.quest==quest
-+        and not ticket.revoked and not ticket.published and not ticket.previousSurface) then return false,true end
-     local saved=surfaces[parent]
-+    if saved and saved.unusable and call(saved[1].GetParent,saved[1])==parent
-+        and stockChartInk.anchorHiddenSurface(saved[1],parent) then saved.unusable=nil end
-+    if saved and (saved.unusable or call(saved[1].GetParent,saved[1])~=parent) then return false,handoff and true or nil end
-     if not saved then
--        local nextOverlay
-+        local blocked
-+        saved,blocked=stockChartInk.inactiveSurface(parent)
-+        if blocked then return false,handoff and true or nil end
-+    end
-+    if not saved then
-+        local ok,nextOverlay=pcall(CreateFrame,"Frame",nil,parent)
-+        if not ok or not clean(nextOverlay) or not nextOverlay then return false,handoff and true or nil end
-+        -- Native frame creation may succeed before font/anchor allocation
-+        -- is refused. Retain the one known private partial in the bounded
-+        -- pool; never allocate another overlay every failed refresh.
-+        saved={nextOverlay,{},partial=true}
-+        surfaces[parent]=saved
-+    end
-+    if saved.partial then
-+        local nextOverlay=saved[1]
-         local ok,nextLegend=pcall(function()
--            nextOverlay=CreateFrame("Frame",nil,parent)
--            nextOverlay:Hide()
--            nextOverlay:SetAllPoints(parent)
--            nextOverlay:EnableMouse(false)
--            local base=call(parent.GetFrameLevel,parent)
--            nextOverlay:SetFrameLevel((finite(base) and base or 0)+15)
--            local caption=nextOverlay:CreateFontString(nil,"OVERLAY","GameFontHighlight")
--            caption:SetPoint("TOP",parent,"TOP",0,-15)
--            caption:SetShadowOffset(1,-1)
-+            if not saved.initialized then
-+                stockChartInk.write(nextOverlay,nextOverlay.Hide)
-+                if not stockChartInk.receipt(nextOverlay.IsShown,nextOverlay,false) then error("private overlay refused hide") end
-+                stockChartInk.write(nextOverlay,nextOverlay.SetAllPoints,parent)
-+                if type(nextOverlay.GetPoint)=="function" then
-+                    local p,relative=call(nextOverlay.GetPoint,nextOverlay,1)
-+                    if not clean(p) or p==nil or relative~=parent then error("private overlay anchor unproved") end
-+                end
-+                stockChartInk.write(nextOverlay,nextOverlay.EnableMouse,false)
-+                local base=call(parent.GetFrameLevel,parent)
-+                stockChartInk.write(nextOverlay,nextOverlay.SetFrameLevel,(finite(base) and base or 0)+15)
-+                saved.initialized=true
-+            end
-+            local caption=saved[3]
-+            if not caption then caption=nextOverlay:CreateFontString(nil,"OVERLAY","GameFontHighlight");saved[3]=caption end
-+            stockChartInk.write(caption,caption.SetPoint,"TOP",parent,"TOP",0,-15)
-+            if type(caption.GetPoint)=="function" then
-+                local p,relative=call(caption.GetPoint,caption,1)
-+                if p~="TOP" or relative~=parent then error("private caption anchor unproved") end
-+            end
-+            stockChartInk.write(caption,caption.SetShadowOffset,1,-1)
-             return caption
-         end)
--        -- Optional canvas can be replaced or restricted mid-open. Never
--        -- cache partial state; the next legitimate draw can retry cleanly.
-         if not ok or not nextLegend then
--            if nextOverlay then call(nextOverlay.Hide,nextOverlay) end
--            return false
--        end
--        saved={nextOverlay,{},nextLegend}
--        surfaces[parent]=saved
--    end
--    if overlay then AT.HideWorldQuestRoute() end
-+            call(nextOverlay.Hide,nextOverlay)
-+            return false,handoff and true or nil
-+        end
-+        saved.partial=nil
-+    end
-+    if handoff then
-+        local prior={host=canvas,layer=overlay,bank=lines,caption=legend,
-+            path=lines.walkPath,quest=quest,stitch=stitch,controller=controller,mapWise=mapWise,mapWiseKey=mapWiseKey}
-+        ticket.previousSurface=prior
-+        ticket.surfaceRollback=function()
-+            if prior.retired then return end
-+            if ticket.revoked then stockChartInk.retireSurface(prior);return end
-+            if canvas~=parent or overlay~=saved[1] or lines~=saved[2] then return end
-+            call(overlay.Hide,overlay)
-+            canvas,overlay,lines,legend=prior.host,prior.layer,prior.bank,prior.caption
-+            stitch,controller,mapWise,mapWiseKey=prior.stitch,prior.controller,prior.mapWise,prior.mapWiseKey
-+            AT.InvalidateWorldRouteProjection()
-+        end
-+    elseif overlay then AT.HideWorldQuestRoute() end
-     canvas=parent
-     overlay,lines,legend=unpack(saved)
-     return true
-@@ -1537,6 +1776,38 @@
-     return true
- end
- 
-+-- A temporarily invisible *known* front is different from a genuinely
-+-- closed map. It still owns the joint retirement obligation. This receipt
-+-- neither proves visible pixels nor authorizes projection or drawing.
-+function AT.RequiresWorldRouteReplacement(quest)
-+    local bank,map,host,layer=lines,WorldMapFrame,canvas,overlay
-+    local previous=bank and bank.mapHost
-+    if not (bank and not bank.revoked and bank.walkPath and bank.walkQuest==quest
-+        and map and previous and bank.canvasHost==host and host and layer
-+        and measurable(map) and measurable(host) and measurable(layer)
-+        and call(layer.GetParent,layer)==host) then return false end
-+    if previous~=map then
-+        if not (measurable(previous) and call(previous.IsVisible,previous)==true
-+            and call(layer.IsVisible,layer)==true and call(host.IsVisible,host)==true) then return false end
-+        local previousChart=call(previous.GetMapID,previous)
-+        if finite(previousChart) and previousChart~=bank.chart then return false end
-+    elseif call(map.IsShown,map)~=true then return false end
-+    local shown=call(map.GetMapID,map)
-+    -- A map ID loading/opaque read grants no new projection, but neither
-+    -- is it positive evidence that the currently owned chart was replaced.
-+    if finite(shown) and shown~=bank.chart then return false end
-+    return bank==lines and map==WorldMapFrame and host==canvas and layer==overlay
-+        and not bank.revoked and bank.walkQuest==quest
-+end
-+
-+function AT.HasParkedOtherWorldRoute(path,quest)
-+    local bank,layer,map=lines,overlay,WorldMapFrame
-+    return bank and layer and map and bank.parked and bank.parked==bank.walkPath and bank.parked~=path
-+        and bank.walkQuest==quest and not bank.revoked and bank.mapHost==map
-+        and stockChartInk.receipt(layer.IsShown,layer,false)
-+        and bank==lines and layer==overlay or false
-+end
-+
- function stockChartInk.returnOrder(t,bank)
-     local old=t.order
-     t.order=nil
-@@ -1544,7 +1815,7 @@
-     if bank==lines and not bank.idleOrder then bank.idleOrder=old end
- end
- 
--function stockChartInk.stagePair(t,path)
-+function stockChartInk.stagePair(t,path,map,id)
-     if t.path~=path or t.rollback or t.revoked then error("route generation changed") end
-     local bank,host,layer=lines,canvas,overlay
-     -- This order and membership scratch is detached until the exact
-@@ -1553,38 +1824,196 @@
-     bank.idleOrder=nil
-     for i,r in ipairs(bank) do old[i]=r;old[r]=r.nqtShown==true end
-     t.order=old
-+    local function chartCurrent()
-+        if not map then return true end -- specialized controller has its own receipt
-+        if map~=WorldMapFrame or not measurable(map) or not stockChartInk.receipt(map.GetMapID,map,id) then return false end
-+        if type(AT.GetNQTVisibleWorldMapSurface)=="function" then
-+            if call(AT.GetNQTVisibleWorldMapSurface,map,id)~=host then return false end
-+        elseif call(map.GetCanvas,map)~=host then return false end
-+        return map==WorldMapFrame and stockChartInk.receipt(map.GetMapID,map,id)
-+    end
-     local previous=bank.walkPath
-     t.rollback=function()
-         if t.order~=old or bank~=lines or host~=canvas or layer~=overlay or bank.revoked then return end
-         if bank.parked then call(layer.Hide,layer) end
-         local extra=#old
-         for i,r in ipairs(bank) do
--            if not old[r] and r.nqtShown then
--                call(r.Hide,r);call(r.autoTrackGlow.Hide,r.autoTrackGlow);r.nqtShown=false
-+            if not old[r] then
-+                if r.nqtShown then call(r.Hide,r);call(r.autoTrackGlow.Hide,r.autoTrackGlow);r.nqtShown=false end
-+                -- A failed generation may leave any of its staged widths,
-+                -- colors or anchors unproved, including those not reached
-+                -- by the first failed confirmation. Repaint only hidden
-+                -- draft cache on the next valid attempt.
-+                r.nqtScale,r.nqtStyle,r.nqtX,r.nqtY,r.nqtEndX,r.nqtEndY=nil,nil,nil,nil,nil,nil
-+                r.nqtVertexUnproved=true
-             end
-             if old[r]==nil then extra=extra+1;old[extra]=r end
-         end
-         for i,r in ipairs(old) do bank[i]=r end
-         bank.walkPath,bank.leading,bank.zoomPending=previous,nil,nil
-         stockChartInk.returnOrder(t,bank)
-+    end
-+    local function owned(r,parent)
-+        return r and (not r.IsForbidden or stockChartInk.receipt(r.IsForbidden,r,false))
-+            and (not r.CanBeAccessedInContext or stockChartInk.receipt(r.CanBeAccessedInContext,r,true))
-+            and stockChartInk.receipt(r.IsProtected,r,false) and stockChartInk.receipt(r.GetParent,r,parent)
-+    end
-+    local repairLease
-+    local function repairable(r)
-+        if repairLease==nil then repairLease=t.ready()==true end
-+        return repairLease and t.order==old and bank==lines and host==canvas and layer==overlay and not bank.revoked
-+            and bank.walkPath==path and not bank.parked and not layer.nqtDunemaulMuted
-+            and old[r] and owned(layer,host) and owned(r,layer)
-+            and chartCurrent() and stockChartInk.movable(layer,host) and t.visible(layer)
-+    end
-+    local function changedEndpoint(r,key,x,y)
-+        local fn=r[key]
-+        if not clean(fn) or type(fn)~="function" then return false end
-+        local ok,point,parent,a,b=pcall(fn,r)
-+        return ok and clean(point) and point=="TOPLEFT" and clean(parent) and rawequal(parent,host)
-+            and finite(a) and finite(b) and (math.abs(a-x)>1e-6*math.max(1,math.abs(x))
-+                or math.abs(b-y)>1e-6*math.max(1,math.abs(y)))
-+    end
-+    -- Cached body flags are not physical evidence. A stock canvas/overlay
-+    -- refresh can hide an owned region or move an anchor without touching
-+    -- its Lua receipt. Restore only the exact previous same-path body under
-+    -- the already accepted joint owner/host; never repair refused new art.
-+    local function repair(r,which)
-+        if not repairable(r) then return false end
-+        if which=="body" then
-+            local alpha,shown=call(r.GetAlpha,r),call(r.IsShown,r)
-+            local vertexKnown,vertexAlpha=call(AT.ReadRouteLineVertexAlpha,r)
-+            if not finite(alpha) or not clean(shown) or vertexKnown~=true then return false end
-+            if alpha==0 and repairable(r) then stockChartInk.write(r,r.SetAlpha,1) end
-+            if vertexAlpha==0 and repairable(r) then stockChartInk.write(r,r.SetVertexColor,1,1,1,1) end
-+            if shown==false and repairable(r) then stockChartInk.write(r,r.Show) end
-+        else
-+            local startOK=pcall(stockChartInk.endpoint,r,"GetStartPoint","TOPLEFT",host,r.nqtX,r.nqtY)
-+            local endOK=pcall(stockChartInk.endpoint,r,"GetEndPoint","TOPLEFT",host,r.nqtEndX,r.nqtEndY)
-+            if not startOK then
-+                if not changedEndpoint(r,"GetStartPoint",r.nqtX,r.nqtY) or not repairable(r) then return false end
-+                stockChartInk.write(r,r.SetStartPoint,"TOPLEFT",host,r.nqtX,r.nqtY)
-+            end
-+            if not endOK then
-+                if not changedEndpoint(r,"GetEndPoint",r.nqtEndX,r.nqtEndY) or not repairable(r) then return false end
-+                stockChartInk.write(r,r.SetEndPoint,"TOPLEFT",host,r.nqtEndX,r.nqtEndY)
-+            end
-+        end
-+        return repairable(r) and stockChartInk.movable(r,layer) and t.visible(r)
-+    end
-+    t.frontWorldVisible=function(n)
-+        if n<1 or t.order~=old or bank~=lines or bank.revoked or host~=canvas or layer~=overlay
-+            or not chartCurrent() or not stockChartInk.movable(layer,host) or not t.visible(layer) then return false end
-+        for i=1,n do
-+            local r=bank[i]
-+            if not r or not r.nqtShown or not stockChartInk.movable(r,layer) or not t.visible(r) then return false end
-+        end
-+        return t.order==old and bank==lines and not bank.revoked and host==canvas and layer==overlay and chartCurrent()
-     end
-     t.confirm=function(n)
-         if n<1 or t.order~=old or bank~=lines or bank.revoked or host~=canvas or layer~=overlay
-             or not stockChartInk.movable(layer,host) or not t.visible(layer) then return false end
-         for i=1,n do
-             local r=bank[i]
--            if not r or not r.nqtShown or not stockChartInk.movable(r,layer) or not t.visible(r)
-+            if not r or not r.nqtShown
-                 or not finite(r.nqtX) or not finite(r.nqtY) or not finite(r.nqtEndX) or not finite(r.nqtEndY)
-                 or r.nqtX==r.nqtEndX and r.nqtY==r.nqtEndY then return false end
-+            if not (stockChartInk.movable(r,layer) and t.visible(r)) and not repair(r,"body") then return false end
-             if r.GetThickness then
-                 local width=stockChartInk.scalar(r.GetThickness,r)
--                if not finite(width) or not finite(r.nqtScale) or math.abs(width*r.nqtScale-1.65)>.0001 then return false end
--            end
--            stockChartInk.endpoint(r,"GetStartPoint","TOPLEFT",host,r.nqtX,r.nqtY)
--            stockChartInk.endpoint(r,"GetEndPoint","TOPLEFT",host,r.nqtEndX,r.nqtEndY)
--        end
--        return t.ready() and t.order==old and lines==bank and not bank.revoked and canvas==host and layer==overlay
--    end
-+                if not finite(width) or not finite(r.nqtScale) or math.abs(width*r.nqtScale-1.65)>.0001 then
-+                    if finite(width) and width>=0 and finite(r.nqtScale) and r.nqtScale>0 and repairable(r) then
-+                        stockChartInk.write(r,r.SetThickness,1.65/r.nqtScale)
-+                        width=stockChartInk.scalar(r.GetThickness,r)
-+                    end
-+                    if not finite(width) or not finite(r.nqtScale) or math.abs(width*r.nqtScale-1.65)>.0001 then
-+                        if not old[r] then r.nqtScale=nil end
-+                        return false
-+                    end
-+                end
-+            end
-+            local a=pcall(stockChartInk.endpoint,r,"GetStartPoint","TOPLEFT",host,r.nqtX,r.nqtY)
-+            local b=pcall(stockChartInk.endpoint,r,"GetEndPoint","TOPLEFT",host,r.nqtEndX,r.nqtEndY)
-+            if not (a and b) then
-+                if not repair(r,"anchors") then return false end
-+                stockChartInk.endpoint(r,"GetStartPoint","TOPLEFT",host,r.nqtX,r.nqtY)
-+                stockChartInk.endpoint(r,"GetEndPoint","TOPLEFT",host,r.nqtEndX,r.nqtEndY)
-+            end
-+        end
-+        return t.ready() and t.order==old and lines==bank and not bank.revoked and canvas==host and layer==overlay and chartCurrent()
-+    end
-+end
-+
-+-- Native world-retirement is reversible too. Do not commit old minimap
-+-- metadata while either old world host has not survived actual Hide/readback.
-+-- The new pair stays staged throughout; successful finalization is Lua-only.
-+function stockChartInk.prepareWorldRetirement(t,used,visible,complete)
-+    local target,targetHost,targetLayer=lines,canvas,overlay
-+    local prior=t.previousSurface
-+    local removed={}
-+    local extra={}
-+    local function current()
-+        return AT.routeInkPair==t and not t.revoked and not t.published and lines==target
-+            and canvas==targetHost and overlay==targetLayer and not target.revoked
-+            and (not prior or not prior.retired and not prior.bank.revoked)
-+    end
-+    local function owned(r,parent)
-+        return r and (not r.IsForbidden or stockChartInk.receipt(r.IsForbidden,r,false))
-+            and (not r.CanBeAccessedInContext or stockChartInk.receipt(r.CanBeAccessedInContext,r,true))
-+            and stockChartInk.receipt(r.IsProtected,r,false) and stockChartInk.receipt(r.GetParent,r,parent)
-+    end
-+    local function restore()
-+        if not current() then return false end
-+        for i=#extra,1,-1 do
-+            local e=extra[i]
-+            if current() and e.shown and owned(e.r,e.parent) and stockChartInk.receipt(e.r.IsShown,e.r,false) then call(e.r.Show,e.r) end
-+        end
-+        for _,e in ipairs(removed) do
-+            local r,layer=e.r,e.layer
-+            if current() and owned(r,layer) and stockChartInk.receipt(r.IsShown,r,false) then call(r.Show,r) end
-+            local g=r.autoTrackGlow
-+            if current() and owned(g,layer) and stockChartInk.receipt(g.IsShown,g,false) then call(g.Show,g) end
-+        end
-+        return false
-+    end
-+    local function hide(r,parent)
-+        if not current() or not owned(r,parent) then return false end
-+        call(r.Hide,r)
-+        return current() and stockChartInk.receipt(r.IsShown,r,false)
-+    end
-+    local function body(r,layer)
-+        if not r.nqtShown then return true end
-+        if call(visible)~=true then return false end
-+        removed[#removed+1]={r=r,layer=layer}
-+        return hide(r,layer) and hide(r.autoTrackGlow,layer) and call(visible)==true
-+    end
-+    for i=used+1,#target do if not body(target[i],targetLayer) then return restore() end end
-+    if prior then
-+        for _,r in ipairs(prior.bank) do if not body(r,prior.layer) then return restore() end end
-+        local pin=prior.bank.routeEnd
-+        if stockChartInk.routeEndOwned(prior.bank,pin,prior.layer) then
-+            local shown=call(pin.IsShown,pin)
-+            if not clean(shown) or type(shown)~="boolean" then return restore() end
-+            extra[#extra+1]={r=pin,parent=prior.layer,shown=shown}
-+            if shown and (not hide(pin,prior.layer) or call(visible)~=true) then return restore() end
-+        end
-+        local shown=call(prior.layer.IsShown,prior.layer)
-+        if not clean(shown) or type(shown)~="boolean" then return restore() end
-+        extra[#extra+1]={r=prior.layer,parent=prior.host,shown=shown}
-+        if shown and (not hide(prior.layer,prior.host) or call(visible)~=true) then return restore() end
-+    end
-+    if not current() or call(complete)~=true then return restore() end
-+    local function finish()
-+        for _,e in ipairs(removed) do e.r.nqtShown=false end
-+        if prior then
-+            local bank=prior.bank
-+            prior.retired=true
-+            bank.walkPath,bank.walkQuest,bank.parked,bank.closedPin=nil,nil,nil,nil
-+            bank.parentPin,bank.childPin,bank.pendingSuffix,bank.guard=nil,nil,nil,nil
-+            bank.revoked,bank.drained=true,true
-+        end
-+    end
-+    return finish,restore
- end
- 
- function AT.HideWorldQuestRoute(reason)
-@@ -1593,13 +2022,23 @@
-     -- coordinator alone owns the prior minimap receipt; this check also
-     -- confirms the old world bank belongs to the actual visible surface.
-     local transient=reason=="no walking geometry" or reason=="missing route geometry"
--        or reason=="world-map chart loading" or reason=="world-map dimensions unavailable"
-+        or reason=="world-map chart loading" or reason=="world-map artwork unavailable" or reason=="world-map dimensions unavailable"
-         or reason=="world-map canvas unavailable" or reason=="OpenMap projection unavailable"
-         or reason=="OpenMap canvas unavailable" or reason=="world-map viewport geometry unavailable"
--        or reason=="world route withdrawn during paint"
-+        or reason=="world route withdrawn during paint" or reason=="world-map chart changed"
-+        or reason=="closed or unavailable" and lines and lines.mapHost~=WorldMapFrame
-+            and call(AT.RequiresWorldRouteReplacement,lines.walkQuest)==true
-+    local ticket=AT.routeInkPair
-+    local prior=ticket and ticket.previousSurface
-+    if prior and not prior.retired then
-+        if (transient or reason=="world-map viewport unavailable" or reason=="OpenMap controller viewport unavailable"
-+            or reason=="world stroke unavailable" or reason=="world-map chart projection incomplete")
-+            and call(AT.ShouldKeepQuestWorldInk,prior.quest,prior.path)==true then return end
-+        stockChartInk.retireSurface(prior)
-+    end
-     if transient and lines and lines.walkPath and finite(lines.walkQuest)
--        and call(AT.ShouldKeepQuestWorldInk,lines.walkQuest,lines.walkPath)==true
--        and AT.HasWorldRouteBank(lines.walkPath,lines.walkQuest) then return end
-+        and call(AT.ShouldKeepQuestWorldInk,lines.walkQuest,lines.walkPath,reason=="world-map chart changed")==true
-+        and (AT.HasWorldRouteBank(lines.walkPath,lines.walkQuest) or AT.RequiresWorldRouteReplacement(lines.walkQuest)) then return end
-     if lines then lines.parked,lines.walkQuest,lines.pendingSuffix=nil,nil,nil end
-     if AT.routeInkPair then AT.routeInkPair.revoked=true end
-     if lines then
-@@ -1635,7 +2074,7 @@
-         end
-     end
-     if lines then
--        if lines.routeEnd then call(lines.routeEnd.Hide,lines.routeEnd) end
-+        if stockChartInk.routeEndOwned(lines,lines.routeEnd,overlay) then call(lines.routeEnd.Hide,lines.routeEnd) end
-         lines.walkPath,lines.revoked,lines.guard=nil,true,nil
-         -- The flag belongs to this canvas pool. Every reveal, including a
-         -- clipped-view callback, invalidates it even during nested withdrawals.
-@@ -5066,7 +5505,7 @@
-     if not snapshot and (status=="planning" or status=="loading" or status=="replan")
-         and lines and lines.walkQuest==quest and lines.walkPath
-         and call(AT.ShouldKeepQuestWorldInk,quest,lines.walkPath)==true
--        and AT.HasWorldRouteBank(lines.walkPath,quest) then return end
-+        and (AT.HasWorldRouteBank(lines.walkPath,quest) or AT.RequiresWorldRouteReplacement(quest)) then return end
-     do
-     local pendingPair=AT.routeInkPair
-     if pendingPair and status=="routed" and snapshot and quest==pendingPair.quest
-@@ -5373,7 +5812,7 @@
-     end
-     local id=pad and pad.id or map and call(map.GetMapID,map)
-     if not finite(id) and m then id=call(C_Map.GetBestMapForUnit,"player") end
--    if not finite(id) then AT.HideWorldQuestRoute();return end
-+    if not finite(id) then AT.HideWorldQuestRoute("world-map chart loading");return end
-     local kinds=Enum and Enum.UIMapType
-     local kindOnMap,parentOnMap=mapKind(id,not pad and map and lines and lines.mapHost==map and lines.chart==id)
-     -- A visible map can publish its numeric ID before its chart metadata.
-@@ -5416,7 +5855,10 @@
-     local changedSurface=parent~=canvas
-     local combatPin=changedSurface and nextStitch and directStockPin and not layered
-         and stockChartInk.combatPin(snapshot,map,id,parent,nextStitch)
--    if not setup(parent) then AT.HideWorldQuestRoute();return end
-+    do
-+        local prepared,waiting=setup(parent,walk and snapshot.path,quest)
-+        if not prepared then if not waiting then AT.HideWorldQuestRoute() end;return end
-+    end
-     local nextKey=m and (tostring(parent)..":"..tostring(db.map)..":"..tostring(db.mode)..":"..tostring(m.active)
-         ..":"..tostring(mw.PaperAtlas and mw.PaperAtlas.state)..":"..tostring(mw.Seamless and mw.Seamless.state))
-     if mapWise~=r or mapWiseKey~=nextKey then
-@@ -5539,7 +5981,7 @@
-     local transaction=walk and AT.routeInkPair
-     if transaction then
-         if transaction.quest~=quest or transaction.path~=snapshot.path or transaction.rollback then return end
--        stockChartInk.stagePair(transaction,snapshot.path)
-+        stockChartInk.stagePair(transaction,snapshot.path,not (pad or m or child) and map or nil,id)
-     elseif walk and lines.walkPath~=snapshot.path and lines.walkPath==snapshot.previousInkPath
-         and lines.chart==id and lines.canvasHost==canvas
-         and AT.HasWorldRouteBank() and call(AT.HasMinimapRouteBank)==true then
-@@ -6490,11 +6932,34 @@
-         if lines.revoked or transaction.revoked then return end
-     end
-     if transaction and used>0 then
-+        if transaction.previousSurface and call(overlay.IsShown,overlay)==false then
-+            if not transaction.ready() or not measurable(canvas) or call(canvas.IsVisible,canvas)~=true
-+                or not transaction.visible(canvas) then return end
-+            overlay:Show()
-+            if lines.revoked or transaction.revoked then return end
-+        end
-         if transaction.path~=snapshot.path or transaction.quest~=quest or not transaction.confirm(used)
-             or transaction.path~=snapshot.path or transaction~=AT.routeInkPair then return end
-+        -- Retiring a native old minimap body can synchronously invoke
-+        -- another provider. Keep the old world and rollback authority until
-+        -- the new pair still exists after every old minimap retirement.
-+        local retiring=transaction.publish or transaction.previousSurface
-+        if not retiring then for i=used+1,#lines do if lines[i].nqtShown then retiring=true;break end end end
-+        if retiring then
-+            local function visible() return transaction.frontWorldVisible(used)==true and transaction.frontVisible()==true end
-+            local function complete() return transaction.confirm(used)==true end
-+            local finishMini,restoreMini
-+            if transaction.publish then
-+                finishMini,restoreMini=transaction.publish(visible,complete,true)
-+                if type(finishMini)~="function" then return end
-+            end
-+            local finishWorld,restoreWorld=stockChartInk.prepareWorldRetirement(transaction,used,visible,complete)
-+            if type(finishWorld)~="function" then if restoreMini then restoreMini() end;return end
-+            if finishMini and finishMini()~=true then restoreWorld();return end
-+            finishWorld()
-+        end
-         transaction.published,transaction.rollback=true,nil
-         stockChartInk.returnOrder(transaction,lines)
--        if transaction.publish then transaction.publish() end
-     end
-     if not stockChartInk.advanceLeading(snapshot and snapshot.path,used) then return end
-     if lines.zoomPending and not stockChartInk.zoom(lines,used,artScale) then return end
+ queueQuestCursor=function(settle)
++    -- Both the stock hook and cursor reconciliation refuse combat.
++    -- Retain existing receipts and pending precombat work; the existing
++    -- PLAYER_REGEN_ENABLED wake reconciles the current native cursor.
++    if safe(InCombatLockdown)==true then return end
+     watchStockQuestCursor()
+     if not questCursorBuild() and not next(questCursorReceipts) and not platerQuestReceipt
+         or not (C_Timer and type(C_Timer.After)=="function") then return end
 diff --git a/NQT_Database/NQT_Database.toc b/NQT_Database/NQT_Database.toc
 --- a/NQT_Database/NQT_Database.toc
 +++ b/NQT_Database/NQT_Database.toc
@@ -2219,8 +316,8 @@ diff --git a/NQT_Database/NQT_Database.toc b/NQT_Database/NQT_Database.toc
  ## Title: Nexus Quest Tools - Database
  ## Notes: Shared quest, item, creature and flight reference data for NQT.
  ## Author: Dennis
--## Version: 1.5.2582
-+## Version: 1.5.2583
+-## Version: 1.5.2583
++## Version: 1.5.2584
  ## DefaultState: enabled
  ## LoadOnDemand: 1
  EscortOfferData.lua
@@ -2231,8 +328,8 @@ diff --git a/NQT_Terrain/NQT_Terrain.toc b/NQT_Terrain/NQT_Terrain.toc
  ## Title: Nexus Quest Tools - Terrain
  ## Notes: Native load-on-demand walking terrain and routing evidence.
  ## Author: Dennis
--## Version: 1.5.2582
-+## Version: 1.5.2583
+-## Version: 1.5.2583
++## Version: 1.5.2584
  ## RequiredDep: NQT
  ## DefaultState: enabled
  ## LoadOnDemand: 1

@@ -1,0 +1,17 @@
+EXACT prior .2583 NQT/Route.lua 29461982c34b7870333970bf34b70fa97146e2bcd445acb57bad81a4457bcdc1
+EXACT prior .2583 NQT/Walking.lua b000c3a2b1669da42e5744aa25c91430e98bb6b7a06ea5bae46fc827619d935c
+EXACT prior .2583 NQT/WorldRoute.lua 0aad164319e998507fb1b4eef43ad68ff6a535f4deb771b8153c9c1a91a6d832
+EXACT prior .2583 NQT/Quests.lua 6cffebba8289c125d67e574a1cfd77d2ef6196aa6d28a5ba73497e9226ad1e91
+TOTAL unchanged route smoke 6 green 0 red
+initial	routed	routed	3	3
+PASS INDEPENDENT	stock	retained-mini-width
+initial	routed	routed	3	3
+PASS INDEPENDENT	openmap-own	retained-mini-width
+initial	routed	routed	3	3
+PASS INDEPENDENT	stock	retained-world-width
+initial	routed	routed	3	3
+PASS INDEPENDENT	openmap-own	retained-world-width
+initial	routed	routed	3	3
+PASS INDEPENDENT	stock	scale-parent-zero
+initial	routed	routed	3	3
+PASS INDEPENDENT	openmap-own	scale-parent-zero
