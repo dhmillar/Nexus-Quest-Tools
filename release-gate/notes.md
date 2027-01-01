@@ -1,4 +1,5 @@
-## Nexus Quest Tools 1.5.2598
-- Reduce temporary Top10 combat forecast allocations by reusing an ordinary protected member accessor and immutable objective-field key list; every native read and forecast retained.
-- Offline 600 unchanged native item events allocated about 76 percent less temporary memory in that narrow workload, retaining identical native reads, model/forecast, and post-GC residual. Full log rebuild allocation decrease was only about 0.25 percent. No live FPS guarantee.
-- All routing, QuestHUD, Gatherer, SmartBuff and other prior runtime unchanged. Unreleased objective routing candidates excluded.
+## Nexus Quest Tools 1.5.2599
+- Avoid redundant GUID reads on ordinary UNIT_AURA events after the existing own-pet refresh when no named-pet receipt exists.
+- Preserve all own and named pet aura rendering, token/GUID comparison permissions, late native discovery, removal/recovery, owner retirement, and CVar ownership.
+- In the offline 600-event own-only/dungeon event fixtures the redundant GUID reads fell from 600 to zero; actual aura reads, visuals and retained frame counts matched. Not a measured live FPS improvement.
+- Routing and all other prior runtime unchanged. Unreleased route drafts excluded.

@@ -1964,6 +1964,9 @@ local function petEvent(_,event,unit)
     if event=="UNIT_AURA" then
         if not public(unit) or type(unit)~="string" then return end
         if anchoredPlate and (unit=="pet" or unit==anchoredToken) then ownDispelCurrent() end
+        -- The own bar has already been refreshed. With no rendered named
+        -- pets there is no recipient for GUID/alias matching.
+        if not next(namedBars) then return end
         -- Most aura events are unrelated ordinary GUIDs. Read once,
         -- rather than comparing every visible named pet to every unit.
         local guid=read(UnitGUID,unit,"string")

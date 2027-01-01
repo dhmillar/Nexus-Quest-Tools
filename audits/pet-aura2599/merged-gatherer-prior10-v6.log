@@ -1,0 +1,11 @@
+RESULT 10 / 10
+PASS SELECTION V6	census-sparse-positive-only	1	4
+PASS SELECTION V6	census-keyed-positive-only	1	4
+PASS SELECTION V6	census-keyed-duplicates-one-marker	1	4
+PASS SELECTION V6	census-keyed-hidden-host-later-visible	2	4
+PASS SELECTION V6	census-keyed-native-token-late	2	4
+PASS SELECTION V6	census-opaque-and-forbidden-hosts	1	4
+PASS SELECTION V6	census-overcap-guard	2	4
+PASS SELECTION V6	census-keyed-remove-stale-readd	4	4
+PASS SELECTION V6	census-keyed-two-eligible-ambiguous	1	4
+PASS SELECTION V6	census-opaque-table-then-new-provider-keyed	2	4

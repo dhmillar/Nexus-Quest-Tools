@@ -1,0 +1,38 @@
+nqt-release2598-top10-alloc-hold/source/NQT/PetBar.lua
+nqt-pet-aura-cpu2598/NQT/PetBar.lua
+bar	true	100	0	0
+PASS own-only outdoor foreign600 GUID=600 ownAura=0 catAura=0
+PASS own-only dungeon combat foreign600 GUID=600 ownAura=0 catAura=0
+PASS own pet aura visible GUID=1 ownAura=1 catAura=0
+PASS own native alias aura clears GUID=1 ownAura=1 catAura=0
+PASS own pet combat glow GUID=1 ownAura=1 catAura=0
+PASS opaque unknown events inert GUID=0 ownAura=0 catAura=0
+PASS named direct aura GUID=4 ownAura=0 catAura=1
+PASS named GUID alias aura GUID=4 ownAura=0 catAura=1
+PASS named opaque GUID denied comparison GUID=1 ownAura=0 catAura=0
+PASS named opaque GUID permitted alias GUID=4 ownAura=0 catAura=1
+PASS removed named aura foreign600 GUID=600 ownAura=0 catAura=0
+PASS re-added named GUID alias clears GUID=4 ownAura=0 catAura=1
+PASS dismissed pet foreign600 GUID=600 ownAura=0 catAura=0
+PASS replacement pet aura GUID=1 ownAura=1 catAura=0
+PASS named owner invalidated GUID=6 ownAura=0 catAura=0
+PASS invalidated named receipt foreign600 GUID=600 ownAura=0 catAura=0
+PASS disabled no subscription GUID=0 ownAura=0 catAura=0
+bar	true	100	0	0
+PASS own-only outdoor foreign600 GUID=0 ownAura=0 catAura=0
+PASS own-only dungeon combat foreign600 GUID=0 ownAura=0 catAura=0
+PASS own pet aura visible GUID=0 ownAura=1 catAura=0
+PASS own native alias aura clears GUID=0 ownAura=1 catAura=0
+PASS own pet combat glow GUID=0 ownAura=1 catAura=0
+PASS opaque unknown events inert GUID=0 ownAura=0 catAura=0
+PASS named direct aura GUID=4 ownAura=0 catAura=1
+PASS named GUID alias aura GUID=4 ownAura=0 catAura=1
+PASS named opaque GUID denied comparison GUID=1 ownAura=0 catAura=0
+PASS named opaque GUID permitted alias GUID=4 ownAura=0 catAura=1
+PASS removed named aura foreign600 GUID=0 ownAura=0 catAura=0
+PASS re-added named GUID alias clears GUID=4 ownAura=0 catAura=1
+PASS dismissed pet foreign600 GUID=0 ownAura=0 catAura=0
+PASS replacement pet aura GUID=0 ownAura=1 catAura=0
+PASS named owner invalidated GUID=6 ownAura=0 catAura=0
+PASS invalidated named receipt foreign600 GUID=0 ownAura=0 catAura=0
+PASS disabled no subscription GUID=0 ownAura=0 catAura=0
