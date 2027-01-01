@@ -1,5 +1,5 @@
-## Nexus Quest Tools 1.5.2601
-- Smart Debuff adds a Blizzard-native visual-only combat highlight for the existing prearmed direct dispel action. Native aura filtering and display drive the green outline without addon reads of restricted aura identities or native visual state.
-- The cue follows the selected living friendly target, otherwise self when that is the actual armed macro recipient. Unknown recipient or learned-spell state fails closed; ordinary public group advisory remains. No automated targeting, casting, secure action changes during combat, or aggregation of secret party/raid auras.
-- Supports the exact Forever 1.60.1 build 71619 native container; initializes out of combat, retains safe native owner/slot receipts, and handles absent template, partial initialization, owner/target changes, disable/reenable and spell-school changes. Actual in-game confirmation is still required.
-- Routing, Gatherer, PetBar, QuestHUD, Top10 and all other runtime unchanged. Unqualified routing and Gatherer drafts excluded.
+## Nexus Quest Tools 1.5.2602
+- Gatherer recovers a positively identified native gathering-object soft-target marker when the secondary plate token is ordinarily absent rather than treating that absence as a known non-object.
+- Keeps bounded physical-host contradiction and actual removal receipts. A formerly non-object host must provide a fresh exact positive native game-object/token-to-frame receipt before it can be reused; delayed native ADD, removal, recycled frames, unknown/forbidden data and ordinary world transitions are handled without guessing an unrelated host.
+- Retains the existing native marker artwork, filters, settings, native ownership/permission safeguards, and no hidden object access. Offline native lifecycle and marker rendering checks passed; actual in-game marker behavior still requires user confirmation.
+- Smart Debuff native combat highlight from .2601 remains unchanged. Routing, route distance thresholds, flight timers and all other runtime unchanged; unqualified drafts excluded.

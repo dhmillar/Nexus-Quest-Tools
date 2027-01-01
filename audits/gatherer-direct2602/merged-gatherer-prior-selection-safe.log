@@ -1,0 +1,162 @@
+SHA 7cb4b98c91d320b242970a2f69e7538acbfb9a529228d1fa7040babed7eeaaeb
+GREEN selection selection-unlearned-ore-locally-herb-only
+GREEN selection selection-hidden-native-host
+GREEN selection selection-forbidden-native-host
+GREEN selection selection-unavailable-native-host
+GREEN selection selection-recycled-native-token
+GREEN selection selection-same-world-pause
+GREEN selection selection-gamepad-pause
+GREEN selection selection-world-reset-clears-suppression
+GREEN selection selection-opaque-recovery-positive-other
+GREEN v2 direct-then-fallback-new-token
+GREEN v2 borrowed-then-fallback-new-token
+GREEN v2 direct-retry-art-then-fallback
+GREEN v2 direct-hidden-before-success
+GREEN v2 direct-recycled-token-before-fallback
+GREEN v2 direct-old-ineligible-then-positive-other
+GREEN v2 direct-provider-replacement-stable
+GREEN v2 direct-pause-and-real-retarget
+GREEN v2 direct-inaccessible-host-before-success
+GREEN v2 direct-soft-event-during-owned-show
+GREEN v3 fallback-permission-provider-swap
+GREEN v3 fallback-permission-member-swap
+GREEN v3 fallback-permission-comparator-swap
+GREEN v3 direct-permission-provider-swap
+GREEN v3 direct-permission-member-swap
+GREEN v3 result-provider-swap-discards-positive
+GREEN v3 result-comparator-swap-discards-positive
+GREEN v3 ordinary-positive-negative-unknown-native-result
+GREEN v4 direct-quest-provider-replaced-while-positive
+GREEN v4 direct-quest-member-replaced-while-positive
+GREEN v4 borrowed-quest-provider-replaced-while-positive
+GREEN v4 fallback-quest-member-replaced-while-positive
+GREEN v4 quest-off-never-queries-native-provider
+GREEN v4 quest-positive-opaque-unavailable-recovery
+GREEN v4 quest-replaced-getter-herb-profession-priority
+GREEN v4 quest-ordinary-native-loot-fallback
+GREEN v4 quest-stationary-native-reads-parity
+GREEN v5 cursor-native-setter-replaced-after-success
+GREEN v5 cursor-primary-texture-getter-replaced
+GREEN v5 cursor-path-getter-replaced
+GREEN v5 cursor-file-id-getter-replaced
+GREEN v5 cursor-later-atlas-changes-prior-getter
+GREEN v5 cursor-later-id-appears-previously-absent-path
+GREEN v5 cursor-optional-refusal-positive-texture
+GREEN v5 cursor-opaque-result-no-classification
+GREEN v5 cursor-ordinary-stationary-read-parity
+GREEN v6 census-sparse-positive-only
+GREEN v6 census-keyed-positive-only
+GREEN v6 census-keyed-duplicates-one-marker
+GREEN v6 census-keyed-hidden-host-later-visible
+GREEN v6 census-keyed-native-token-late
+GREEN v6 census-opaque-and-forbidden-hosts
+GREEN v6 census-overcap-guard
+GREEN v6 census-keyed-remove-stale-readd
+GREEN v6 census-keyed-two-eligible-ambiguous
+GREEN v6 census-opaque-table-then-new-provider-keyed
+GREEN v7 overcap-same-world-option-pause
+GREEN v7 overcap-native-unknown-then-complete
+GREEN v7 overcap-positive-comparator-direct
+GREEN v7 overcap-native-confirmed-new-add
+GREEN v7 overcap-stationary-no-census-storm
+GREEN v7 exact128-positive-complete
+GREEN v7 overcap-real-world-reset
+GREEN v8 completed-provider-replaced-under-cooldown
+GREEN v8 completed-member-replaced-with-nil-census
+GREEN v8 provider-replaced-during-native-census
+GREEN v8 provider-replaced-during-host-read
+GREEN v8 generation-pause-native-add-pending
+GREEN v8 generation-pending-positive-direct-still-draws
+PASS SELECTION	selection-unlearned-ore-locally-herb-only
+PASS SELECTION	selection-hidden-native-host
+PASS SELECTION	selection-forbidden-native-host
+PASS SELECTION	selection-unavailable-native-host
+PASS SELECTION	selection-recycled-native-token
+PASS SELECTION	selection-same-world-pause
+PASS SELECTION	selection-gamepad-pause
+PASS SELECTION	selection-world-reset-clears-suppression
+PASS SELECTION	selection-opaque-recovery-positive-other
+PASS SELECTION V2	direct-then-fallback-new-token
+PASS SELECTION V2	borrowed-then-fallback-new-token
+PASS SELECTION V2	direct-retry-art-then-fallback
+PASS SELECTION V2	direct-hidden-before-success
+PASS SELECTION V2	direct-recycled-token-before-fallback
+PASS SELECTION V2	direct-old-ineligible-then-positive-other
+FRESHPROVIDER	0	3
+FRESHLOST	0	0
+PASS SELECTION V2	direct-provider-replacement-stable
+PASS SELECTION V2	direct-pause-and-real-retarget
+PASS SELECTION V2	direct-inaccessible-host-before-success
+PASS SELECTION V2	direct-soft-event-during-owned-show
+PASS SELECTION V3	fallback-permission-provider-swap	0	5
+PASS SELECTION V3	fallback-permission-member-swap	0	5
+PASS SELECTION V3	fallback-permission-comparator-swap	0	5
+PASS SELECTION V3	direct-permission-provider-swap	0	0
+PASS SELECTION V3	direct-permission-member-swap	0	0
+PASS SELECTION V3	result-provider-swap-discards-positive	0	0
+PASS SELECTION V3	result-comparator-swap-discards-positive	0	0
+PASS SELECTION V3	ordinary-positive-negative-unknown-native-result	0	11
+PASS SELECTION V4	direct-quest-provider-replaced-while-positive	7
+PASS SELECTION V4	direct-quest-member-replaced-while-positive	7
+PASS SELECTION V4	borrowed-quest-provider-replaced-while-positive	7
+PASS SELECTION V4	fallback-quest-member-replaced-while-positive	7
+PASS SELECTION V4	quest-off-never-queries-native-provider	1
+PASS SELECTION V4	quest-positive-opaque-unavailable-recovery	7
+PASS SELECTION V4	quest-replaced-getter-herb-profession-priority	0
+PASS SELECTION V4	quest-ordinary-native-loot-fallback	5
+QUEST STATIONARY	100	700	800	100	4
+PASS SELECTION V4	quest-stationary-native-reads-parity	101
+PASS SELECTION V5	cursor-native-setter-replaced-after-success	5	4	4	4	4
+PASS SELECTION V5	cursor-primary-texture-getter-replaced	5	4	4	4	5
+PASS SELECTION V5	cursor-path-getter-replaced	5	5	4	5	5
+PASS SELECTION V5	cursor-file-id-getter-replaced	5	5	5	4	5
+PASS SELECTION V5	cursor-later-atlas-changes-prior-getter	5	5	5	5	4
+PASS SELECTION V5	cursor-later-id-appears-previously-absent-path	5	5	4	4	5
+PASS SELECTION V5	cursor-optional-refusal-positive-texture	5	5	0	5	5
+PASS SELECTION V5	cursor-opaque-result-no-classification	5	4	4	4	5
+CURSOR STATIONARY	100	100	100	100	100	4
+PASS SELECTION V5	cursor-ordinary-stationary-read-parity	101	101	101	101	101
+PASS SELECTION V6	census-sparse-positive-only	1	4
+PASS SELECTION V6	census-keyed-positive-only	1	4
+PASS SELECTION V6	census-keyed-duplicates-one-marker	1	4
+PASS SELECTION V6	census-keyed-hidden-host-later-visible	2	4
+PASS SELECTION V6	census-keyed-native-token-late	2	4
+PASS SELECTION V6	census-opaque-and-forbidden-hosts	1	4
+PASS SELECTION V6	census-overcap-guard	2	4
+PASS SELECTION V6	census-keyed-remove-stale-readd	4	4
+PASS SELECTION V6	census-keyed-two-eligible-ambiguous	1	4
+PASS SELECTION V6	census-opaque-table-then-new-provider-keyed	2	4
+PASS SELECTION V7	overcap-same-world-option-pause	4	127
+PASS SELECTION V7	overcap-native-unknown-then-complete	5	127
+PASS SELECTION V7	overcap-positive-comparator-direct	1	127
+PASS SELECTION V7	overcap-native-confirmed-new-add	2	254
+PASS SELECTION V7	overcap-stationary-no-census-storm	1	127
+PASS SELECTION V7	exact128-positive-complete	1	127
+PASS SELECTION V7	overcap-real-world-reset	2	127
+PASS SELECTION V8	completed-provider-replaced-under-cooldown	3	127
+PASS SELECTION V8	completed-member-replaced-with-nil-census	4	0
+PASS SELECTION V8	provider-replaced-during-native-census	2	127
+PASS SELECTION V8	provider-replaced-during-host-read	3	127
+PASS SELECTION V8	generation-pause-native-add-pending	3	0
+PASS SELECTION V8	generation-pending-positive-direct-still-draws	3	0
+PASS SELECTION V8	generation-pending-positive-alias-still-GREEN v8 generation-pending-positive-alias-still-draws
+GREEN v8 generation-pending-true-world-reset
+GREEN v8 provider-replacement-prior-direct-proof-recovery
+GREEN v9 opaque-native-provider-identical-return-before-cooldown
+GREEN v9 opaque-identical-provider-ordinary-event-delay
+GREEN v9 opaque-identical-provider-current-positive-direct
+GREEN v9 opaque-native-provider-current-positive-comparator
+GREEN v9 opaque-provider-pause-and-identical-restore
+GREEN v9 opaque-provider-true-world-reset
+GREEN v9 opaque-provider-same-census-member-replacement
+TOTAL 78 0
+draws	3	0
+PASS SELECTION V8	generation-pending-true-world-reset	3	0
+PASS SELECTION V8	provider-replacement-prior-direct-proof-recovery	2	0
+PASS SELECTION V9	opaque-native-provider-identical-return-before-cooldown	2	0
+PASS SELECTION V9	opaque-identical-provider-ordinary-event-delay	2	0
+PASS SELECTION V9	opaque-identical-provider-current-positive-direct	3	0
+PASS SELECTION V9	opaque-native-provider-current-positive-comparator	3	0
+PASS SELECTION V9	opaque-provider-pause-and-identical-restore	4	0
+PASS SELECTION V9	opaque-provider-true-world-reset	2	0
+PASS SELECTION V9	opaque-provider-same-census-member-replacement	2	0

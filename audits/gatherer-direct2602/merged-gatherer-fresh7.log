@@ -1,0 +1,50 @@
+SHA 7cb4b98c91d320b242970a2f69e7538acbfb9a529228d1fa7040babed7eeaaeb
+GREEN recovered-unselected-token-temporary-native-unknown
+GREEN recovered-unselected-token-temporary-missing-getunit
+GREEN recovered-unselected-token-reverse-temporary-foreign
+GREEN retired-unselected-new-token-direct-positive-native-gameobject
+GREEN presented-recovered-host-retire-new-token-absent
+GREEN recovered-unselected-host-pause-positive-current-secondary-after-resume
+GREEN recovered-unselected-host-native-hide-refusal-then-recover
+TOTAL 7 0
+STAGE	recovered-unselected-token-temporary-native-unknown	initial	census	0	counts	0	0
+STAGE	recovered-unselected-token-temporary-native-unknown	initial	census	0	counts	0	3
+STAGE	recovered-unselected-token-temporary-native-unknown	initial	census	0	counts	0	0
+STAGE	recovered-unselected-token-temporary-native-unknown	initial	census	0	counts	0	0
+STAGE	recovered-unselected-token-temporary-native-unknown	initial	census	0	counts	3	0
+PASS DIRECT FRESH	recovered-unselected-token-temporary-native-unknown
+STAGE	recovered-unselected-token-temporary-missing-getunit	initial	census	0	counts	0	0
+STAGE	recovered-unselected-token-temporary-missing-getunit	initial	census	0	counts	0	3
+STAGE	recovered-unselected-token-temporary-missing-getunit	initial	census	0	counts	0	0
+STAGE	recovered-unselected-token-temporary-missing-getunit	initial	census	0	counts	3	0
+PASS DIRECT FRESH	recovered-unselected-token-temporary-missing-getunit
+STAGE	recovered-unselected-token-reverse-temporary-foreign	initial	census	0	counts	0	0
+STAGE	recovered-unselected-token-reverse-temporary-foreign	initial	census	0	counts	0	3
+STAGE	recovered-unselected-token-reverse-temporary-foreign	initial	census	0	counts	0	0
+STAGE	recovered-unselected-token-reverse-temporary-foreign	initial	census	0	counts	3	0
+PASS DIRECT FRESH	recovered-unselected-token-reverse-temporary-foreign
+STAGE	retired-unselected-new-token-direct-positive-native-gameobject	initial	census	0	counts	0	0
+STAGE	retired-unselected-new-token-direct-positive-native-gameobject	initial	census	0	counts	0	3
+STAGE	retired-unselected-new-token-direct-positive-native-gameobject	initial	census	0	counts	0	0
+STAGE	retired-unselected-new-token-direct-positive-native-gameobject	initial	census	0	counts	3	0
+STAGE	retired-unselected-new-token-direct-positive-native-gameobject	initial	census	0	counts	3	0
+PASS DIRECT FRESH	retired-unselected-new-token-direct-positive-native-gameobject
+STAGE	presented-recovered-host-retire-new-token-absent	initial	census	0	counts	0	0
+STAGE	presented-recovered-host-retire-new-token-absent	initial	census	0	counts	0	3
+STAGE	presented-recovered-host-retire-new-token-absent	initial	census	0	counts	3	0
+STAGE	presented-recovered-host-retire-new-token-absent	initial	census	0	counts	0	0
+STAGE	presented-recovered-host-retire-new-token-absent	initial	census	0	counts	0	0
+STAGE	presented-recovered-host-retire-new-token-absent	initial	census	0	counts	3	0
+STAGE	presented-recovered-host-retire-new-token-absent	initial	census	0	counts	3	0
+PASS DIRECT FRESH	presented-recovered-host-retire-new-token-absent
+STAGE	recovered-unselected-host-pause-positive-current-secondary-after-resume	initial	census	0	counts	0	0
+STAGE	recovered-unselected-host-pause-positive-current-secondary-after-resume	initial	census	0	counts	0	3
+STAGE	recovered-unselected-host-pause-positive-current-secondary-after-resume	initial	census	0	counts	0	0
+STAGE	recovered-unselected-host-pause-positive-current-secondary-after-resume	initial	census	0	counts	3	0
+STAGE	recovered-unselected-host-pause-positive-current-secondary-after-resume	initial	census	0	counts	3	0
+PASS DIRECT FRESH	recovered-unselected-host-pause-positive-current-secondary-after-resume
+STAGE	recovered-unselected-host-native-hide-refusal-then-recover	initial	census	0	counts	0	0
+STAGE	recovered-unselected-host-native-hide-refusal-then-recover	initial	census	0	counts	0	3
+STAGE	recovered-unselected-host-native-hide-refusal-then-recover	initial	census	0	counts	0	0
+STAGE	recovered-unselected-host-native-hide-refusal-then-recover	initial	census	0	counts	3	0
+PASS DIRECT FRESH	recovered-unselected-host-native-hide-refusal-then-recover

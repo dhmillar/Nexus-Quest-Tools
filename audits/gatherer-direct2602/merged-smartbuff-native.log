@@ -1,0 +1,21 @@
+SOURCE 5f1d0c0d051c17962dbe0e94405f50f5bf27c57218eaa736fc145f704a1f157d
+PASS portable exact source figures native 1
+PASS combat no aura native=0
+PASS secret self first dispel appears native=4
+PASS secret self removal native=0
+PASS wrong fixed-action school native=0
+PASS living friendly target takes priority over self native=0
+PASS secret friendly out-of-group target native=4
+PASS target native removal native=0
+PASS hostile target falls back to self native=4
+PASS dead target falls back to self native=4
+PASS opaque recipient does not guess native=0
+PASS lost target returns self native=4
+PASS dead player cannot dispel native=0
+PASS alive with secret aura native=4
+PASS lost learned spell native=0
+PASS learned spell recovered native=4
+PASS combat end native overlay retires native=0
+PASS repositioned selected curse native=4
+PASS option off during combat native=0
+PASS native visual contract: no protected writes or combat aura reads; native coordinates and school filters only

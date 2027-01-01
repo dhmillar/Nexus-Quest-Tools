@@ -1,0 +1,11 @@
+SOURCE 5f1d0c0d051c17962dbe0e94405f50f5bf27c57218eaa736fc145f704a1f157d
+PASS portable exact source figures public 1
+PASS out-of-group target first aura
+PASS ordinary target removal
+PASS hostile not glow
+PASS dead target not glow
+PASS wrong school target
+PASS opaque target
+PASS ordinary group advisory preserved
+PASS group removal
+PASS ordinary self recovery

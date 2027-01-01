@@ -1,0 +1,172 @@
+CANDIDATE SHA256 7cb4b98c91d320b242970a2f69e7538acbfb9a529228d1fa7040babed7eeaaeb
+GREEN fresh-sticky-NPC-same-world-master-pause
+GREEN fresh-true-world-reset-sticky-previous-NPC-not-current
+GREEN fresh-direct-absent-secondary-stationary-bounded
+GREEN fresh-direct-absence-then-no-direct-never-substitute
+GREEN fresh-secondary-reverse-lookup-withdrawn-during-exists
+GREEN fresh-direct-soft-lookup-withdrawn-during-exists
+GREEN fresh-sticky-NPC-then-opaque-secondary
+GREEN fresh-direct-absent-secondary-actual-no-soft-object
+GREEN fresh-secondary-absent-host-access-restricted
+GREEN direct-positive-secondary-both-false-comparator-unavailable
+GREEN direct-positive-secondary-both-false-positive-comparator
+GREEN direct-positive-secondary-existing-NPC
+GREEN direct-positive-secondary-unknown-unit-exists
+GREEN direct-positive-secondary-both-false-negative-comparator
+GREEN direct-positive-secondary-native-token-later-positive
+GREEN direct-positive-secondary-token-absent-then-NPC-then-positive
+GREEN direct-positive-secondary-NPC-then-both-false-without-new-evidence
+GREEN direct-positive-secondary-removed-stale-current-lookup
+GREEN direct-positive-secondary-absent-untrained
+GREEN direct-positive-secondary-absent-host-hidden
+GREEN direct-positive-secondary-absent-but-native-host-restricted
+GREEN two-distinct-known-NPC-then-old-absent
+GREEN two-distinct-known-NPC-then-new-unrelated-absent-host
+GREEN same-physical-reused-token-no-positive-old-NPC
+GREEN old-NPC-positive-new-world-and-absent
+GREEN old-NPC-positive-current-native-token-clears-suppression
+GREEN old-NPC-native-remove-current-direct-stale-then-actual-add
+GREEN bounded-128-known-contradictions-new-absent-without-overflow
+GREEN bounded-129-known-overflow-new-absent-suppressed-positive-recovers
+GREEN bounded-clear-exact-positive-before-next-contradiction
+GREEN bounded-repeated-same-host-NPC-no-overflow
+GREEN multiple-contradictions-same-world-pause-retained
+GREEN multiple-contradictions-remove-readd-absent-until-positive
+GREEN multiple-positive-native-recover-distinct-reused-frame
+GREEN old-contradiction-host-access-withdrawn-then-ordinary
+GREEN overflow-unrecorded-current-contradiction-opaque-secondary
+GREEN overflow-unrecorded-current-contradiction-unbound-base
+GREEN overflow-positive-fallback-current-exact-native-selection
+GREEN overflow-positive-direct-native-reverse-refused-until-exact
+GREEN overflow-same-world-disable-keeps-unproved-suppression
+GREEN overflow-true-reset-new-unbound-direct-recovery
+GREEN ordinary-unknown-NPC-proof-does-not-fill-ledger
+GREEN overflow-actual-host-access-loss-and-positive-recovery
+GREEN overflow-repeated-no-eligible-alloc-and-native-writes
+GREEN overflow-native-pet-positive-exists-never-a-host
+GREEN known-old-NPC-positive-native-ADD-while-other-current-then-absent
+GREEN known-old-NPC-unbound-native-ADD-while-other-current-then-absent
+GREEN known-old-NPC-hidden-positive-ADD-does-not-clear
+GREEN known-old-NPC-positive-ADD-mismatched-base-token-does-not-clear
+GREEN known-old-NPC-positive-ADD-forbidden-host-does-not-clear
+GREEN known-old-NPC-positive-current-census-retires-suppression
+GREEN known-old-NPC-positive-ADD-reverse-lookup-refused
+GREEN known-old-NPC-positive-other-native-ADD-does-not-clear
+GREEN known-old-NPC-positive-ADD-then-actual-REMOVE-before-selection
+GREEN known-old-NPC-positive-ADD-current-token-recycled-exact
+GREEN positive-recovery-removed-before-pause-still-suppressed
+GREEN positive-recovery-paused-before-remove-still-suppressed
+GREEN positive-recovery-true-world-reset-reuses-native-token
+GREEN positive-recovery-actual-NPC-contradiction-cannot-launder
+GREEN positive-recovery-unselected-remove-then-new-other-direct
+GREEN positive-recovery-actual-selected-owned-receipt-takes-over
+GREEN same-world-pause-preserved-positive-observation-no-stale-active-roster
+GREEN same-world-pause-current-recovery-visible-and-native-readd
+GREEN same-world-pause-existing-borrowed-direct-ordinary-native
+GREEN same-world-pause-existing-direct-ordinary-native
+GREEN same-world-recovery-repeated-option-toggles-no-allocation
+GREEN actual-positive-recovery-remove-while-disabled-then-new-world
+GREEN actual-positive-recovery-pause-and-different-current-positive
+GREEN actual-positive-recovery-ordinary-native-protected-denied-after-pause
+GREEN retired-recovered-physical-old-token-new-absent-rebind
+GREEN recovered-physical-token-changed-absent-without-positive-ADD
+GREEN retired-recovered-token-early-new-ADD-before-base-setunit
+GREEN recovered-same-token-ordinary-absent-positive-current-direct
+GREEN recovered-same-token-fresh-NPC-then-absent-not-laundered
+GREEN recovered-two-unselected-positive-and-one-removed
+GREEN recovered-physical-pause-then-retired-new-absent-token
+GREEN recovered-physical-old-removed-new-positive-direct
+GREEN recovered-same-token-absent-reverse-refused-then-restored
+GREEN fresh-recovered-unselected-actual-user-marker-style-color-size
+GREEN fresh-recovered-unselected-profession-lost-then-learned
+GREEN fresh-recovered-native-visibility-temporary-hidden-until-current
+GREEN fresh-recovered-current-native-cursor-refusal-later-ordinary
+GREEN fresh-recovered-unselected-access-withdrawal-and-restore
+GREEN fresh-recovered-positive-current-optional-quest-relation
+GREEN fresh-recovered-ordinary-physical-two-hosts-toggle-feed-readonly
+TOTAL 85 0
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh
+PASS GATHERER V7 FRESH	gap-fresh

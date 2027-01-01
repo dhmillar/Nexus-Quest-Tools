@@ -1651,6 +1651,46 @@ function world.remember(unit,positive)
     world.activeUnits[unit]=true;world.count=world.count+1
     return true
 end
+function world.recordNonObjectRecovery(u)
+    local pending=world.pendingDirect
+    if pending and pending[u] then return pending[u]=="observed" end
+    if (world.pendingDirectCount or 0)<128 then
+        world.pendingDirect=pending or {}
+        world.pendingDirect[u]="observed"
+        world.pendingDirectCount=(world.pendingDirectCount or 0)+1
+        return true
+    end
+    if not world.pendingDirectOverflow then
+        world.pendingDirectOverflow=true;world.pendingDirectAdmitted={};world.pendingDirectAdmittedCount=0
+        for established in pairs(world.activeUnits) do
+            if world.pendingDirect[established]~="retired" then
+                world.pendingDirectAdmitted[established]=true
+                world.pendingDirectAdmittedCount=world.pendingDirectAdmittedCount+1
+            end
+        end
+    end
+    return world.pendingDirectAdmitted and world.pendingDirectAdmitted[u]==true
+end
+function world.clearNativeNonObject(p,u)
+    local rows=world.directNonObjects
+    local prior=rows and rows[p]
+    if not prior then return true end
+    local epoch=world.epoch
+    local api=C_NamePlate;local getter=skillField(api,"GetNamePlateForUnit")
+    if type(u)~="string" or not u:match("^nameplate%d+$") or not world.validHost(p,u)
+        or method(p,"IsVisible")~=true or method(p,"GetUnit")~=u
+        or SafeCall(UnitIsGameObject,u)~=true or GetNamePlate(u)~=p or world.removalBlocks(p,u)
+        or method(p,"GetUnit")~=u or GetNamePlate(u)~=p
+        or world.epoch~=epoch or world.directNonObjects~=rows or rows[p]~=prior
+        or not rawequal(C_NamePlate,api) or not rawequal(skillField(api,"GetNamePlateForUnit"),getter) then return false end
+    -- Preserve the ordinary native observation until an actual owned
+    -- marker takes over its removal receipt. A REMOVE while another
+    -- object is selected can then retire it instead of resurrecting.
+    if not world.remember(u,true) or world.epoch~=epoch or world.directNonObjects~=rows
+        or rows[p]~=prior or not world.recordNonObjectRecovery(u) then return false end
+    rows[p]={token=u,recovered=true}
+    return true
+end
 function world.seedVisibleObjects()
     -- Completion is scoped to the ordinary provider/function that
     -- produced its receipt. A fresh soft event can rearm an exhausted
@@ -1705,6 +1745,7 @@ function world.seedVisibleObjects()
                 -- This is a new positive native token-to-frame receipt,
                 -- not a guess based on the frame's former object.
                 if world.remember(u,true) and not world.removalBlocks(p,u) then
+                    if world.directNonObjects and world.directNonObjects[p] then world.clearNativeNonObject(p,u) end
                     world.censusDone,world.censusPositive=true,true
                     local pending=world.pendingRebind
                     if pending and pending.plate==p and pending.token==u then pending.added=true end
@@ -1896,7 +1937,48 @@ local function current(u,p)
     end
     -- Lueur's positive direct lookup does not depend on token GUID-readiness.
     -- Only a concrete, readable contradiction is a reason to reject it.
-    if token and token~=u and GetNamePlate(token)==p and SafeCall(UnitIsGameObject,token)==false then return false end
+    local nonObjects=world.directNonObjects
+    if world.directNonObjectOverflow and u==SOFT then
+        -- The bounded ledger could not retain every contradicted host.
+        -- Only a fresh exact ordinary positive native token can qualify
+        -- the direct lane until a genuine world reset.
+        if not token or GetNamePlate(token)~=p or SafeCall(UnitIsGameObject,token)~=true
+            or plateToken(p)~=token or GetNamePlate(token)~=p then return false end
+    end
+    local priorNonObject=nonObjects and nonObjects[p]
+    if priorNonObject then
+        -- Keep the physical recovery receipt until an owned marker takes
+        -- over its retirement. An absent secondary may use only the same
+        -- positively observed token, with no intervening native REMOVE.
+        local recovered=type(priorNonObject)=="table" and priorNonObject.recovered
+            and token==priorNonObject.token and world.pendingDirect and world.pendingDirect[token]=="observed"
+        if recovered and u==SOFT and GetNamePlate(token)==p then
+            local object=SafeCall(UnitIsGameObject,token)
+            if object==false then
+                local exists=SafeCall(UnitExists,token)
+                if exists==true then nonObjects[p]=token;return false end
+                if exists~=false then return false end
+            elseif object~=true or not world.clearNativeNonObject(p,token) then return false end
+        elseif not world.clearNativeNonObject(p,token) then return false end
+    end
+    if token and token~=u and GetNamePlate(token)==p and SafeCall(UnitIsGameObject,token)==false then
+        -- The positively identified exact soft object can precede the
+        -- secondary unit token. An ordinary absent secondary is not an
+        -- NPC; an existing nonobject or unreadable state remains denied.
+        local exists=SafeCall(UnitExists,token)
+        if exists==true then
+            if not nonObjects then nonObjects={};world.directNonObjects=nonObjects;world.directNonObjectCount=0 end
+            if not nonObjects[p] then
+                if world.directNonObjectCount<128 then
+                    nonObjects[p]=token;world.directNonObjectCount=world.directNonObjectCount+1
+                else world.directNonObjectOverflow=true end
+            end
+            return false
+        end
+        if u~=SOFT or exists~=false or world.directNonObjectOverflow or not world.validHost(p,u)
+            or plateToken(p)~=token or GetNamePlate(token)~=p or GetNamePlate(u)~=p
+            or SafeCall(UnitIsGameObject,u)~=true then return false end
+    end
     local comparison,identity
     if token and token~=u then comparison=compareOrdinaryUnits(u,token) end
     if comparison==false then
@@ -1985,11 +2067,13 @@ function world.reset(keepConfirmedFallback)
     world.epoch=(world.epoch or 0)+1
     Release()
     world.activeUnits,world.count={},0
-    world.pendingDirect=nil;world.pendingDirectCount=0;world.pendingDirectOverflow=nil;world.pendingDirectAdmitted=nil;world.pendingDirectAdmittedCount=0
+    if not keepConfirmedFallback then
+        world.pendingDirect=nil;world.pendingDirectCount=0;world.pendingDirectOverflow=nil;world.pendingDirectAdmitted=nil;world.pendingDirectAdmittedCount=0
+    end
     world.loading=nil;world.transitionRemoved=nil;world.transitionRemovedCount=0
     world.transitionOverflow=nil;world.transitionAdmitted=nil;world.transitionAdmittedCount=0
     world.removed,world.retarget,world.censusDone=nil,nil,nil
-    if not keepConfirmedFallback then world.confirmedFallback=nil end
+    if not keepConfirmedFallback then world.confirmedFallback=nil;world.directNonObjects=nil;world.directNonObjectCount=0;world.directNonObjectOverflow=nil end
     world.pendingRebind=nil;world.pendingSoft=nil;world.rebindCheck=nil;world.directMismatch=nil;world.directCursorMismatch=nil;world.borrowed=nil
     world.censusAttempts,world.censusAt=nil,nil
     world.censusProvider,world.censusGetter,world.censusPositive,world.censusRearm,world.censusEpoch=nil,nil,nil,nil,nil
@@ -2037,6 +2121,12 @@ function world.change(unit,add)
         local pending=world.pendingRebind
         if pending and pending.token==unit then pending.added=true end
         if world.removed and world.removed.unit==unit then world.removed=nil end
+        -- An ordinary positive ADD can finish the prior NPC receipt even
+        -- while another object is selected. Verify the current base only.
+        if observed and (world.directNonObjectCount or 0)>0 and SafeCall(UnitIsGameObject,unit)==true then
+            local p=GetNamePlate(unit)
+            if p and world.directNonObjects[p] then world.clearNativeNonObject(p,unit) end
+        end
     else
         if world.pendingDirect and world.pendingDirect[unit] then world.pendingDirect[unit]="retired" end
         if world.pendingDirectAdmitted and world.pendingDirectAdmitted[unit] then
@@ -2319,6 +2409,10 @@ local function Present(plate,unit,category,state)
     world.pendingSoft=nil;world.rebindCheck=nil;world.directMismatch=nil;world.directCursorMismatch=nil
     world.receipt={unit=unit,plate=plate,token=plateToken(plate),category=category}
     local token=world.receipt.token
+    local recovered=world.directNonObjects and world.directNonObjects[plate]
+    if type(recovered)=="table" and recovered.recovered and token==recovered.token then
+        world.directNonObjects[plate]=nil;world.directNonObjectCount=world.directNonObjectCount-1
+    end
     if token and world.pendingDirect and world.pendingDirect[token]=="observed" then
         world.pendingDirect[token]=nil;world.pendingDirectCount=world.pendingDirectCount-1
     end
