@@ -1,0 +1,225 @@
+{
+  "commit": "2b3f09328bec9bc7ccc08aa3a15090d0307d86ac",
+  "files": [
+    {
+      "name": "UnitDocumentation.lua",
+      "path": "Interface/AddOns/Blizzard_APIDocumentationGenerated/UnitDocumentation.lua",
+      "blob": "620b28ad0cc57c13501a196a42c37b8398703a84",
+      "url": "https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_APIDocumentationGenerated/UnitDocumentation.lua",
+      "excerpts": [
+        {
+          "line": 763,
+          "text": "\t\t\tName = \"UnitCanAttack\",\n\t\t\tType = \"Function\",\n\t\t\tSecretArguments = \"AllowedWhenUntainted\",\n\n\t\t\tArguments =\n\t\t\t{\n\t\t\t\t{ Name = \"unit\", Type = \"UnitToken\", Nilable = false },\n\t\t\t\t{ Name = \"target\", Type = \"UnitToken\", Nilable = false },\n\t\t\t},\n\n\t\t\tReturns =\n\t\t\t{\n\t\t\t\t{ Name = \"result\", Type = \"bool\", Nilable = false },\n\t\t\t},\n\t\t},"
+        },
+        {
+          "line": 1192,
+          "text": "\t\t\tName = \"UnitExists\",\n\t\t\tType = \"Function\",\n\t\t\tSecretArguments = \"AllowedWhenUntainted\",\n\n\t\t\tArguments =\n\t\t\t{\n\t\t\t\t{ Name = \"unit\", Type = \"UnitToken\", Nilable = true },\n\t\t\t},\n\n\t\t\tReturns =\n\t\t\t{\n\t\t\t\t{ Name = \"result\", Type = \"bool\", Nilable = false },\n\t\t\t},\n\t\t},\n\t\t{"
+        },
+        {
+          "line": 1207,
+          "text": "\t\t\tName = \"UnitFactionGroup\",\n\t\t\tType = \"Function\",\n\t\t\tSecretArguments = \"AllowedWhenUntainted\",\n\n\t\t\tArguments =\n\t\t\t{\n\t\t\t\t{ Name = \"unitName\", Type = \"cstring\", Nilable = false },\n\t\t\t\t{ Name = \"checkDisplayRace\", Type = \"bool\", Nilable = false, Default = false },\n\t\t\t},\n\n\t\t\tReturns =\n\t\t\t{\n\t\t\t\t{ Name = \"factionGroupTag\", Type = \"cstring\", Nilable = false },\n\t\t\t\t{ Name = \"localized\", Type = \"cstring\", Nilable = false },\n\t\t\t},"
+        },
+        {
+          "line": 1241,
+          "text": "\t\t\tName = \"UnitGUID\",\n\t\t\tType = \"Function\",\n\t\t\tSecretWhenUnitIdentityRestricted = true,\n\t\t\tSecretArguments = \"AllowedWhenUntainted\",\n\n\t\t\tArguments =\n\t\t\t{\n\t\t\t\t{ Name = \"unit\", Type = \"UnitTokenPvPRestrictedForAddOns\", Nilable = false },\n\t\t\t},\n\n\t\t\tReturns =\n\t\t\t{\n\t\t\t\t{ Name = \"result\", Type = \"WOWGUID\", Nilable = true },\n\t\t\t},\n\t\t},"
+        },
+        {
+          "line": 1931,
+          "text": "\t\t\tName = \"UnitIsDeadOrGhost\",\n\t\t\tType = \"Function\",\n\t\t\tSecretArguments = \"AllowedWhenUntainted\",\n\n\t\t\tArguments =\n\t\t\t{\n\t\t\t\t{ Name = \"unit\", Type = \"UnitToken\", Nilable = false },\n\t\t\t},\n\n\t\t\tReturns =\n\t\t\t{\n\t\t\t\t{ Name = \"result\", Type = \"bool\", Nilable = false },\n\t\t\t},\n\t\t},\n\t\t{"
+        },
+        {
+          "line": 1977,
+          "text": "\t\t\tName = \"UnitIsFriend\",\n\t\t\tType = \"Function\",\n\t\t\tSecretArguments = \"AllowedWhenUntainted\",\n\n\t\t\tArguments =\n\t\t\t{\n\t\t\t\t{ Name = \"unit\", Type = \"UnitToken\", Nilable = false },\n\t\t\t\t{ Name = \"target\", Type = \"UnitToken\", Nilable = false },\n\t\t\t},\n\n\t\t\tReturns =\n\t\t\t{\n\t\t\t\t{ Name = \"result\", Type = \"bool\", Nilable = false },\n\t\t\t},\n\t\t},"
+        },
+        {
+          "line": 2225,
+          "text": "\t\t\tName = \"UnitIsPVP\",\n\t\t\tType = \"Function\",\n\t\t\tSecretWhenUnitIdentityRestricted = true,\n\t\t\tSecretArguments = \"AllowedWhenUntainted\",\n\n\t\t\tArguments =\n\t\t\t{\n\t\t\t\t{ Name = \"unit\", Type = \"UnitToken\", Nilable = false },\n\t\t\t},\n\n\t\t\tReturns =\n\t\t\t{\n\t\t\t\t{ Name = \"result\", Type = \"bool\", Nilable = false },\n\t\t\t},\n\t\t},"
+        },
+        {
+          "line": 2271,
+          "text": "\t\t\tName = \"UnitIsPlayer\",\n\t\t\tType = \"Function\",\n\t\t\tSecretArguments = \"AllowedWhenUntainted\",\n\n\t\t\tArguments =\n\t\t\t{\n\t\t\t\t{ Name = \"unit\", Type = \"UnitToken\", Nilable = true },\n\t\t\t\t{ Name = \"partyIndex\", Type = \"luaIndex\", Nilable = true },\n\t\t\t},\n\n\t\t\tReturns =\n\t\t\t{\n\t\t\t\t{ Name = \"result\", Type = \"bool\", Nilable = false },\n\t\t\t},\n\t\t},"
+        },
+        {
+          "line": 2667,
+          "text": "\t\t\tName = \"UnitPlayerControlled\",\n\t\t\tType = \"Function\",\n\t\t\tSecretArguments = \"AllowedWhenUntainted\",\n\n\t\t\tArguments =\n\t\t\t{\n\t\t\t\t{ Name = \"unit\", Type = \"UnitToken\", Nilable = true },\n\t\t\t},\n\n\t\t\tReturns =\n\t\t\t{\n\t\t\t\t{ Name = \"result\", Type = \"bool\", Nilable = false },\n\t\t\t},\n\t\t},\n\t\t{"
+        },
+        {
+          "line": 2983,
+          "text": "\t\t\tName = \"UnitReaction\",\n\t\t\tType = \"Function\",\n\t\t\tSecretArguments = \"AllowedWhenUntainted\",\n\n\t\t\tArguments =\n\t\t\t{\n\t\t\t\t{ Name = \"unit\", Type = \"UnitToken\", Nilable = false },\n\t\t\t\t{ Name = \"target\", Type = \"UnitToken\", Nilable = false },\n\t\t\t},\n\n\t\t\tReturns =\n\t\t\t{\n\t\t\t\t{ Name = \"result\", Type = \"luaIndex\", Nilable = true },\n\t\t\t},\n\t\t},"
+        },
+        {
+          "line": 4257,
+          "text": "\t\t\tName = \"UnitFaction\",\n\t\t\tType = \"Event\",\n\t\t\tLiteralName = \"UNIT_FACTION\",\n\t\t\tSynchronousEvent = true,\n\t\t\tPayload =\n\t\t\t{\n\t\t\t\t{ Name = \"unitTarget\", Type = \"UnitTokenVariant\", Nilable = false },\n\t\t\t},\n\t\t},\n\t\t{\n\t\t\tName = \"UnitFlags\",\n\t\t\tType = \"Event\",\n\t\t\tLiteralName = \"UNIT_FLAGS\",\n\t\t\tSynchronousEvent = true,\n\t\t\tPayload ="
+        },
+        {
+          "line": 4267,
+          "text": "\t\t\tName = \"UnitFlags\",\n\t\t\tType = \"Event\",\n\t\t\tLiteralName = \"UNIT_FLAGS\",\n\t\t\tSynchronousEvent = true,\n\t\t\tPayload =\n\t\t\t{\n\t\t\t\t{ Name = \"unitTarget\", Type = \"UnitTokenVariant\", Nilable = false },\n\t\t\t},\n\t\t},\n\t\t{\n\t\t\tName = \"UnitFormChanged\",\n\t\t\tType = \"Event\",\n\t\t\tLiteralName = \"UNIT_FORM_CHANGED\",\n\t\t\tSynchronousEvent = true,\n\t\t\tUniqueEvent = true,"
+        },
+        {
+          "line": 4429,
+          "text": "\t\t\tName = \"UnitNameUpdate\",\n\t\t\tType = \"Event\",\n\t\t\tLiteralName = \"UNIT_NAME_UPDATE\",\n\t\t\tSynchronousEvent = true,\n\t\t\tPayload =\n\t\t\t{\n\t\t\t\t{ Name = \"unitTarget\", Type = \"UnitTokenVariant\", Nilable = false },\n\t\t\t},\n\t\t},\n\t\t{\n\t\t\tName = \"UnitOtherPartyChanged\",\n\t\t\tType = \"Event\",\n\t\t\tLiteralName = \"UNIT_OTHER_PARTY_CHANGED\",\n\t\t\tSynchronousEvent = true,\n\t\t\tPayload ="
+        }
+      ]
+    },
+    {
+      "name": "NamePlateDocumentation.lua",
+      "path": "Interface/AddOns/Blizzard_APIDocumentationGenerated/NamePlateDocumentation.lua",
+      "blob": "745926c485b8c54805f784ebbc1adef6046cddb3",
+      "url": "https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_APIDocumentationGenerated/NamePlateDocumentation.lua",
+      "excerpts": [
+        {
+          "line": 11,
+          "text": "\t\t\tName = \"GetNamePlateForUnit\",\n\t\t\tType = \"Function\",\n\t\t\tSecretArguments = \"AllowedWhenUntainted\",\n\n\t\t\tArguments =\n\t\t\t{\n\t\t\t\t{ Name = \"unitToken\", Type = \"UnitTokenNamePlate\", Nilable = false },\n\t\t\t\t{ Name = \"includeForbidden\", Type = \"bool\", Nilable = false, Default = false },\n\t\t\t},\n\n\t\t\tReturns =\n\t\t\t{\n\t\t\t\t{ Name = \"nameplate\", Type = \"NamePlateFrame\", Nilable = false },\n\t\t\t},\n\t\t},"
+        },
+        {
+          "line": 37,
+          "text": "\t\t\tName = \"GetNamePlates\",\n\t\t\tType = \"Function\",\n\n\t\t\tReturns =\n\t\t\t{\n\t\t\t\t{ Name = \"nameplates\", Type = \"table\", InnerType = \"NamePlateFrame\", Nilable = false },\n\t\t\t},\n\t\t},\n\t\t{\n\t\t\tName = \"SetNamePlateSize\",\n\t\t\tType = \"Function\",\n\t\t\tHasRestrictions = true,\n\t\t\tSecretArguments = \"AllowedWhenUntainted\",\n\n\t\t\tArguments ="
+        }
+      ]
+    },
+    {
+      "name": "Blizzard_NamePlateUnitFrame.lua",
+      "path": "Interface/AddOns/Blizzard_NamePlates/Blizzard_NamePlateUnitFrame.lua",
+      "blob": "93024a69502074d85c13dea219b9ebffd8dff5df",
+      "url": "https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_NamePlates/Blizzard_NamePlateUnitFrame.lua",
+      "excerpts": [
+        {
+          "line": 742,
+          "text": "\t\t\tself.name:SetJustifyH(\"CENTER\");\n\n\t\t\tif setupOptions.unitNameAnchorStyle == NamePlateConstants.NAME_ANCHOR_STYLES.InsideHealthBar then\n\t\t\t\tself.name:SetPoint(\"LEFT\", self.HealthBarsContainer, \"LEFT\", 4, 0);"
+        },
+        {
+          "line": 745,
+          "text": "\t\t\t\tself.name:SetPoint(\"LEFT\", self.HealthBarsContainer, \"LEFT\", 4, 0);\n\t\t\t\tself.name:SetPoint(\"RIGHT\", self.HealthBarsContainer, \"RIGHT\", -4, 0);\n\t\t\telse\n\t\t\t\tself.name:SetPoint(\"BOTTOMLEFT\", self.HealthBarsContainer, \"TOPLEFT\", 4, 2);"
+        },
+        {
+          "line": 746,
+          "text": "\t\t\t\tself.name:SetPoint(\"RIGHT\", self.HealthBarsContainer, \"RIGHT\", -4, 0);\n\t\t\telse\n\t\t\t\tself.name:SetPoint(\"BOTTOMLEFT\", self.HealthBarsContainer, \"TOPLEFT\", 4, 2);\n\t\t\t\tself.name:SetPoint(\"BOTTOMRIGHT\", self.HealthBarsContainer, \"TOPRIGHT\", -4, 2);"
+        },
+        {
+          "line": 748,
+          "text": "\t\t\t\tself.name:SetPoint(\"BOTTOMLEFT\", self.HealthBarsContainer, \"TOPLEFT\", 4, 2);\n\t\t\t\tself.name:SetPoint(\"BOTTOMRIGHT\", self.HealthBarsContainer, \"TOPRIGHT\", -4, 2);\n\t\t\tend\n\t\telse"
+        },
+        {
+          "line": 749,
+          "text": "\t\t\t\tself.name:SetPoint(\"BOTTOMRIGHT\", self.HealthBarsContainer, \"TOPRIGHT\", -4, 2);\n\t\t\tend\n\t\telse\n\t\t\t-- Unit name needs to truncate if the health bar text is populated."
+        },
+        {
+          "line": 755,
+          "text": "\t\t\t\tself.name:SetJustifyH(\"LEFT\");\n\t\t\t\thealthBarLeftText:SetPoint(\"RIGHT\", self.HealthBarsContainer.healthBar, \"RIGHT\", -4, 0);\n\t\t\t\thealthBarRightText:SetPoint(\"RIGHT\", healthBarLeftText, \"LEFT\", -2, 0);\n\t\t\t\thealthBarText:SetPoint(\"RIGHT\", healthBarRightText, \"LEFT\", 2, 0);"
+        },
+        {
+          "line": 759,
+          "text": "\t\t\t\tself.name:SetPoint(\"LEFT\", self.HealthBarsContainer, \"LEFT\", 4, 0);\n\t\t\t\tself.name:SetPoint(\"RIGHT\", healthBarText, \"LEFT\", -2, 0);\n\t\t\telseif setupOptions.unitNameAnchorStyle == NamePlateConstants.NAME_ANCHOR_STYLES.CenteredAboveHealthBar then\n\t\t\t\tlocal yOffset = setupOptions.useClassicHealthBar and -0.5 or 0;"
+        },
+        {
+          "line": 760,
+          "text": "\t\t\t\tself.name:SetPoint(\"RIGHT\", healthBarText, \"LEFT\", -2, 0);\n\t\t\telseif setupOptions.unitNameAnchorStyle == NamePlateConstants.NAME_ANCHOR_STYLES.CenteredAboveHealthBar then\n\t\t\t\tlocal yOffset = setupOptions.useClassicHealthBar and -0.5 or 0;\n\t\t\t\tself.name:SetJustifyH(\"CENTER\");"
+        },
+        {
+          "line": 763,
+          "text": "\t\t\t\tself.name:SetJustifyH(\"CENTER\");\n\t\t\t\thealthBarLeftText:SetPoint(\"RIGHT\", self.HealthBarsContainer.healthBar, \"RIGHT\", -4, yOffset);\n\t\t\t\thealthBarRightText:SetPoint(\"RIGHT\", healthBarLeftText, \"LEFT\", -2, 0);\n\t\t\t\thealthBarText:SetPoint(\"RIGHT\", healthBarRightText, \"LEFT\", 2, 0);"
+        },
+        {
+          "line": 767,
+          "text": "\t\t\t\tself.name:SetPoint(\"BOTTOM\", self.HealthBarsContainer, \"TOP\", 0, setupOptions.healthBarToNameAboveSpacing);\n\t\t\telse -- NamePlateConstants.NAME_ANCHOR_STYLES.AboveHealthBar\n\t\t\t\tself.name:SetJustifyH(setupOptions.nameJustificationWhenAboveHealthBar);\n\t\t\t\tself.name:SetPoint(\"BOTTOMLEFT\", self.HealthBarsContainer, \"TOPLEFT\", 0, setupOptions.healthBarToNameAboveSpacing);"
+        },
+        {
+          "line": 769,
+          "text": "\t\t\t\tself.name:SetJustifyH(setupOptions.nameJustificationWhenAboveHealthBar);\n\t\t\t\tself.name:SetPoint(\"BOTTOMLEFT\", self.HealthBarsContainer, \"TOPLEFT\", 0, setupOptions.healthBarToNameAboveSpacing);\n\n\t\t\t\tif setupOptions.healthTextInsideBarWhenNameAboveHealthBar then"
+        },
+        {
+          "line": 770,
+          "text": "\t\t\t\tself.name:SetPoint(\"BOTTOMLEFT\", self.HealthBarsContainer, \"TOPLEFT\", 0, setupOptions.healthBarToNameAboveSpacing);\n\n\t\t\t\tif setupOptions.healthTextInsideBarWhenNameAboveHealthBar then\n\t\t\t\t\thealthBarLeftText:SetPoint(\"RIGHT\", self.HealthBarsContainer.healthBar, \"RIGHT\", -4, 0);"
+        },
+        {
+          "line": 777,
+          "text": "\t\t\t\t\t\tself.name:SetPoint(\"RIGHT\", self.PlayerLevelDiffFrame, \"RIGHT\", 0, 0);\n\t\t\t\t\telse\n\t\t\t\t\t\tself.name:SetPoint(\"RIGHT\", self.HealthBarsContainer, \"RIGHT\", 0, 0);\n\t\t\t\t\tend"
+        },
+        {
+          "line": 779,
+          "text": "\t\t\t\t\t\tself.name:SetPoint(\"RIGHT\", self.HealthBarsContainer, \"RIGHT\", 0, 0);\n\t\t\t\t\tend\n\t\t\t\telse\n\t\t\t\t\thealthBarLeftText:SetPoint(\"BOTTOMRIGHT\", self.HealthBarsContainer.healthBar, \"TOPRIGHT\", -4, 2);"
+        },
+        {
+          "line": 786,
+          "text": "\t\t\t\t\t\tself.name:SetPoint(\"RIGHT\", self.PlayerLevelDiffFrame, \"RIGHT\", 0, 0);\n\t\t\t\t\telse\n\t\t\t\t\t\tself.name:SetPoint(\"RIGHT\", healthBarText, \"LEFT\", -2, 0);\n\t\t\t\t\tend"
+        },
+        {
+          "line": 788,
+          "text": "\t\t\t\t\t\tself.name:SetPoint(\"RIGHT\", healthBarText, \"LEFT\", -2, 0);\n\t\t\t\t\tend\n\t\t\t\tend\n\t\t\tend"
+        },
+        {
+          "line": 794,
+          "text": "\t\tself.name:SetFontHeight(self.name:GetLineHeight());\n\n\t\tself.overAbsorbGlow:ClearAllPoints();\n\t\tself.overAbsorbGlow:SetPoint(\"BOTTOMLEFT\", self.HealthBarsContainer.healthBar, \"BOTTOMRIGHT\", -4, -1);"
+        }
+      ]
+    },
+    {
+      "name": "Blizzard_NamePlateBase.lua",
+      "path": "Interface/AddOns/Blizzard_NamePlates/Blizzard_NamePlateBase.lua",
+      "blob": "ecc09aedbd5713198d58d9326aea97caa06318cd",
+      "url": "https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_NamePlates/Blizzard_NamePlateBase.lua",
+      "excerpts": [
+        {
+          "line": 18,
+          "text": "\tself.UnitFrame = self.driverFrame:AcquireUnitFrame(self);\n\tself.UnitFrame:SetParent(self);\n\tself.UnitFrame:SetAllPoints(self);\n\tself.UnitFrame:SetNamePlateFrame(self);"
+        },
+        {
+          "line": 26,
+          "text": "\tself.UnitFrame = nil;\nend\n\nfunction NamePlateBaseMixin:SetUnit(namePlateUnitToken)"
+        },
+        {
+          "line": 30,
+          "text": "\tself.unitToken = self.explicitUnitToken or namePlateUnitToken;\n\n\tself:ApplyFrameOptions();\n"
+        },
+        {
+          "line": 37,
+          "text": "function NamePlateBaseMixin:GetUnit()\n\treturn self.unitToken;\nend\n"
+        },
+        {
+          "line": 42,
+          "text": "\tself.unitToken = nil;\n\n\tCompactUnitFrame_SetUnit(self.UnitFrame, nil);\n\tself.UnitFrame:OnUnitCleared();"
+        },
+        {
+          "line": 44,
+          "text": "\tCompactUnitFrame_SetUnit(self.UnitFrame, nil);\n\tself.UnitFrame:OnUnitCleared();\nend\n"
+        },
+        {
+          "line": 69,
+          "text": "\tCompactUnitFrame_SetUnit(self.UnitFrame, self.unitToken);\nend\n"
+        }
+      ]
+    },
+    {
+      "name": "Blizzard_NamePlates.xml",
+      "path": "Interface/AddOns/Blizzard_NamePlates/Blizzard_NamePlates.xml",
+      "blob": "1a2ff48c91302ca162111bd32a6c8905c1721a99",
+      "url": "https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_NamePlates/Blizzard_NamePlates.xml",
+      "excerpts": [
+        {
+          "line": 294,
+          "text": "\t\t\t\t<FontString parentKey=\"name\" inherits=\"SystemFont_NamePlate\" wordwrap=\"false\" justifyH=\"LEFT\" smoothScaling=\"true\">\n\t\t\t\t\t<!-- Anchoring and size handled dynamically in lua.-->\n\t\t\t\t</FontString>\n\t\t\t</Layer>"
+        }
+      ]
+    },
+    {
+      "name": "UnitFramePvPIndicatorStyle.lua",
+      "path": "Interface/AddOns/Blizzard_UnitFrame/Camelot/UnitFramePvPIndicatorStyle.lua",
+      "blob": "8ff587eea815a5aa2cdbbfa6f11977b630ccf074",
+      "url": "https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_UnitFrame/Camelot/UnitFramePvPIndicatorStyle.lua",
+      "excerpts": [
+        {
+          "line": 5,
+          "text": "\thordeIconAtlas = \"UI-HUD-UnitFrame-SmallCircle-Horde\",\n\tallianceIconAtlas = \"UI-HUD-UnitFrame-SmallCircle-Alliance\",\n\tffaIconAtlas = \"UI-HUD-UnitFrame-Player-PVP-FFAIcon\",\n\t-- Camelot has no prestige art, so honor rewards fall through to the plain faction icon."
+        },
+        {
+          "line": 6,
+          "text": "\tallianceIconAtlas = \"UI-HUD-UnitFrame-SmallCircle-Alliance\",\n\tffaIconAtlas = \"UI-HUD-UnitFrame-Player-PVP-FFAIcon\",\n\t-- Camelot has no prestige art, so honor rewards fall through to the plain faction icon.\n\tneutralPrestigePortraitAtlas = \"\","
+        },
+        {
+          "line": 7,
+          "text": "\tffaIconAtlas = \"UI-HUD-UnitFrame-Player-PVP-FFAIcon\",\n\t-- Camelot has no prestige art, so honor rewards fall through to the plain faction icon.\n\tneutralPrestigePortraitAtlas = \"\",\n\tfactionPrestigePortraitAtlasPrefix = \"\","
+        }
+      ]
+    }
+  ]
+}

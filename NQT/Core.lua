@@ -55,6 +55,7 @@ local defaults = {
     vendorIconSize = 34,
     friendlyNPCNameSize = 10,
     friendlyNPCNameHeight = 0,
+    enemyNPCPvPIcon = false,
     friendlyNames = false,
     friendlyBars = false,
     friendlyNameSize = 16,
@@ -735,6 +736,7 @@ local function startModules()
     safeInit("Hunter ammo vendors", AT.InitHunterAmmoVendor)
     safeInit("Pet Bar", AT.InitPetBar)
     safeInit("Vendor Icons", AT.InitVendorIcons)
+    safeInit("Enemy NPC PvP icon", AT.InitEnemyNPCPvPIcon)
     safeInit("Town Services", AT.RefreshTownServicesWindow)
     safeInit("Friendly nameplates", AT.InitFriendlyDisplay)
     safeInit("Smart Buff", AT.InitSmartBuff)

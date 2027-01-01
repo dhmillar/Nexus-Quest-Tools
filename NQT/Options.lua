@@ -146,6 +146,7 @@ local function setGlobalEnabled(value)
     if AT.db.enabled and not value and AT.CloseLevelGuideForPause then AT.CloseLevelGuideForPause() end
     local changed=AT.db.enabled~=value
     AT.db.enabled=value
+    if changed and AT.RefreshEnemyNPCPvPIcon then AT.RefreshEnemyNPCPvPIcon() end
     -- Every actual global pause/resume entry point owns these existing
     -- lifecycles, including the minimap button. Retire pending party chat
     -- before an unrelated refresh can delay it; retire the secure bag
@@ -611,7 +612,7 @@ local function buildPanel()
         "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor and friendly player nameplates.","Item locks and gear item levels.","Find solo players in WoW Forever\'s Group Finder.","Choose nearby gathering-object markers."}
     local pages,tabs,containers,pageLayouts,pageHeights,pageReveals={},{},{},{},{},{}
     local search,navigateClass
-    local contentHeights={850,623,355,443,416,515,511,224,308,706}
+    local contentHeights={850,623,355,443,416,515,580,224,308,706}
     local function showPage(which)
         if search then search:Navigation() end
         for i,container in ipairs(containers) do
@@ -666,6 +667,7 @@ local function buildPanel()
     settingsCard(dungeon,"Boss Markers",12,-283,550,124)
     settingsCard(nameplates,"Vendors & NPC Names",12,-72,550,175)
     settingsCard(nameplates,"Friendly Names & Health",12,-256,550,219)
+    settingsCard(nameplates,"Enemy NPC Nameplates",12,-487,550,77)
     settingsCard(bags,"Item Protection",12,-72,550,65)
     settingsCard(bags,"Equipment",12,-145,550,68)
     settingsCard(finder,"Group Finder Filters",12,-72,550,119)
@@ -737,6 +739,10 @@ local function buildPanel()
                 elseif key=="xpMeter" and checked and AT.Say then AT.Say("XP bar module unavailable.") end
                 refreshPanel()
                 return
+            end
+            if key=="enemyNPCPvPIcon" then
+                if AT.RefreshEnemyNPCPvPIcon then AT.RefreshEnemyNPCPvPIcon() end
+                refreshPanel();return
             end
             if key=="groupEscortConfirm" then
                 if AT.RefreshEscortConfirm then AT.RefreshEscortConfirm() end
@@ -1115,6 +1121,8 @@ local function buildPanel()
     option(nameplates, "vendorIcons", "Vendor Icons", -36, "Show service icons for vendors and trainers with usable nameplates. Includes fixed-size NPC names and subtitles where WoW provides editable nameplates. The quest marker is untouched.")
     option(nameplates, "friendlyNames", "Friendly Names", -180,
         "Use class-colored friendly player names. In dungeons and raids, use WoW’s native options when supported; the custom name size only applies outdoors.")
+    option(nameplates,"enemyNPCPvPIcon","Show PVP Icon on Nameplate",-373,
+        "Show the opposing faction icon to the left of hostile NPC names outside combat when WoW confirms they are PvP flagged. Attacking may flag you. Hidden if native identity or nameplate data is unavailable.")
     option(nameplates, "friendlyBars", "Friendly Bars", -226,
         "Use a slim, class-colored health bar above friendly player characters. Enable Friendly Names as well to show both.")
     local function sizeSlider(key,caption,y,minimum,maximum,step,fallback,suffix,help,refresh,x,width,page,card,normalize)
