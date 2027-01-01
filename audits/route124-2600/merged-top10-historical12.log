@@ -1,0 +1,14 @@
+Traceback (most recent call last):
+  File "/workspace/scratch/4f8b65d9373b/nqt-top10-independent/run.py", line 11, in <module>
+    lua.eval("assert(loadfile(...))",str(Path(__file__).with_name(f)))(root,candidate)
+  File "lupa/lua51.pyx", line 958, in lupa.lua51._LuaObject.__call__
+  File "lupa/lua51.pyx", line 1941, in lupa.lua51.call_lua
+  File "lupa/lua51.pyx", line 1968, in lupa.lua51.execute_lua_call
+  File "lupa/lua51.pyx", line 1849, in lupa.lua51.raise_lua_error
+lupa.lua51.LuaError: ...-top10-alloc-hold/source/NQT/LevelGuideBatchView.lua:26139: attempt to call field '?' (a nil value)
+stack traceback:
+	...-top10-alloc-hold/source/NQT/LevelGuideBatchView.lua:26139: in function 'updateAreas'
+	...-top10-alloc-hold/source/NQT/LevelGuideBatchView.lua:26701: in function 'Update'
+	...-top10-alloc-hold/source/NQT/LevelGuideBatchView.lua:19104: in function 'OnClick'
+	...8b65d9373b/nqt-top10-independent/frozen-baseline.lua:154: in function 'click'
+	...8b65d9373b/nqt-top10-independent/frozen-baseline.lua:195: in main chunk

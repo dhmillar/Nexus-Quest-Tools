@@ -1,5 +1,5 @@
-## Nexus Quest Tools 1.5.2599
-- Avoid redundant GUID reads on ordinary UNIT_AURA events after the existing own-pet refresh when no named-pet receipt exists.
-- Preserve all own and named pet aura rendering, token/GUID comparison permissions, late native discovery, removal/recovery, owner retirement, and CVar ownership.
-- In the offline 600-event own-only/dungeon event fixtures the redundant GUID reads fell from 600 to zero; actual aura reads, visuals and retained frame counts matched. Not a measured live FPS improvement.
-- Routing and all other prior runtime unchanged. Unreleased route drafts excluded.
+## Nexus Quest Tools 1.5.2600
+- Keep the existing route pair stable across positive ordinary same-quest next-objective transitions, partial credit, native objective identity and legitimate marker changes; retire only incompatible or invalid owners.
+- Fix successor pin/quest transitions when map is closed, delayed native geometry, and restore old compatible world-route ink on clipped viewport/restore and failed native visibility or stale caption operations without displaying incompatible geometry.
+- Preserve native restrictions and actual owner/geometry verification. Offline native fixtures include positive and negative cases on stock world map and OpenMap. Separate inherited stock clip-before-objective three-mini-blank pulse gap remains; world recovery improved and the OpenMap variant resolves. Not a new regression, not claimed fixed. No promise of zero live flashes until owner game testing.
+- Walking, Gatherer, PetBar, QuestHUD, Top10, SmartBuff and all other prior runtime unchanged.

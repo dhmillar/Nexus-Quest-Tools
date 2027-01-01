@@ -1,0 +1,30 @@
+unchanged-native-item-events baseline {'censusReads': 0, 'retainedKB': 0.375, 'estimateCalls': 0, 'objectiveReads': 1200, 'levelReads': 600, 'heapBurstKB': 637.685546875, 'wallSeconds': 0.052967999999999904} candidate {'censusReads': 0, 'retainedKB': 0.375, 'estimateCalls': 0, 'objectiveReads': 1200, 'levelReads': 600, 'heapBurstKB': 637.685546875, 'wallSeconds': 0.14300699999999988}
+unchanged-real-log-events baseline {'censusReads': 5, 'retainedKB': 567.15234375, 'estimateCalls': 5, 'objectiveReads': 20, 'levelReads': 105, 'heapBurstKB': 14987.240234375, 'wallSeconds': 1.4186899999999998} candidate {'censusReads': 5, 'retainedKB': 567.15234375, 'estimateCalls': 5, 'objectiveReads': 20, 'levelReads': 105, 'heapBurstKB': 14987.240234375, 'wallSeconds': 1.2732519999999994}
+ordinary-current-item-progress baseline {'censusReads': 1, 'levelReads': 22, 'total': '2,816', 'objectiveReads': 7} candidate {'censusReads': 1, 'levelReads': 22, 'total': '2,816', 'objectiveReads': 7}
+ordinary-current-ready-progress baseline {'censusReads': 1, 'levelReads': 21, 'total': '2,000', 'objectiveReads': 5} candidate {'censusReads': 1, 'levelReads': 21, 'total': '2,000', 'objectiveReads': 5}
+native-field-opaque-recovery baseline {'censusReads': 2, 'levelReads': 42, 'total': '2,816', 'objectiveReads': 10} candidate {'censusReads': 2, 'levelReads': 42, 'total': '2,816', 'objectiveReads': 10}
+native-objective-reader-refusal-recovery baseline {'censusReads': 2, 'levelReads': 42, 'total': '2,816', 'objectiveReads': 7} candidate {'censusReads': 2, 'levelReads': 42, 'total': '2,816', 'objectiveReads': 7}
+native-objective-list-missing-recovery baseline {'censusReads': 2, 'levelReads': 42, 'total': '2,816', 'objectiveReads': 10} candidate {'censusReads': 2, 'levelReads': 42, 'total': '2,816', 'objectiveReads': 10}
+native-objective-identity-change baseline {'censusReads': 1, 'levelReads': 22, 'total': '2,816+', 'objectiveReads': 7} candidate {'censusReads': 1, 'levelReads': 22, 'total': '2,816+', 'objectiveReads': 7}
+same-zone-change-no-combat-census baseline {'censusReads': 0, 'retainedKB': 0.375, 'estimateCalls': 0, 'objectiveReads': 0, 'levelReads': 0, 'heapBurstKB': 0.048828125, 'wallSeconds': 0.0024239999999977613} candidate {'censusReads': 0, 'retainedKB': 0.375, 'estimateCalls': 0, 'objectiveReads': 0, 'levelReads': 0, 'heapBurstKB': 0.048828125, 'wallSeconds': 0.005924000000000262}
+closed-guide-item-no-combat-census baseline {'censusReads': 0, 'retainedKB': 0.375, 'estimateCalls': 0, 'objectiveReads': 0, 'levelReads': 0, 'heapBurstKB': 0.0537109375, 'wallSeconds': 0.0016899999999964166} candidate {'censusReads': 0, 'retainedKB': 0.375, 'estimateCalls': 0, 'objectiveReads': 0, 'levelReads': 0, 'heapBurstKB': 0.0537109375, 'wallSeconds': 0.005091999999997654}
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513

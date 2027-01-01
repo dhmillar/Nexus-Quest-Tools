@@ -1,0 +1,156 @@
+CASE125 stock stationary nqt-routing-10h/sweep124
+initial	routed	routed	12	2
+CLIP125	stock	ordinary125-stationary	1	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-stationary	2	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-stationary	3	0	0	0	12	2	routed	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	stock	ordinary125-stationary
+GREEN125 stock stationary
+CASE125 openmap-own stationary nqt-routing-10h/sweep124
+initial	routed	routed	12	2
+CLIP125	openmap-own	ordinary125-stationary	1	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-stationary	2	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-stationary	3	0	0	0	12	2	routed	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	ordinary125-stationary
+GREEN125 openmap-own stationary
+CASE125 stock moving nqt-routing-10h/sweep124
+initial	routed	routed	12	2
+CLIP125	stock	ordinary125-moving	1	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-moving	2	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-moving	3	0	0	0	12	2	routed	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	stock	ordinary125-moving
+GREEN125 stock moving
+CASE125 openmap-own moving nqt-routing-10h/sweep124
+initial	routed	routed	12	2
+CLIP125	openmap-own	ordinary125-moving	1	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-moving	2	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-moving	3	0	0	0	12	2	routed	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	ordinary125-moving
+GREEN125 openmap-own moving
+CASE125 stock camera nqt-routing-10h/sweep124
+initial	routed	routed	12	2
+CLIP125	stock	ordinary125-camera	1	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-camera	2	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-camera	3	0	0	0	12	2	routed	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	stock	ordinary125-camera
+GREEN125 stock camera
+CASE125 openmap-own camera nqt-routing-10h/sweep124
+initial	routed	routed	12	2
+CLIP125	openmap-own	ordinary125-camera	1	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-camera	2	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-camera	3	0	0	0	12	2	routed	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	ordinary125-camera
+GREEN125 openmap-own camera
+CASE125 stock repeat nqt-routing-10h/sweep124
+initial	routed	routed	12	2
+CLIP125	stock	ordinary125-repeat	1	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-repeat	2	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-repeat	3	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-repeat	4	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-repeat	5	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-repeat	6	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-repeat	7	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-repeat	8	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-repeat	9	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-repeat	10	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-repeat	11	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-repeat	12	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-repeat	13	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-repeat	14	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-repeat	15	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-repeat	16	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-repeat	17	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-repeat	18	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-repeat	19	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-repeat	20	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-repeat	21	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-repeat	22	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-repeat	23	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-repeat	24	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-repeat	25	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-repeat	26	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-repeat	27	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-repeat	28	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-repeat	29	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-repeat	30	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-repeat	31	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-repeat	32	0	0	0	12	2	routed	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	stock	ordinary125-repeat
+GREEN125 stock repeat
+CASE125 openmap-own repeat nqt-routing-10h/sweep124
+initial	routed	routed	12	2
+CLIP125	openmap-own	ordinary125-repeat	1	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-repeat	2	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-repeat	3	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-repeat	4	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-repeat	5	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-repeat	6	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-repeat	7	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-repeat	8	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-repeat	9	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-repeat	10	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-repeat	11	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-repeat	12	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-repeat	13	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-repeat	14	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-repeat	15	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-repeat	16	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-repeat	17	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-repeat	18	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-repeat	19	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-repeat	20	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-repeat	21	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-repeat	22	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-repeat	23	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-repeat	24	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-repeat	25	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-repeat	26	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-repeat	27	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-repeat	28	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-repeat	29	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-repeat	30	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-repeat	31	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-repeat	32	0	0	0	12	2	routed	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	ordinary125-repeat
+GREEN125 openmap-own repeat
+CASE125 stock closed nqt-routing-10h/sweep124
+initial	routed	routed	12	2
+CLIP125	stock	ordinary125-closed	1	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-closed	2	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-closed	3	0	0	0	12	2	routed	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	stock	ordinary125-closed
+GREEN125 stock closed
+CASE125 openmap-own closed nqt-routing-10h/sweep124
+initial	routed	routed	12	2
+CLIP125	openmap-own	ordinary125-closed	1	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-closed	2	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-closed	3	0	0	0	12	2	routed	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	ordinary125-closed
+GREEN125 openmap-own closed
+CASE125 stock chart nqt-routing-10h/sweep124
+initial	routed	routed	12	2
+CLIP125	stock	ordinary125-chart	1	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-chart	2	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-chart	3	0	0	0	12	2	routed	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	stock	ordinary125-chart
+GREEN125 stock chart
+CASE125 openmap-own chart nqt-routing-10h/sweep124
+initial	routed	routed	12	2
+CLIP125	openmap-own	ordinary125-chart	1	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-chart	2	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-chart	3	0	0	0	12	2	routed	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	ordinary125-chart
+GREEN125 openmap-own chart
+CASE125 stock resized nqt-routing-10h/sweep124
+initial	routed	routed	12	2
+CLIP125	stock	ordinary125-resized	1	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-resized	2	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	stock	ordinary125-resized	3	0	0	0	12	2	routed	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	stock	ordinary125-resized
+GREEN125 stock resized
+CASE125 openmap-own resized nqt-routing-10h/sweep124
+initial	routed	routed	12	2
+CLIP125	openmap-own	ordinary125-resized	1	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-resized	2	0	0	0	12	2	routed	3	3	published	999991
+CLIP125	openmap-own	ordinary125-resized	3	0	0	0	12	2	routed	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	ordinary125-resized
+GREEN125 openmap-own resized

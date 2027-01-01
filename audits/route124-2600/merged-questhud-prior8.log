@@ -1,0 +1,8 @@
+ttl PASS ordinary empty -> positive after 5s TTL
+provider PASS native provider function identity invalidation
+zone PASS native root and lifecycle event invalidation
+error PASS error not cached and valid recovery
+opaque PASS opaque not cached and valid recovery
+nil PASS nil not cached and valid recovery
+clock PASS clock identity/rollback invalidation
+reentrant PASS reentrant native invalidation

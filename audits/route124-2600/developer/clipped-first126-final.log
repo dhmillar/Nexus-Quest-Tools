@@ -1,0 +1,119 @@
+CASE114 objective-complete-next stock
+initial	routed	routed	12	2
+CLIP126	stock	objective-complete-next	94	12	2	routed	3	published	999991
+CLIP126	stock	objective-complete-next	95	12	2	loading	3	published	999991
+CLIP126	stock	objective-complete-next	96	12	2	loading	3	published	999991
+CLIP126	stock	objective-complete-next	97	12	2	loading	3	published	999991
+CLIP126	stock	objective-complete-next	98	12	2	loading	3	published	999991
+CLIP126	stock	objective-complete-next	99	12	2	loading	3	published	999991
+CLIP126	stock	objective-complete-next	100	0	0	objective_missing	3	published	999991
+CLIP126	stock	objective-complete-next	101	0	0	planning	5	pending	999991
+CLIP126	stock	objective-complete-next	102	0	0	planning	5	solved	999991
+CLIP126	stock	objective-complete-next	103	9	0	routed	5	published	999991
+CLIP126	stock	objective-complete-next	104	9	0	routed	5	published	999991
+CLIP126	stock	objective-complete-next	105	9	0	routed	5	published	999991
+CLIP126	stock	objective-complete-next	106	9	0	loading	5	published	999991
+CLIP126	stock	objective-complete-next	107	9	0	loading	5	published	999991
+CLIP126	stock	objective-complete-next	108	9	0	loading	5	published	999991
+CLIP126	stock	objective-complete-next	109	9	0	loading	5	published	999991
+CLIP126	stock	objective-complete-next	110	9	0	loading	5	published	999991
+CLIP126	stock	objective-complete-next	111	9	0	loading	5	published	999991
+CLIP126	stock	objective-complete-next	112	9	2	routed	5	published	999991
+CLIP126	stock	objective-complete-next	113	9	2	routed	5	published	999991
+CLIP126	stock	objective-complete-next	114	9	2	routed	5	published	999991
+CLIP126	stock	objective-complete-next	115	9	2	routed	5	published	999991
+CLIP126	stock	objective-complete-next	116	9	2	routed	5	published	999991
+CLIP126	stock	objective-complete-next	117	9	2	routed	5	published	999991
+CREDIT114	stock	objective-complete-next	3	0	5	0	3	5	routed	999991	999991	nearby
+RED114 objective-complete-next stock [string "<python>"]:565: same held incomplete quest positive native next objective flash
+stack traceback:
+	[string "<python>"]:567: in main chunk
+	[string "<python>"]:565: in function <[string "<python>"]:482>
+	[C]: in function 'assert'
+CASE114 objective-complete-next openmap-own
+initial	routed	routed	12	2
+CLIP126	openmap-own	objective-complete-next	94	12	2	routed	3	published	999991
+CLIP126	openmap-own	objective-complete-next	95	12	2	loading	3	published	999991
+CLIP126	openmap-own	objective-complete-next	96	12	2	loading	3	published	999991
+CLIP126	openmap-own	objective-complete-next	97	12	2	loading	3	published	999991
+CLIP126	openmap-own	objective-complete-next	98	12	2	loading	3	published	999991
+CLIP126	openmap-own	objective-complete-next	99	12	2	loading	3	published	999991
+CLIP126	openmap-own	objective-complete-next	100	12	2	loading	3	published	999991
+CLIP126	openmap-own	objective-complete-next	101	12	2	loading	5	pending	999991
+CLIP126	openmap-own	objective-complete-next	102	12	2	loading	5	solved	999991
+CLIP126	openmap-own	objective-complete-next	103	12	2	loading	5	published	999991
+CLIP126	openmap-own	objective-complete-next	104	12	2	loading	5	published	999991
+CLIP126	openmap-own	objective-complete-next	105	12	2	loading	5	published	999991
+CLIP126	openmap-own	objective-complete-next	106	12	2	loading	5	published	999991
+CLIP126	openmap-own	objective-complete-next	107	12	2	loading	5	published	999991
+CLIP126	openmap-own	objective-complete-next	108	12	2	loading	5	published	999991
+CLIP126	openmap-own	objective-complete-next	109	12	2	loading	5	published	999991
+CLIP126	openmap-own	objective-complete-next	110	12	2	loading	5	published	999991
+CLIP126	openmap-own	objective-complete-next	111	12	2	loading	5	published	999991
+CLIP126	openmap-own	objective-complete-next	112	9	2	routed	5	published	999991
+CLIP126	openmap-own	objective-complete-next	113	9	2	routed	5	published	999991
+CLIP126	openmap-own	objective-complete-next	114	9	2	routed	5	published	999991
+CLIP126	openmap-own	objective-complete-next	115	9	2	routed	5	published	999991
+CLIP126	openmap-own	objective-complete-next	116	9	2	routed	5	published	999991
+CLIP126	openmap-own	objective-complete-next	117	9	2	routed	5	published	999991
+CREDIT114	openmap-own	objective-complete-next	0	0	0	0	3	5	routed	999991	999991	nearby
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	credit114-objective-complete-next
+GREEN114 objective-complete-next openmap-own
+CASE114 objective-complete-same stock
+initial	routed	routed	12	2
+CLIP126	stock	objective-complete-same	94	12	2	routed	3	published	999991
+CLIP126	stock	objective-complete-same	95	12	2	loading	3	published	999991
+CLIP126	stock	objective-complete-same	96	12	2	loading	3	published	999991
+CLIP126	stock	objective-complete-same	97	12	2	loading	3	published	999991
+CLIP126	stock	objective-complete-same	98	12	2	loading	3	published	999991
+CLIP126	stock	objective-complete-same	99	12	2	loading	3	published	999991
+CLIP126	stock	objective-complete-same	100	12	2	loading	3	published	999991
+CLIP126	stock	objective-complete-same	101	12	2	loading	3	published	999991
+CLIP126	stock	objective-complete-same	102	12	2	loading	3	published	999991
+CLIP126	stock	objective-complete-same	103	12	2	loading	3	published	999991
+CLIP126	stock	objective-complete-same	104	12	2	loading	3	published	999991
+CLIP126	stock	objective-complete-same	105	12	2	loading	3	published	999991
+CLIP126	stock	objective-complete-same	106	12	2	loading	3	published	999991
+CLIP126	stock	objective-complete-same	107	12	2	loading	3	published	999991
+CLIP126	stock	objective-complete-same	108	12	2	loading	3	published	999991
+CLIP126	stock	objective-complete-same	109	12	2	loading	3	published	999991
+CLIP126	stock	objective-complete-same	110	12	2	loading	3	published	999991
+CLIP126	stock	objective-complete-same	111	12	2	loading	3	published	999991
+CLIP126	stock	objective-complete-same	112	12	2	routed	3	published	999991
+CLIP126	stock	objective-complete-same	113	12	2	routed	3	published	999991
+CLIP126	stock	objective-complete-same	114	12	2	routed	3	published	999991
+CLIP126	stock	objective-complete-same	115	12	2	routed	3	published	999991
+CLIP126	stock	objective-complete-same	116	12	2	routed	3	published	999991
+CLIP126	stock	objective-complete-same	117	12	2	routed	3	published	999991
+CREDIT114	stock	objective-complete-same	0	0	0	0	3	3	routed	999991	999991	nearby
+PASS INDEPENDENT NATIVE PROVIDER47	stock	credit114-objective-complete-same
+GREEN114 objective-complete-same stock
+CASE114 objective-complete-same openmap-own
+initial	routed	routed	12	2
+CLIP126	openmap-own	objective-complete-same	94	12	2	routed	3	published	999991
+CLIP126	openmap-own	objective-complete-same	95	12	2	loading	3	published	999991
+CLIP126	openmap-own	objective-complete-same	96	12	2	loading	3	published	999991
+CLIP126	openmap-own	objective-complete-same	97	12	2	loading	3	published	999991
+CLIP126	openmap-own	objective-complete-same	98	12	2	loading	3	published	999991
+CLIP126	openmap-own	objective-complete-same	99	12	2	loading	3	published	999991
+CLIP126	openmap-own	objective-complete-same	100	12	2	loading	3	published	999991
+CLIP126	openmap-own	objective-complete-same	101	12	2	loading	3	published	999991
+CLIP126	openmap-own	objective-complete-same	102	12	2	loading	3	published	999991
+CLIP126	openmap-own	objective-complete-same	103	12	2	loading	3	published	999991
+CLIP126	openmap-own	objective-complete-same	104	12	2	loading	3	published	999991
+CLIP126	openmap-own	objective-complete-same	105	12	2	loading	3	published	999991
+CLIP126	openmap-own	objective-complete-same	106	12	2	loading	3	published	999991
+CLIP126	openmap-own	objective-complete-same	107	12	2	loading	3	published	999991
+CLIP126	openmap-own	objective-complete-same	108	12	2	loading	3	published	999991
+CLIP126	openmap-own	objective-complete-same	109	12	2	loading	3	published	999991
+CLIP126	openmap-own	objective-complete-same	110	12	2	loading	3	published	999991
+CLIP126	openmap-own	objective-complete-same	111	12	2	loading	3	published	999991
+CLIP126	openmap-own	objective-complete-same	112	12	2	routed	3	published	999991
+CLIP126	openmap-own	objective-complete-same	113	12	2	routed	3	published	999991
+CLIP126	openmap-own	objective-complete-same	114	12	2	routed	3	published	999991
+CLIP126	openmap-own	objective-complete-same	115	12	2	routed	3	published	999991
+CLIP126	openmap-own	objective-complete-same	116	12	2	routed	3	published	999991
+CLIP126	openmap-own	objective-complete-same	117	12	2	routed	3	published	999991
+CREDIT114	openmap-own	objective-complete-same	0	0	0	0	3	3	routed	999991	999991	nearby
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	credit114-objective-complete-same
+GREEN114 objective-complete-same openmap-own

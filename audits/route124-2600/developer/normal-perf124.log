@@ -1,0 +1,80 @@
+CASE124 stock open-walk exact123
+initial	routed	routed	19	22
+STEPS124	stock	bench110-open-walk	92	151532000
+BENCH110	stock	bench110-open-walk	92	833.18656318408	300	0	3	3	2418	550	297	102	23706	172	46	1642613	438706	309947	2.931083
+PASS INDEPENDENT NATIVE PROVIDER47	stock	bench110-open-walk
+CASE124 stock open-walk exact124
+initial	routed	routed	19	22
+STEPS124	stock	bench110-open-walk	92	151626000
+BENCH110	stock	bench110-open-walk	92	833.18656318408	300	0	3	3	2418	550	297	102	23706	172	46	1643349	438706	309947	2.528502
+PASS INDEPENDENT NATIVE PROVIDER47	stock	bench110-open-walk
+CASE124 stock open-still exact123
+initial	routed	routed	19	22
+STEPS124	stock	bench110-open-still	92	25502000
+BENCH110	stock	bench110-open-still	92	833.18656318408	300	0	3	3	2946	1046	100	100	0	0	0	216712	34700	40000	0.466471
+PASS INDEPENDENT NATIVE PROVIDER47	stock	bench110-open-still
+CASE124 stock open-still exact124
+initial	routed	routed	19	22
+STEPS124	stock	bench110-open-still	92	25534000
+BENCH110	stock	bench110-open-still	92	833.18656318408	300	0	3	3	2946	1046	100	100	0	0	0	216960	34700	40000	0.465052
+PASS INDEPENDENT NATIVE PROVIDER47	stock	bench110-open-still
+CASE124 stock closed-walk exact123
+initial	routed	routed	19	22
+STEPS124	stock	bench110-closed-walk	92	26973000
+BENCH110	stock	bench110-closed-walk	92	833.18656318408	300	0	3	3	2137	811	32	35	12651	50	4	251046	112083	0	0.470133
+PASS INDEPENDENT NATIVE PROVIDER47	stock	bench110-closed-walk
+CASE124 stock closed-walk exact124
+initial	routed	routed	19	22
+STEPS124	stock	bench110-closed-walk	92	26973000
+BENCH110	stock	bench110-closed-walk	92	833.18656318408	300	0	3	3	2137	811	32	35	12651	50	4	251046	112083	0	0.434469
+PASS INDEPENDENT NATIVE PROVIDER47	stock	bench110-closed-walk
+CASE124 stock dungeon-held exact123
+initial	routed	routed	12	2
+STEPS124	stock	bench110-dungeon-held	13	970000
+BENCH110	stock	bench110-dungeon-held	13	121.90019502488	300	0	10	113	0	0	103	0	0	0	0	3090	0	0	0.036460999999999
+PASS INDEPENDENT NATIVE PROVIDER47	stock	bench110-dungeon-held
+CASE124 stock dungeon-held exact124
+initial	routed	routed	12	2
+STEPS124	stock	bench110-dungeon-held	13	970000
+BENCH110	stock	bench110-dungeon-held	13	121.90019502488	300	0	10	113	0	0	103	0	0	0	0	3090	0	0	0.017552999999999
+PASS INDEPENDENT NATIVE PROVIDER47	stock	bench110-dungeon-held
+CASE124 openmap-own open-walk exact123
+initial	routed	routed	19	22
+STEPS124	openmap-own	bench110-open-walk	92	153469000
+BENCH110	openmap-own	bench110-open-walk	92	833.18656318408	300	0	3	3	2418	550	297	102	23706	172	46	1647976	438706	309947	2.322942
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	bench110-open-walk
+CASE124 openmap-own open-walk exact124
+initial	routed	routed	19	22
+STEPS124	openmap-own	bench110-open-walk	92	153563000
+BENCH110	openmap-own	bench110-open-walk	92	833.18656318408	300	0	3	3	2418	550	297	102	23706	172	46	1648712	438706	309947	2.285284
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	bench110-open-walk
+CASE124 openmap-own open-still exact123
+initial	routed	routed	19	22
+STEPS124	openmap-own	bench110-open-still	92	25889000
+BENCH110	openmap-own	bench110-open-still	92	833.18656318408	300	0	3	3	2946	1046	100	100	0	0	0	217612	34700	40000	0.44853
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	bench110-open-still
+CASE124 openmap-own open-still exact124
+initial	routed	routed	19	22
+STEPS124	openmap-own	bench110-open-still	92	25920000
+BENCH110	openmap-own	bench110-open-still	92	833.18656318408	300	0	3	3	2946	1046	100	100	0	0	0	217860	34700	40000	0.461204
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	bench110-open-still
+CASE124 openmap-own closed-walk exact123
+initial	routed	routed	19	22
+STEPS124	openmap-own	bench110-closed-walk	92	38197000
+BENCH110	openmap-own	bench110-closed-walk	92	833.18656318408	300	0	3	3	2152	571	96	102	22874	70	4	383148	169661	0	0.596839
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	bench110-closed-walk
+CASE124 openmap-own closed-walk exact124
+initial	routed	routed	19	22
+STEPS124	openmap-own	bench110-closed-walk	92	38197000
+BENCH110	openmap-own	bench110-closed-walk	92	833.18656318408	300	0	3	3	2152	571	96	102	22874	70	4	383148	169661	0	0.633594
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	bench110-closed-walk
+CASE124 openmap-own dungeon-held exact123
+initial	routed	routed	12	2
+STEPS124	openmap-own	bench110-dungeon-held	13	970000
+BENCH110	openmap-own	bench110-dungeon-held	13	121.90019502488	300	0	10	113	0	0	103	0	0	0	0	3090	0	0	0.018491999999998
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	bench110-dungeon-held
+CASE124 openmap-own dungeon-held exact124
+initial	routed	routed	12	2
+STEPS124	openmap-own	bench110-dungeon-held	13	970000
+BENCH110	openmap-own	bench110-dungeon-held	13	121.90019502488	300	0	10	113	0	0	103	0	0	0	0	3090	0	0	0.146774
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	bench110-dungeon-held
