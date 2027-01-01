@@ -3580,8 +3580,13 @@ local function paintMinimap(d, scale, xLimit, yLimit, candidate, fraction, mask)
                 end
             end
             local seekReturn=mask and not hasGap and (scopeWaypoint or nearby)
-            local x1,y1,x2,y2,u1,v1,u2,v2=clipMini(ax,ay,bx,by,xLimit,yLimit,mask,seekReturn)
-            if x1 then
+            -- A high-water trim exactly at the signed vertex leaves a
+            -- zero-length first edge. It is not native drawable body
+            -- ink, and must not poison the joint mini/world receipt.
+            -- Continue the actual next signed edge; no fabricated join.
+            local x1,y1,x2,y2,u1,v1,u2,v2
+            if ax~=bx or ay~=by then x1,y1,x2,y2,u1,v1,u2,v2=clipMini(ax,ay,bx,by,xLimit,yLimit,mask,seekReturn) end
+            if x1 and (x1*scale~=x2*scale or y1*scale~=y2*scale) then
                 used=used+1
                 if d.path.caveLayered and d.path.waypoints[i+1].advisoryFromPrevious then
                     -- A baked walking adjacency without straight clearance:
@@ -4374,6 +4379,22 @@ local function walk(d, scale, xLimit, yLimit, mask)
     -- Ask the normal planner for a fresh trace instead of joining
     -- the player to the old one or advancing a detached cursor.
     if best > limitSquared or backOnGraph and (detached or candidate==1 and fraction==0 and best>12^2) then
+        local old=ink.committed
+        -- Ordinary current signed ground-route deviation can wait until
+        -- 50 yards. This never extends the 10-yard connector or private
+        -- credit witness: outside the signed corridor old ink is only a
+        -- display buffer, without a fabricated lead or current ETA.
+        if best<=50^2+.000001 and old and old.snapshot and old.snapshot.path==d.path
+            and old==painted and checkSource and d.path.current71542Graph and d.path.roadAware==false
+            and not (scopeWaypoint or d.displayOnly or d.blankChart or d.blankXY or d.ownerGap or d.dualGap
+                or d.metricWitness or nearbyIncomplete or d.recoveredOrigin or d.coldGround
+                or d.path.caveLayered or d.path.nearbyApproach or d.path.measuredFloorOrigin
+                or d.path.surveyedNarrowOrigin or d.path.freewindApproach or d.path.gromgolApproach or d.caveStaging)
+            and ink.questSource(selectionSource) and ink.detourCurrent(old,d,scopeQuest,true,true) then
+            d.movementFit=best
+            projectionWaitAt=nil
+            return nil,"corridor-hold"
+        end
         watchedSwitch.diag.reject("walk-off-corridor-replan")
         -- An adjacent chart can transiently fail to project its vertices.
         -- A distant visible segment cannot prove deviation while a local
@@ -4623,8 +4644,17 @@ local function metaFor(quest)
     return metadata
 end
 
+function AT.IsCompletedObjectiveRouteAwaitingMarker(quest)
+    local ink=watchedSwitch.ink
+    local s=ink.switchFront
+    return s and (s.completionGap==true and s.awaitingMarker==true and s.quest==quest
+            or s.oldCompletionGap==true and s.oldAwaitingMarker==true and s.r.quest==quest)
+        and s.r==ink.presentation and s.p==ink.committed and s.r.path==ink.livePath or false
+end
+
 function AT.GetQuestRouteDisplayPoint(quest)
-    if not finite(quest) or quest<=0 or call(AT.IsConfirmedFailedSelectedQuestRoute,quest)==true then return end
+    if not finite(quest) or quest<=0 or AT.IsCompletedObjectiveRouteAwaitingMarker(quest)
+        or call(AT.IsConfirmedFailedSelectedQuestRoute,quest)==true then return end
     local m=metaFor(quest)
     return m.map,m.x,m.y,m.source
 end
@@ -5392,7 +5422,7 @@ function watchedSwitch.ink.completedObjectiveAdvance(t,receipt)
     end
     return completed and remaining
 end
-function watchedSwitch.ink.markerCurrent(t,goal,permitGap,displayCreditGap)
+function watchedSwitch.ink.markerCurrent(t,goal,permitGap,displayCreditGap,permitCompletedGap)
     if not (t and t.log and ordinary(t.next) and type(t.next)=="function" and ordinary(t.scoped) and type(t.scoped)=="function"
         and rawequal(C_QuestLog,t.log) and ordinary(t.log.GetNextWaypoint) and rawequal(t.next,t.log.GetNextWaypoint)
         and ordinary(t.log.GetNextWaypointForMap) and rawequal(t.scoped,t.log.GetNextWaypointForMap)
@@ -5417,7 +5447,15 @@ function watchedSwitch.ink.markerCurrent(t,goal,permitGap,displayCreditGap)
         if partial==true and call(AT.IsCompletedNativeQuestObjectivePoint,t.quest,goal.map,goal.x,goal.y)==false then
             watchedSwitch.diag.targetNative("ordinary-empty-partial-credit");return "credit-gap"
         end
-        if proof=="changed" then return "credit-conflict" end
+        if proof=="changed" then
+            -- This narrow renderer-only classification requires BOTH
+            -- native marker readers to be ordinarily empty, and a positive
+            -- completed typed objective with another still incomplete.
+            if permitCompletedGap and call(watchedSwitch.ink.completedObjectiveAdvance,t,receipt)==true then
+                return "complete-gap"
+            end
+            return "credit-conflict"
+        end
     end
 end
 
@@ -6339,6 +6377,9 @@ end
 function AT.CanHoldCurrentMinimapQuestInk(quest,map)
     local ink=watchedSwitch.ink
     local r=ink.presentation
+    local switch=ink.switchFront
+    if switch and switch.completionGap and switch.r==r and r.quest==quest and r.map==map
+        and call(ink.switchFrontCurrent,switch)==true then return true end
     if r and r.quest==quest and r.map==map and r.nearbyGapHeld==true then
         if call(ink.presentationCurrent,r)==true then return true end
         -- An ordinary native census may run before the route observer
@@ -6843,12 +6884,12 @@ function watchedSwitch.ink.nativeGap(d,quest)
             return false
         end
     else
-        local marker=ink.markerCurrent(t,p.snapshot.selected,true,true)
+        local marker=ink.markerCurrent(t,p.snapshot.selected,true,true,true)
         if marker=="current" then return false end
-        completedRetarget=marker=="changed" and call(ink.completedObjectiveAdvance,t,t.markerReceipt)==true
+        completedRetarget=(marker=="changed" or marker=="complete-gap") and call(ink.completedObjectiveAdvance,t,t.markerReceipt)==true
         if marker=="gap" and ink.dryCommittedPaint(p,quest,false,false) then return true end
         if marker=="gap" then return false end
-        if marker=="credit-conflict" then call(AT.WithdrawNativeCreditPath,d.path,quest,p.snapshot.selected) end
+        if marker=="credit-conflict" or marker=="complete-gap" then call(AT.WithdrawNativeCreditPath,d.path,quest,p.snapshot.selected) end
         local r=ink.presentation
         if marker=="credit-gap" and not blocked and r and r.path==d.path and r.quest==quest
             and r.map==d.origin.map and r.paint and r.paint.snapshot
@@ -7123,12 +7164,18 @@ end
 -- and current bodies are on the same signed ordinary dry component and
 -- the old provider, native target, chart and projection remain current.
 -- No old path is adopted, moved, trimmed, connected or assigned an ETA.
-function watchedSwitch.ink.detourCurrent(p,d,quest)
+function watchedSwitch.ink.detourCurrent(p,d,quest,movementOnly,reproject)
     local t=p and p.atomicInk
     local snap=p and p.snapshot
     local path=snap and snap.path
     local goal=snap and snap.selected
     local from=d and d.origin
+    if movementOnly and not (d and d.path==path and quest>0 and p==watchedSwitch.ink.committed
+        and not (scopeWaypoint or scopeGuide or scopeTurnIn or d.displayOnly or d.atomicPending or d.blankXY or d.blankChart
+            or d.ownerGap or d.dualGap or d.markerGap or d.recoveredOrigin or d.metricWitness or d.coldGround)
+        and path and path.roadAware==false and path.current71542Graph==true
+        and not (path.caveLayered or path.signedAlternative or path.measuredFloorOrigin or path.surveyedNarrowOrigin
+            or path.nearbyApproach or path.freewindApproach or path.gromgolApproach)) then return false end
     if not (t and snap and path and goal and p.minimapData and from
         and finite(quest) and snap.quest==quest and t.quest==quest and scopeQuest==quest
         and t.source==selectionSource and p.status=="routed"
@@ -7150,7 +7197,7 @@ function watchedSwitch.ink.detourCurrent(p,d,quest)
         and CreateVector2D==t.vector and GetBuildInfo==t.build
         and rawequal(t.maps.HasUserWaypoint,t.has) and rawequal(t.maps.GetUserWaypoint,t.get)
         and AT.GetSelectedUserWaypoint==t.rawPin and AT.IsCompletedNativeQuestObjectivePoint==t.complete
-        and watchedSwitch.ink.frozenProjection(p)
+        and (movementOnly and reproject or watchedSwitch.ink.frozenProjection(p))
         and call(AT.CheckPersistentDryDisplayInk,path,quest,from,goal,t.displayLease)==true) then return false end
     local ok,q,source=pcall(t.nav)
     if not (ok and finite(q) and q==quest and ordinary(source) and source==t.source)
@@ -7170,10 +7217,11 @@ function watchedSwitch.ink.detourCurrent(p,d,quest)
         local marker=watchedSwitch.ink.markerCurrent(t,goal,true)
         return call(t.has)==false and call(AT.HasPriorityWaypoint)==false and call(t.held,quest)==true
             and call(AT.IsQuestTurnInNavigation,quest)==false and call(t.complete,quest,goal.map,goal.x,goal.y)==false
-            and receipt and (marker=="current" or marker=="gap")
+            and receipt and (marker=="current" or not movementOnly and marker=="gap")
             and rawequal(t.log.GetQuestObjectives,receipt.reader) and rawequal(t.log.ReadyForTurnIn,receipt.ready)
             and rawequal(t.log.IsComplete,receipt.complete)
-            and call(watchedSwitch.ink.objectiveRows,t.log,quest,receipt.rows)==receipt.rows
+            and (call(watchedSwitch.ink.objectiveRows,t.log,quest,receipt.rows)==receipt.rows
+                or movementOnly and marker=="current" and call(watchedSwitch.ink.partialObjectiveCredit,t.log,quest,receipt.rows)==true)
     end
     if not target() then return false end
     local version,build=call(t.build)
@@ -7208,7 +7256,7 @@ function watchedSwitch.ink.detourCurrent(p,d,quest)
     local D=t.terrain
     if not (D and D.navigationBuild==71542 and D.cells==67 and t.atlas.Current71542Worlds and rawequal(t.atlas.Current71542Worlds[w],D)
         and call(t.detourGround,from,w,x,y,z)==true
-        and call(t.detourGround,p.minimapData.origin,w,t.x,t.y,t.z)==true) then return false end
+        and call(t.detourGround,t.movementBodyOrigin or p.minimapData.origin,w,t.x,t.y,t.z)==true) then return false end
     local step=(1600/3)/D.cells
     local r=t.detourReceipt
     if not r then
@@ -7224,7 +7272,7 @@ function watchedSwitch.ink.detourCurrent(p,d,quest)
     local q2,s2=watchedSwitch.ink.ownerNow(t,{})
     if not (body2 and finite(A2) and finite(B2) and finite(Z2) and finite(W2)
         and A2==x and B2==y and Z2==z and W2==w and finite(q2) and q2==q and ordinary(s2) and s2==source
-        and call(t.best,"player")==p.map and target() and watchedSwitch.ink.frozenProjection(p)
+        and call(t.best,"player")==p.map and target() and (movementOnly and reproject or watchedSwitch.ink.frozenProjection(p))
         and AT.char==t.character and AT.db==t.settings and C_Map==t.maps and AT.NQTDB==t.atlas
         and AT.GetCaveWorldReaders==t.reader and AT.IsRecoveredWaypointOriginGround==t.detourGround
         and AT.GetNQTCaveLayerConnectivityReader==t.detourLayer
@@ -7240,9 +7288,9 @@ function watchedSwitch.ink.detourCurrent(p,d,quest)
     t.detourReceipt=r
     return true
 end
-function watchedSwitch.ink.holdDetour(p,d,quest)
+function watchedSwitch.ink.holdDetour(p,d,quest,movementOnly)
     local ink=watchedSwitch.ink
-    if ink.retiring or not ink.detourCurrent(p,d,quest) then return false end
+    if ink.retiring or not ink.detourCurrent(p,d,quest,movementOnly) then return false end
     if not ink.abort() then return false end
     p.detourHold=true
     p.turn,p.turnBasis=nil,nil
@@ -7791,17 +7839,28 @@ end
 -- solve. Reuse the exact signed local path and its last trim. The old
 -- minimap bank is not retired until its new physical bank AND the
 -- unchanged native world front have both been re-observed.
-function watchedSwitch.ink.reprojectPrivateMinimap(r)
+function watchedSwitch.ink.reprojectPrivateMinimap(r,movement)
     local ink=watchedSwitch.ink
     local p=ink.committed
     local t=p and p.atomicInk
     local snap=p and p.snapshot
     local data=p and p.minimapData
     local host=Minimap
-    if not (r and r.nearbyGapHeld and p and t and snap and data
+    if not (r and (r.nearbyGapHeld or movement) and p and t and snap and data
         and snap.path==r.path and snap.quest==r.quest and r.host==host and frame==r.frame and frame.nqtHost==host
         and ink.presentation==r and lines==r.bank and not AT.routeInkPair and not ink.plan
         and padOpenWake.miniReady() and ink.pairVisible(frame)) then return false end
+    if movement and not (movement.path==r.path and movement.quest==r.quest and movement.origin and movement.origin.map==r.map
+        and finite(movement.movementFit) and movement.movementFit>offPathYards^2
+        and movement.movementFit<=50^2+.000001 and ink.detourCurrent(p,movement,r.quest,true,true)) then return false end
+    local function owner()
+        if movement then return ink.detourCurrent(p,movement,r.quest,true,true) end
+        return ink.nearbyCreditPresentation(r)
+    end
+    local function corridor(u,v)
+        if movement then return frac(u,v) and u==movement.origin.x and v==movement.origin.y end
+        return ink.creditCorridor(p,{map=r.map,x=u,y=v})
+    end
     local segment,fraction=p.minimapSegment or snap.segment,p.minimapFraction or snap.fraction
     if not (finite(segment) and segment>=1 and segment<#r.path.waypoints and finite(fraction) and fraction>=0 and fraction<=1) then return false end
     local function camera()
@@ -7823,18 +7882,57 @@ function watchedSwitch.ink.reprojectPrivateMinimap(r)
     -- or a real turn/zoom/shape change still produces a fresh projection.
     local priorOrigin=p.minimapOrigin or data.origin
     local ec,es=math.cos(angle),math.sin(angle)
+    -- A native close, pan, resize or chart change can invalidate the
+    -- physical world projection. Restore the same signed path while its previous actual
+    -- mini strokes remain locally valid display-only art. If the layout
+    -- changed, use the existing guarded paired world draft, NEVER reveal
+    -- old coordinates on the resized/panned viewport. The subsequent
+    -- mini transaction still checks the current camera before retiring
+    -- its old physical strokes. Neither operation promotes an ETA.
+    if movement and call(WorldMapFrame and WorldMapFrame.IsVisible,WorldMapFrame)==true
+        and call(AT.HasCommittedWorldPaint,snap,r.quest,nil,true)~=true
+        and not ink.movementWorldWitness then
+        local movementTicket
+        local function witness(q,path)
+            return q==r.quest and path==r.path and ink.presentation==r and ink.committed==p and lines==r.bank
+                and (not AT.routeInkPair or AT.routeInkPair==movementTicket and not movementTicket.revoked)
+                and not ink.plan and owner()
+                and call(ink.privateLocalBodies,frame,lines,lines.used,false)==true
+                and call(ink.visibleBodies,lines,lines.used,ink.pairVisible)==true
+                and ink.presentation==r and ink.committed==p and lines==r.bank
+        end
+        ink.movementWorldWitness=witness
+        local represented=call(AT.RepresentParkedQuestWorldInk,r.quest,r.path)==true
+        if not represented and witness(r.quest,r.path) and not AT.routeInkPair then
+            local worldWitness,host=call(AT.GetParkedQuestWorldReprojectReceipt,r.quest,r.path)
+            if worldWitness and host and witness(r.quest,r.path) then
+                local ticket=ink.preparePair(r.path,lines,lines.used)
+                movementTicket=ticket
+                ticket.privateWorldWitness,ticket.privateWorldHost=worldWitness,host
+                local ready,visible=ticket.ready,ticket.frontVisible
+                ticket.ready=function()return call(worldWitness)==true and ready() and call(worldWitness)==true end
+                ticket.frontVisible=function()return call(worldWitness)==true and visible() and call(worldWitness)==true end
+                local visual={quest=r.quest,path=r.path,selected=snap.selected,segment=snap.segment,fraction=snap.fraction,
+                    privateWorldWitness=worldWitness,metricWitness=worldWitness}
+                call(AT.RenderWorldQuestRoute,"routed",r.quest,visual)
+                ink.settlePair()
+                movementTicket=nil
+            end
+        end
+        if ink.movementWorldWitness==witness then ink.movementWorldWitness=nil end
+    end
     if not r.privateMiniProjectionPending and priorOrigin and priorOrigin.map==r.map
         and frac(priorOrigin.x,priorOrigin.y) and finite(p.minimapCosine) and finite(p.minimapSine)
         and p.minimapScale==scale and p.xLimit==xlim and p.yLimit==ylim and p.minimapMask==mask
         and (p.defaultRound==true)==(round==true) and p.minimapRotating==rotating
         and ((x-priorOrigin.x)*data.w*scale)^2+((y-priorOrigin.y)*data.h*scale)^2<=.125^2
         and ((ec-p.minimapCosine)*math.min(w,h)*.5)^2+((es-p.minimapSine)*math.min(w,h)*.5)^2<=.125^2 then return true end
-    if not ink.nearbyCreditPresentation(r) or not ink.creditCorridor(p,{map=r.map,x=x,y=y})
+    if not owner() or not corridor(x,y)
         or call(ink.visibleBodies,lines,lines.used,ink.pairVisible)~=true then return false end
     for _,pt in ipairs(r.path.waypoints) do if pt.map~=r.map or not frac(pt.x,pt.y) then return false end end
     local function position()
         local u,v=readPosition()
-        if frac(u,v) and ink.creditCorridor(p,{map=r.map,x=u,y=v}) then return u,v end
+        if frac(u,v) and corridor(u,v) then return u,v end
     end
     local miniTicket
     local function worldOwner()
@@ -7843,10 +7941,11 @@ function watchedSwitch.ink.reprojectPrivateMinimap(r)
             -- bank, not the deliberately disappearing prior bodies,
             -- supplies the mini half of the same signed-path pair.
             return AT.routeInkPair==miniTicket and not miniTicket.revoked and miniTicket.path==r.path
-                and miniTicket.quest==r.quest and ink.nearbyCreditPresentation(r)
+                and miniTicket.quest==r.quest and owner()
                 and miniTicket.ready()==true and miniTicket.frontVisible()==true
         end
-        return not AT.routeInkPair and ink.presentationCurrent(r)==true
+        return not AT.routeInkPair and (movement and owner()
+            and call(ink.visibleBodies,lines,lines.used,ink.pairVisible)==true or not movement and ink.presentationCurrent(r)==true)
     end
     local function world()
         local map=WorldMapFrame
@@ -7870,7 +7969,7 @@ function watchedSwitch.ink.reprojectPrivateMinimap(r)
         local u,v=position()
         return a==w and b==h and c==R and m==shape and rot==rotating and facing==angle and s==scale
             and X==xlim and Y==ylim and M==mask and D==round and u==x and v==y
-            and ink.presentation==r and lines==prior and ink.nearbyCreditPresentation(r)
+            and ink.presentation==r and lines==prior and owner()
     end
     if not valid() then return false end
     local d={quest=r.quest,path=r.path,selected=snap.selected,origin={map=r.map,x=x,y=y},w=data.w,h=data.h,
@@ -7908,7 +8007,7 @@ function watchedSwitch.ink.reprojectPrivateMinimap(r)
         if not published then return false end
     end
     if not (ink.presentation==r and ink.committed==p and ink.livePath==r.path and frame==r.frame
-        and frame.nqtHost==host and ink.nearbyCreditPresentation(r)
+        and frame.nqtHost==host and owner()
         and call(ink.visibleBodies,lines,lines.used,ink.pairVisible)==true) then return false end
     -- commit/publish already jointly rechecked world and candidate mini
     -- before every old retirement. Bind the just-committed physical bank
@@ -7916,6 +8015,9 @@ function watchedSwitch.ink.reprojectPrivateMinimap(r)
     -- presentation's current bank. A failed later check cannot point the
     -- owner receipt back at a retired pool.
     r.bank=lines;r.privateMiniProjectionPending=nil
+    -- Preserve the original signed dry body/ground witness; the new
+    -- display-only camera origin is not new planner or trim authority.
+    if movement and not t.movementBodyOrigin then t.movementBodyOrigin=data.origin end
     p.minimapData=d;p.minimapOrigin=d.origin
     p.minimapSegment,p.minimapFraction=segment,fraction
     p.minimapScale,p.xLimit,p.yLimit,p.minimapMask,p.defaultRound=scale,xlim,ylim,mask,round
@@ -7929,6 +8031,47 @@ end
 -- A genuinely closed/faded old native host cannot certify effective
 -- visibility. Its exact already owned and locally shown bank can still
 -- be re-presented on a positive replacement host without erasing it.
+function watchedSwitch.ink.holdMovementDetour(p,d,quest)
+    local ink=watchedSwitch.ink
+    if not (p and ink.reprojectPrivateMinimap(ink.presentation,d)
+        and ink.holdDetour(p,d,quest,true)) then return false end
+    p.movementHold=true
+    distanceSource=nil
+    if meter then call(meter.Hide,meter) end
+    return true
+end
+-- Only a previously admitted wider ordinary movement hold uses this
+-- extra current-body check. Never carry old signed outdoor ink across
+-- a positively unverified floor while the provider returns no path.
+function watchedSwitch.ink.revokeMovementGround(p)
+    local ink=watchedSwitch.ink
+    local t=p and p.atomicInk
+    if not (p and p.movementHold and p==ink.committed and t and t.maps==C_Map
+        and AT.char==t.character and AT.db==t.settings and AT.NQTDB==t.atlas
+        and AT.IsRecoveredWaypointOriginGround==t.detourGround and type(t.detourGround)=="function"
+        and UnitPosition==t.body and t.best==t.maps.GetBestMapForUnit and t.position==t.maps.GetPlayerMapPosition
+        and call(t.best,"player")==p.map) then return false end
+    local a,pos=pcall(t.position,p.map,"player")
+    local b,x,y,z,w=pcall(t.body,"player")
+    local u,v
+    if a and ordinary(pos) and pos then u,v=call(pos.GetXY,pos) end
+    if not (frac(u,v) and b and finite(x) and finite(y) and finite(z) and z~=0 and finite(w) and w==t.world) then return false end
+    local ground=call(t.detourGround,{map=p.map,x=u,y=v},w,x,y,z)
+    if not ordinary(ground) or ground~=false then return false end
+    local c,A,B,Z,W=pcall(t.body,"player")
+    if not (c and finite(A) and finite(B) and finite(Z) and finite(W) and A==x and B==y and Z==z and W==w
+        and p==painted and p==ink.committed and p.movementHold and AT.IsRecoveredWaypointOriginGround==t.detourGround
+        and C_Map==t.maps and AT.char==t.character and AT.db==t.settings and call(t.best,"player")==p.map) then return false end
+    p.movementHold=nil
+    call(AT.CancelQuestWalking)
+    painted,currentPath,mapRoute,travelDetail,arrival,metadata,measure,distanceSource=nil,nil,nil,nil,nil,nil,nil,nil
+    trimSegment,trimFraction,cursor,projected=nil,nil,nil,nil
+    routeStatus="floor_unknown"
+    hide("movement-ground-conflict","current signed ground unavailable")
+    call(AT.HideWorldQuestRoute,"movement-ground-conflict")
+    if meter then call(meter.Hide,meter) end
+    return true
+end
 function watchedSwitch.ink.privateLocalBodies(art,bank,count,allowLayerHidden)
     local ink=watchedSwitch.ink
     if not (art==frame and bank==lines and finite(count) and count>0) then return false end
@@ -8893,7 +9036,9 @@ end
 -- never a mere disappearance or automatic guess.
 function watchedSwitch.ink.pinClearQuestCurrent(s)
     local r,c=s and s.r,s and s.pinClearQuest
-    if not (r and finite(r.quest) and r.quest>0 and c and s.source=="selected" and s.quest==c.quest
+    local originalGap=r and s and c and s.completionGap==true and s.oldCompletionGap==true
+        and s.quest==r.quest and s.source=="nearby" and c.source=="nearby"
+    if not (r and finite(r.quest) and r.quest>0 and c and (s.source=="selected" or originalGap) and s.quest==c.quest
         and r.maps==C_Map and c.has==r.maps.HasUserWaypoint and c.get==r.maps.GetUserWaypoint
         and c.epochReader==AT.GetSignedOverviewPinEpoch and c.stock==C_SuperTrack
         and c.selected==c.stock.GetSuperTrackedQuestID and c.tracking==c.stock.IsSuperTrackingQuest
@@ -8904,8 +9049,17 @@ function watchedSwitch.ink.pinClearQuestCurrent(s)
     if not (a and ordinary(present) and present==false and b and ordinary(raw) and raw==nil
         and ordinary(owner) and owner==nil and finite(epoch) and epoch==c.epoch) then return false end
     local selected,tracking,priority=call(c.selected),call(c.tracking),call(AT.HasPriorityWaypoint)
-    return finite(selected) and selected==c.quest and ordinary(tracking) and tracking==true
-        and ordinary(priority) and priority==false and r.maps==C_Map and c.stock==C_SuperTrack
+    local t=s.p and s.p.atomicInk
+    local q,source=call(r.nav)
+    local nativeOwner
+    -- The original captured auto owner is distinct from manual stock
+    -- selection. Its exact positive native navigation receipt and
+    -- positively tracked stock quest still must agree.
+    if originalGap then
+        nativeOwner=t and finite(q) and q==r.quest and ordinary(source) and source=="nearby"
+            and finite(selected) and selected==c.quest and ordinary(tracking) and tracking==true
+    else nativeOwner=finite(selected) and selected==c.quest and ordinary(tracking) and tracking==true end
+    return nativeOwner and ordinary(priority) and priority==false and r.maps==C_Map and c.stock==C_SuperTrack
         and c.has==r.maps.HasUserWaypoint and c.get==r.maps.GetUserWaypoint
         and c.epochReader==AT.GetSignedOverviewPinEpoch and c.selected==c.stock.GetSuperTrackedQuestID
         and c.tracking==c.stock.IsSuperTrackingQuest
@@ -8954,7 +9108,7 @@ function watchedSwitch.ink.switchFrontCurrent(s,initial)
             if s.pinClearQuest and not ink.pinClearQuestCurrent(s) then return false end
             return not s.pinOwner or call(ink.nativeSwitchPoint,r,s)~=nil
         end
-        return s.retarget==true and r.nearbyGapHeld==true and s.source=="nearby"
+        return s.retarget==true and (r.nearbyGapHeld==true or s.completionGap==true) and s.source=="nearby"
             and q==nil and kind==nil and call(t.ownerLease)==true and call(t.nearbyUnmeasuredLease)==true
     end
     local function incomplete(id)
@@ -8972,8 +9126,14 @@ function watchedSwitch.ink.switchFrontCurrent(s,initial)
         and off(UnitOnTaxi,"player") and off(UnitInVehicle,"player") and off(UnitIsDeadOrGhost,"player")
         and call(AT.GetWalkingTravelSuspension)==nil
         and (s.pinOwner or call(AT.HasPriorityWaypoint)==false)) then return false end
-    local marker,mxMap,mx,my=ink.markerCurrent(t,p.snapshot.selected,true,true)
+    local marker,mxMap,mx,my=ink.markerCurrent(t,p.snapshot.selected,true,true,s.completionGap==true or s.oldCompletionGap==true)
     local completedRetarget,completedMap,completedX,completedY
+    -- Only an original positively captured completion-gap may carry its
+    -- old signed display while a distinct positive new quest/pin owns
+    -- the pending replacement. Its native completed/remaining rows are
+    -- re-proved here, not inferred from the successor's marker.
+    local emptyCompleted=(s.completionGap==true and s.quest==r.quest and not s.pinOwner
+        or s.oldCompletionGap==true) and marker=="complete-gap"
     if s.retarget or s.oldRetarget then
         local receipt=t.markerReceipt
         local ordinaryRetarget=receipt and (call(ink.objectiveRows,t.log,t.quest,receipt.rows)==receipt.rows
@@ -8989,9 +9149,9 @@ function watchedSwitch.ink.switchFrontCurrent(s,initial)
         -- surfaces still prove the latest successor independently.
         completedRetarget=not ordinaryRetarget
             and (s.quest==r.quest and not s.pinOwner or s.oldRetarget==true)
-            and marker=="changed" and mxMap==r.map and frac(mx,my)
+            and (emptyCompleted or marker=="changed" and mxMap==r.map and frac(mx,my)
+                and call(AT.IsCompletedNativeQuestObjectivePoint,t.quest,mxMap,mx,my)==false)
             and call(ink.completedObjectiveAdvance,t,receipt)==true
-            and call(AT.IsCompletedNativeQuestObjectivePoint,t.quest,mxMap,mx,my)==false
         if not (ordinaryRetarget or completedRetarget) then return false end
     elseif s.pinClearQuest and marker~="current" then return false
     elseif not (marker=="current" or marker=="gap" or marker=="credit-gap") then return false end
@@ -9044,10 +9204,10 @@ function watchedSwitch.ink.switchFrontCurrent(s,initial)
     -- supersede the completion target. Re-observe the same positive
     -- next-marker class before keeping these old display-only pixels.
     if completedRetarget then
-        local kind,map,x,y=ink.markerCurrent(t,p.snapshot.selected,true,true)
-        if not (kind=="changed" and map==r.map and frac(x,y)
-            and call(ink.completedObjectiveAdvance,t,t.markerReceipt)==true
-            and call(AT.IsCompletedNativeQuestObjectivePoint,t.quest,map,x,y)==false) then return false end
+        local kind,map,x,y=ink.markerCurrent(t,p.snapshot.selected,true,true,s.completionGap==true or s.oldCompletionGap==true)
+        if not ((emptyCompleted and kind=="complete-gap" or not emptyCompleted and kind=="changed" and map==r.map and frac(x,y)
+                and call(AT.IsCompletedNativeQuestObjectivePoint,t.quest,map,x,y)==false)
+            and call(ink.completedObjectiveAdvance,t,t.markerReceipt)==true) then return false end
         completedMap,completedX,completedY=map,x,y
     elseif s.pinClearQuest and not (s.retarget or s.oldRetarget)
         and ink.markerCurrent(t,p.snapshot.selected,false,false)~="current" then return false end
@@ -9060,7 +9220,9 @@ function watchedSwitch.ink.switchFrontCurrent(s,initial)
     -- Never refresh or touch another owner's cache; the next normal
     -- metadata consumer reads the live native point as before.
     if current and completedRetarget and metadata and metadata.quest==t.quest
-        and (metadata.map~=completedMap or metadata.x~=completedX or metadata.y~=completedY) then metadata=nil end
+        and (emptyCompleted or metadata.map~=completedMap or metadata.x~=completedX or metadata.y~=completedY) then metadata=nil end
+    if current and s.completionGap then s.awaitingMarker=emptyCompleted==true end
+    if current and s.oldCompletionGap then s.oldAwaitingMarker=emptyCompleted==true end
     return current
 end
 function watchedSwitch.ink.switchWorldNeedsPair(s)
@@ -9106,13 +9268,14 @@ function watchedSwitch.ink.captureSwitchFront(old,oldSource,new,source)
     local s={r=r,p=p,from=scopeQuest,quest=new,source=source,x=x,y=y,worldBank=prior and prior.worldBank,
         pinOwner=pinOwner,pinEpoch=pinEpoch,pinReader=pinReader,pinHas=pinHas,pinNative=pinNative,pinEpochReader=pinEpochReader,
         oldRetarget=prior and (prior.retarget or prior.oldRetarget),
+        oldCompletionGap=prior and (prior.completionGap or prior.oldCompletionGap),
         closedWorld=prior and prior.closedWorld or ink.privateClosedDifferentChart(r,p)}
     ink.switchFront=s
     if ink.switchFrontCurrent(s,true) then return true end
     ink.switchFront=nil
     return false
 end
-function watchedSwitch.ink.captureRetargetFront(quest,source)
+function watchedSwitch.ink.captureRetargetFront(quest,source,onlyCompletionGap)
     local ink=watchedSwitch.ink
     local prior=ink.switchFront
     local r,p=prior and prior.r or ink.presentation,prior and prior.p or ink.committed
@@ -9121,9 +9284,12 @@ function watchedSwitch.ink.captureRetargetFront(quest,source)
         and t.source==source and not (scopeTurnIn or scopeGuide or scopeWaypoint)
         and t.markerReceipt and ink.questSource(source)
         and r.path.current71542Graph==true and not r.path.caveLayered) then return false end
-    local marker,m,x,y=ink.markerCurrent(t,p.snapshot.selected,true,true)
-    if not (marker=="changed" and m==r.map and frac(x,y)) then return false end
-    local s={r=r,p=p,from=scopeQuest,quest=quest,source=source,x=x,y=y,retarget=true,worldBank=prior and prior.worldBank,
+    local marker,m,x,y=ink.markerCurrent(t,p.snapshot.selected,true,true,true)
+    local completionGap=marker=="complete-gap"
+    if not (completionGap or not onlyCompletionGap and marker=="changed" and m==r.map and frac(x,y)) then return false end
+    local s={r=r,p=p,from=scopeQuest,quest=quest,source=source,x=x,y=y,retarget=true,
+        completionGap=completionGap or prior and (prior.completionGap or prior.oldCompletionGap),
+        worldBank=prior and prior.worldBank,
         closedWorld=prior and prior.closedWorld or ink.privateClosedDifferentChart(r,p)}
     ink.switchFront=s
     if ink.switchFrontCurrent(s,true) then return true end
@@ -9148,7 +9314,7 @@ function watchedSwitch.ink.rebindPendingNativeSwitch(s)
     local current={r=s.r,p=s.p,from=scopeQuest,quest=-1,source="waypoint",
         x=point.x,y=point.y,pinOwner=owner,pinEpoch=epoch,pinReader=get,pinHas=has,
         pinNative=native,pinEpochReader=readers,worldBank=s.worldBank,closedWorld=s.closedWorld,
-        oldRetarget=s.oldRetarget}
+        oldRetarget=s.oldRetarget,oldCompletionGap=s.oldCompletionGap}
     ink.switchFront=current
     if ink.switchFrontCurrent(current) then
         if refreshing then
@@ -9184,7 +9350,7 @@ function watchedSwitch.ink.advanceSwitchOwner(s,clearedPin)
         local current={r=r,p=p,from=scopeQuest,fromSource=selectionSource,pendingScope=true,quest=-1,source=source,
             x=point.x,y=point.y,pinOwner=owner,pinEpoch=epoch,pinReader=get,pinHas=has,
             pinNative=native,pinEpochReader=readers,worldBank=s.worldBank,closedWorld=s.closedWorld,
-            oldRetarget=s.retarget or s.oldRetarget}
+            oldRetarget=s.retarget or s.oldRetarget,oldCompletionGap=s.completionGap or s.oldCompletionGap}
         ink.switchFront=current
         if ink.switchFrontCurrent(current) then return true end
         ink.switchFront=s
@@ -9193,14 +9359,28 @@ function watchedSwitch.ink.advanceSwitchOwner(s,clearedPin)
     if not (read and finite(q) and q>0 and ordinary(source) and (q~=s.quest or source~=s.source) and ink.questSource(source)
         and source~="turn-in" and source~="nearby-turn-in" and call(AT.IsQuestTurnInNavigation,q)==false
         and t and C_QuestLog==t.log and ink.switchFront==s
-        and (not clearedPin or source=="selected" and q==clearedPin.quest)) then return false end
+        and (not clearedPin or q==clearedPin.quest and (source=="selected"
+            or source=="nearby" and q==r.quest and s.oldCompletionGap==true))) then return false end
+    -- A cleared native pin may first expose the original completed
+    -- quest, then a latest positively selected quest before refresh has
+    -- reconciled scope. Rebind the SAME cleared epoch/readers; its stock
+    -- and native owner are independently re-proved for the new quest.
+    if not clearedPin and scopeWaypoint and s.pinClearQuest and s.oldCompletionGap and source=="selected" then
+        local prior=s.pinClearQuest
+        clearedPin={quest=q,source=source,epoch=prior.epoch,epochReader=prior.epochReader,
+            has=prior.has,get=prior.get,stock=prior.stock,selected=prior.selected,tracking=prior.tracking}
+    end
     local a,G,X,Y=pcall(t.next,q)
     local b,U,V=pcall(t.scoped,q,r.map)
     local ok,kind,m,x,y=pcall(AT.ClassifyRouteObjectiveMarker,r.map,0,0,a,G,X,Y,b,U,V)
-    if not (ok and kind=="changed" and m==r.map and frac(x,y)) then return false end
+    local originalGap=clearedPin and q==r.quest and s.oldCompletionGap==true and ok and kind=="empty"
+        and ink.markerCurrent(t,p.snapshot.selected,true,true,true)=="complete-gap"
+    if not (originalGap or ok and kind=="changed" and m==r.map and frac(x,y)) then return false end
     local current={r=r,p=p,from=scopeQuest,fromSource=selectionSource,pendingScope=true,quest=q,source=source,
-        x=x,y=y,worldBank=s.worldBank,retarget=q==r.quest and (s.retarget or s.oldRetarget),
-        oldRetarget=s.retarget or s.oldRetarget,closedWorld=s.closedWorld,pinClearQuest=clearedPin}
+        x=x,y=y,worldBank=s.worldBank,retarget=q==r.quest and (originalGap or s.retarget or s.oldRetarget),
+        completionGap=originalGap==true,
+        oldRetarget=s.retarget or s.oldRetarget,oldCompletionGap=s.completionGap or s.oldCompletionGap,
+        closedWorld=s.closedWorld,pinClearQuest=clearedPin}
     ink.switchFront=current
     if ink.switchFrontCurrent(current) then return true end
     ink.switchFront=s
@@ -9218,10 +9398,11 @@ function watchedSwitch.ink.rebindPendingPinClearToQuest(s)
     local q,source=call(r.nav)
     local stock=t.stock
     if not (ordinary(owner) and owner==nil and finite(epoch) and epoch==s.pinEpoch+1 and finite(q) and q>0
-        and ordinary(source) and source=="selected" and ordinary(stock) and type(stock)=="table"
+        and ordinary(source) and (source=="selected" or source=="nearby" and q==r.quest and s.oldCompletionGap==true)
+        and ordinary(stock) and type(stock)=="table"
         and ordinary(stock.GetSuperTrackedQuestID) and type(stock.GetSuperTrackedQuestID)=="function"
         and ordinary(stock.IsSuperTrackingQuest) and type(stock.IsSuperTrackingQuest)=="function") then return false end
-    local proof={quest=q,epoch=epoch,epochReader=s.pinEpochReader,has=s.pinHas,get=s.pinReader,
+    local proof={quest=q,source=source,epoch=epoch,epochReader=s.pinEpochReader,has=s.pinHas,get=s.pinReader,
         stock=stock,selected=stock.GetSuperTrackedQuestID,tracking=stock.IsSuperTrackingQuest}
     if not ink.advanceSwitchOwner(s,proof) then return false end
     -- The normal scope reconciliation still owns the new planner. Only
@@ -9258,6 +9439,11 @@ function watchedSwitch.ink.holdSwitchFront(reason,authority)
     if ink.plan and not ink.abort() then return false end
     if not ink.switchFrontCurrent(s) and not ink.switchSuccessorCurrent(s) and not ink.advanceSwitchOwner(s) then return false end
     painted,mapRoute,travelDetail,distanceSource=nil,nil,nil,nil
+    local current=ink.switchFront
+    if current and current.completionGap and current.awaitingMarker then
+        metadata,measure=nil,nil
+        if meter then call(meter.Hide,meter) end
+    end
     watchedSwitch.frozenInk=true;routeStatus="loading"
     return true
 end
@@ -9321,8 +9507,52 @@ function watchedSwitch.ink.holdPresentation(reason,authority)
     if r.nearbyGapHeld then call(ink.reprojectPrivateMinimap,r) end
     return true
 end
+-- WorldMap callbacks can run between ordinary movement polls. The
+-- wider preference carries no saved player pose or inferred chart:
+-- independently read the current body/UV, bound it to the exact signed
+-- same-route corridor, and re-prove native owner/marker/ground. This
+-- permits only retention/parking of old physical art, not new guidance.
+function watchedSwitch.ink.movementPresentationCurrent(quest,path)
+    local ink=watchedSwitch.ink
+    local p,r=ink.committed,ink.presentation
+    local t=p and p.atomicInk
+    local snap=p and p.snapshot
+    local data=p and p.minimapData
+    if not (p and p.movementHold and p==painted and r and r.paint==p and r.path==path and r.quest==quest
+        and snap and snap.path==path and snap.quest==quest and t and data and finite(data.w) and data.w>0
+        and finite(data.h) and data.h>0 and t.maps==C_Map and call(t.best,"player")==r.map
+        and t.position==t.maps.GetPlayerMapPosition and ink.presentation==r and lines==r.bank) then return false end
+    local ok,pos=pcall(t.position,r.map,"player")
+    local u,v
+    if ok and ordinary(pos) and pos then u,v=call(pos.GetXY,pos) end
+    if not frac(u,v) then return false end
+    local center=p.minimapSegment or snap.segment
+    local points=path.waypoints
+    if not (ordinary(points) and type(points)=="table" and finite(center) and center>=1) then return false end
+    local fit
+    for i=math.max(1,center-32),math.min(#points-1,center+48) do
+        local a,b=points[i],points[i+1]
+        if a.map==r.map and b.map==r.map and frac(a.x,a.y) and frac(b.x,b.y) then
+            local X,Y=(u-a.x)*data.w,(v-a.y)*data.h
+            local dx,dy=(b.x-a.x)*data.w,(b.y-a.y)*data.h
+            local n=dx*dx+dy*dy
+            if n>0 then
+                local f=math.max(0,math.min(1,(X*dx+Y*dy)/n))
+                if (X-f*dx)^2+(Y-f*dy)^2<=50^2+.000001 then fit=true;break end
+            end
+        end
+    end
+    return fit==true and ink.detourCurrent(p,{quest=quest,path=path,selected=snap.selected,
+        rawPlayerChart=r.map,origin={map=r.map,x=u,y=v}},quest,true,true)
+        and call(ink.privateLocalBodies,frame,lines,lines.used,false)==true
+        and call(ink.visibleBodies,lines,lines.used,ink.pairVisible)==true
+        and ink.presentation==r and ink.committed==p and lines==r.bank
+end
 function AT.ShouldKeepParkedQuestWorldInk(quest,path)
     local ink=watchedSwitch.ink
+    local movement=ink.movementWorldWitness
+    if movement and call(movement,quest,path)==true and ink.movementWorldWitness==movement then return true end
+    if ink.movementPresentationCurrent(quest,path)==true then return true end
     local switch=ink.switchFront
     if switch and switch.r.quest==quest and switch.r.path==path then
         return ink.switchFrontCurrent(switch)==true and switch.worldParked==true
@@ -9333,6 +9563,13 @@ function AT.ShouldKeepParkedQuestWorldInk(quest,path)
 end
 function AT.ShouldKeepQuestWorldInk(quest,path,nativeChartGap)
     local ink=watchedSwitch.ink
+    local movement=ink.movementWorldWitness
+    if movement and call(movement,quest,path)==true and ink.movementWorldWitness==movement then return true end
+    if ink.movementPresentationCurrent(quest,path)==true then
+        local p=ink.committed
+        if p and call(AT.HasCommittedWorldPaint,p.snapshot,quest,nil,true)==true
+            and ink.movementPresentationCurrent(quest,path)==true then return true end
+    end
     local r=ink.presentation
     local switch=ink.switchFront
     if switch and switch.r.quest==quest and switch.r.path==path then
@@ -9412,6 +9649,7 @@ local function draw(diagnostic)
         setVehiclePinReceipt(nil)
         hide("route-disabled","settings disabled"); return
     end
+    if watchedSwitch.ink.revokeMovementGround(painted) then return end
     -- The native minimap can be recreated without a route target changing.
     -- Existing line and meter parents belong to the old host, even when
     -- the replacement has the same dimensions, zoom and rotation.
@@ -9450,7 +9688,20 @@ local function draw(diagnostic)
     end
     local old,oldSource,oldPaint,oldPose=scopeQuest,selectionSource,painted,newFocusPose
     local retainedData
+    local completionSwitch=inkSwitch.switchFront
+    if navOK and completionSwitch and completionSwitch.completionGap and completionSwitch.quest==old
+        and completionSwitch.source==oldSource and (quest==old and origin==oldSource or quest==nil and origin==nil and oldSource=="nearby") then
+        local p=completionSwitch.p
+        local marker=inkSwitch.markerCurrent(p.atomicInk,p.snapshot.selected,true,true,true)
+        if (marker=="complete-gap" or quest==nil and marker=="changed")
+            and inkSwitch.holdSwitchFront("native-objective-changed","positive target change") then return end
+    end
     if navOK and quest==nil and origin==nil and oldSource=="nearby" then
+        if not inkSwitch.switchFront and inkSwitch.captureRetargetFront(old,oldSource,true) then
+            call(AT.CancelQuestWalking)
+            painted,currentPath,mapRoute,travelDetail,arrival,lastWalkAt,lastWalkMap,metadata=nil,nil,nil,nil,nil,nil,nil,nil
+            if inkSwitch.holdSwitchFront("native-objective-changed","positive target change") then return end
+        end
         local ink=watchedSwitch.ink
         local r=ink.presentation
         if r and r.quest==old and ink.nearbyCreditPresentation(r) then
@@ -10039,6 +10290,14 @@ local function draw(diagnostic)
             hide("blank-xy-reproof-failed","unproved")
         end
         return
+    end
+    if routeWait=="corridor-hold" then
+        if atomic.plan then atomic.abort() end
+        if atomic.holdMovementDetour(oldPaint,d,quest) then return end
+        -- Native owner/ground may have changed during the first proof.
+        -- The wider movement preference never authorizes stale geometry.
+        call(AT.ReplanQuestWalking,d.path)
+        routeWait="corridor-replan"
     end
     if routeWait=="corridor-replan" or routeWait=="projection" then
         -- A solve request or unavailable new projection does not erase
@@ -11359,6 +11618,38 @@ function watchedSwitch.subscribe(active)
     -- A POI update can be the only signal between two objectives,
     -- including when arrival has already retired both painters.
     local dry=routeStatus=="routed" and painted and not painted.readyItem and currentPath and currentPath.current71542Graph
+    -- An ordinary native QUEST_LOG_UPDATE can arrive before the tagged
+    -- watch or POI receiver, especially with manual selection and automatic
+    -- census disabled. Subscribe only while this exact ordinary outdoor
+    -- publication owns a completed typed objective receipt. Its event
+    -- checks rows; unchanged credit does not wake a new solve.
+    local p=watchedSwitch.ink.committed
+    local log=not not (active and not swNotice.active and dry and p==painted and p.atomicInk
+        and p.atomicInk.markerReceipt and not currentPath.caveLayered
+        and not (scopeTurnIn or scopeGuide or scopeWaypoint or exteriorWake)
+        and p.atomicInk.quest==scopeQuest and p.atomicInk.source==selectionSource
+        and watchedSwitch.ink.questSource(selectionSource))
+    if not log then
+        if watchedSwitch.completionLogWanted and not swNotice.active then
+            call(observer.UnregisterEvent,observer,"QUEST_LOG_UPDATE")
+        end
+        watchedSwitch.completionLog,watchedSwitch.completionLogWanted,watchedSwitch.completionLogAttempts=false,false,nil
+    elseif not watchedSwitch.completionLog then
+        watchedSwitch.completionLogWanted=true
+        local attempts=watchedSwitch.completionLogAttempts or 0
+        if attempts<3 then
+            watchedSwitch.completionLogAttempts=attempts+1
+            local ok,registered=pcall(observer.RegisterEvent,observer,"QUEST_LOG_UPDATE")
+            local read=observer.IsEventRegistered
+            if ordinary(read) and type(read)=="function" then
+                watchedSwitch.completionLog=call(read,observer,"QUEST_LOG_UPDATE")==true
+            else
+                -- Older frame adapters may only expose registration,
+                -- returning no value. An explicit refusal never counts.
+                watchedSwitch.completionLog=ok and ordinary(registered) and registered~=false
+            end
+        end
+    end
     local endpoint=routeStatus=="arrival" and arrival and arrival.current71542Graph and arrival.quest==scopeQuest
     local waitingReady=active and scopeTurnIn and finite(scopeQuest) and scopeQuest==statusQuest
         and (routeStatus=="turnin_missing" or routeStatus=="projection" or routeStatus=="objective_missing")
@@ -12495,6 +12786,14 @@ local function hookMap()
                 if padOpenWake.pauseTaxiRoute() then return end
                 if rawequal(self,map) then
                     call(AT.InvalidateStitchedQuestClickLease,map)
+                    -- The wider ordinary movement display is not a
+                    -- routed snapshot. Still process actual native chart
+                    -- changes immediately, before wrong pixels can remain
+                    -- on a different chart until the next scheduled poll.
+                    if not refreshing and painted and painted.movementHold and wantRoute() then
+                        AT.RefreshQuestRoute()
+                        return
+                    end
                     -- Drop only the old native overlay. The normal refresh
                     -- checks the new surface and reuses the solved walk.
                     if rawequal(map,WorldMapFrame) and not refreshing and routeStatus=="routed"
@@ -12937,6 +13236,26 @@ function AT.InitQuestRoute()
         -- The previous objective cannot lend its replan grace period to a different destination.
         lastWalkAt,lastWalkMap=nil,nil
     end
+    function selectedTaxiEvents.completedGap(event,id,arg)
+        local ink=watchedSwitch.ink
+        local p=ink.committed
+        local t=p and p.atomicInk
+        if not (not refreshing and not ink.plan and not AT.routeInkPair and not ink.switchFront
+            and routeStatus=="routed" and painted and p==painted and t and t.markerReceipt
+            and finite(scopeQuest) and scopeQuest==statusQuest and t.quest==scopeQuest and t.source==selectionSource
+            and not (scopeTurnIn or scopeWaypoint or scopeGuide or exteriorWake)
+            and ordinary(arg) and arg==nil
+            and (event=="QUEST_WATCH_UPDATE" and finite(id) and id==scopeQuest
+                or event=="QUEST_POI_UPDATE" and watchedSwitch.poi and ordinary(id) and id==nil
+                or event=="SUPER_TRACKING_PATH_UPDATED" and ordinary(id) and id==nil
+                or event=="QUEST_LOG_UPDATE" and watchedSwitch.completionLog and ordinary(id) and id==nil)
+            and call(ink.completedObjectiveAdvance,t,t.markerReceipt)==true
+            and ink.captureRetargetFront(scopeQuest,selectionSource,true)) then return false end
+        if not ink.holdSwitchFront("native-objective-changed","positive target change") then return false end
+        call(AT.CancelQuestWalking)
+        currentPath,arrival,lastWalkAt,lastWalkMap,metadata=nil,nil,nil,nil,nil
+        return true
+    end
     function selectedTaxiEvents.changedObjective(event,id,arg)
         if ordinary(arg) and arg==nil and finite(scopeQuest) and scopeQuest==statusQuest
             and (event=="QUEST_WATCH_UPDATE" and finite(id) and id==scopeQuest
@@ -13058,6 +13377,10 @@ function AT.InitQuestRoute()
         if event=="PLAYER_CONTROL_LOST" or event=="UNIT_ENTERED_VEHICLE" and sw.boarding then
             return sw.board(event,questID)
         end
+        -- A tagged native completion event must retire stale current
+        -- metrics even if the normal selected route poll is coalesced.
+        -- This does not calculate new geometry or a target.
+        if selectedTaxiEvents.completedGap(event,questID,nextMap) then return end
         if sw.extra[event] and not sw.active then
             if event~="QUEST_POI_UPDATE" or not selectedTaxiEvents.watch.poi
                 or not selectedTaxiEvents.changedObjective(event,questID,nextMap) then return end

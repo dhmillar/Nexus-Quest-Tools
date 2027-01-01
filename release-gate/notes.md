@@ -1,7 +1,8 @@
-# NQT 1.5.2603 — Flight timer boarding reconciliation
+# NQT 1.5.2604 — quest route continuity and 50-yard normal movement
 
-- Reconcile ordinary native taxi route information that becomes available only at the first confirmed boarding event, using the same selected route and validated departure/destination receipt.
-- Known flight durations continue to come from the bundled Forever measured database. Exact legs are summed only when positively confirmed; incomplete or conflicting native data does not produce a fabricated duration.
-- Confirm incomplete and TBD flight identity before recording an elapsed duration, rechecking every retained ordinary native slot against current boarding evidence. Do not learn from an ambiguous, withdrawn, or contradictory route.
-- No routing, Gatherer, Smart Debuff, or database source changes in this release. Existing 263 workbook rows (251 known, 12 TBD) retained. All three bundled add-on folders versioned together.
-- Offline validation exercises actual addon entrypoints/native event adapters, not a live game session.
+- Keep the same verified compatible route on ordinary outdoor movement up to and including 50 yards off its signed line. Beyond 50 yards, prepare the next actual signed route and retain compatible old minimap/world-map art until the replacement is positively drawn.
+- Maintain the previous signed display during a positively identified incomplete-objective transition while the native marker temporarily disappears, without showing an invented ETA or issuing unnecessary solver work.
+- Recover actual native quest registration and current selected quest/pin ownership where ordinary game evidence permits; repair stock and OpenMap reopen, camera/chart/viewport and leading stroke handling. Skip zero-length/clipped physical body strokes so a false empty segment does not block a valid visible map replacement.
+- Existing strict connector/private-gap, arrival, safety, changed target, wrong floor, and taxi boundaries remain; old incompatible art must not be presented as current. No route calculation during taxi flight.
+- Walking data, Gatherer, Flight timer, Smart Debuff, and all other runtime modules unchanged.
+- All tests are offline native API/terrain adapters. Actual in-game flashing and FPS remain for the player to verify.

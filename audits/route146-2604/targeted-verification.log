@@ -1,0 +1,12 @@
+PASS exact targeted completion 38
+PASS exact targeted corner-fresh 14
+PASS exact targeted forward-progress 6
+PASS exact targeted corner-empty-physical-final 2
+PASS exact targeted corner-resize 2
+PASS exact targeted threshold 8
+PASS exact targeted camera-floor 12
+PASS exact targeted geometry-final 18
+PASS exact targeted owner-correct 6
+PASS exact targeted registration-correct 6
+PASS exact targeted performance-suspended 4
+TOTAL EXACT TARGETED 116 green 0 red

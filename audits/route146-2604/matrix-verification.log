@@ -1,0 +1,39 @@
+PASS exact manifest rows prior567 0 80 80
+PASS exact manifest rows prior567 80 160 80
+PASS exact manifest rows prior567 160 240 80
+PASS exact manifest rows prior567 240 320 80
+PASS exact manifest rows prior567 320 400 80
+PASS exact manifest rows prior567 400 480 80
+PASS exact manifest rows prior567 480 560 80
+PASS exact manifest rows prior567 560 567 7
+PASS exact manifest rows extra110 0 80 80
+PASS exact manifest rows extra110 80 110 30
+PASS exact manifest rows extra121 0 80 80
+PASS exact manifest rows extra121 80 121 41
+PASS exact manifest rows extra50 0 50 50
+PASS exact manifest rows extra13 0 13 13
+PASS exact manifest rows extra-gap50 0 50 50
+PASS exact manifest rows extra-owner34 0 34 34
+PASS exact manifest rows extra-taxi12 0 12 12
+PASS exact manifest rows extra-triple140 0 80 80
+PASS exact manifest rows extra-triple140 80 140 60
+PASS exact manifest rows extra-pin156 0 80 80
+PASS exact manifest rows extra-pin156 80 156 76
+PASS exact manifest rows extra-pin10 0 10 10
+PASS exact latest credits114 20
+PASS exact latest fresh116 32
+PASS exact latest fresh117 18
+PASS exact latest successor-probe 4
+PASS exact latest successor117 20
+PASS exact latest successor118 16
+PASS exact latest clear119 20
+PASS exact latest ordinary120 20
+PASS exact latest clipped121 6
+PASS exact latest restore122 16
+PASS exact latest pan120 10
+PASS exact latest pan121 10
+PASS exact latest spf123 12
+PASS exact latest caption123 8
+PASS exact latest caption124 10
+PASS exact latest ordinary125 14
+TOTAL EXACT MERGED 1263 historical + 236 latest = 1499 green 0 red

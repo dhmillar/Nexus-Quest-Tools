@@ -3228,6 +3228,7 @@ function AT.GetWaypointForTravelAdvice(zeppelinArrival,sourceMap)
     return p,owner,chart,nil,raw
 end
 function AT.GetTravelAdvicePoints(quest,kind,snapshot,originKey)
+    if kind~="waypoint" and kind~="guide" and call(AT.IsCompletedObjectiveRouteAwaitingMarker,quest)==true then return end
     if suspendPinnedTravelAdvice(kind) or not C_Map or not finite(quest) or (quest<=0 and kind~="waypoint")
         or call(InCombatLockdown)==true or call(UnitOnTaxi,"player")==true then return end
     local playerMap=call(C_Map.GetBestMapForUnit,"player")
