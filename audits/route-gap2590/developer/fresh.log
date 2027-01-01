@@ -1,0 +1,140 @@
+RED sweep85 positive stock [string "<python>"]:487: private recovered body exposed a route ETA
+RED sweep85 positive openmap-own [string "<python>"]:487: private recovered body exposed a route ETA
+GREEN sweep89 positive stock
+GREEN sweep89 positive openmap-own
+GREEN sweep89 noncombat stock
+GREEN sweep89 noncombat openmap-own
+GREEN sweep89 repeated-recover stock
+GREEN sweep89 repeated-recover openmap-own
+GREEN sweep89 opaque stock
+GREEN sweep89 opaque openmap-own
+GREEN sweep89 error stock
+GREEN sweep89 error openmap-own
+GREEN sweep89 inverse-nil stock
+GREEN sweep89 inverse-nil openmap-own
+GREEN sweep89 inverse-map stock
+initial	routed	routed	12	2
+initial	routed	routed	12	2
+initial	routed	routed	12	2
+COMBAT89	combat89-positive	stock	0	0	3	3	nil	loading	999991	quest source: nearby; location: unavailable; distance: unavailable; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	nearby	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-positive
+initial	routed	routed	12	2
+COMBAT89	combat89-positive	openmap-own	0	0	3	3	nil	loading	999991	quest source: nearby; location: native quest coordinates; distance: unavailable; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	nearby	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-positive
+initial	routed	routed	12	2
+COMBAT89	combat89-noncombat	stock	0	0	3	3	nil	loading	999991	quest source: nearby; location: unavailable; distance: unavailable; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	nearby	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-noncombat
+initial	routed	routed	12	2
+COMBAT89	combat89-noncombat	openmap-own	0	0	3	3	nil	loading	999991	quest source: nearby; location: native quest coordinates; distance: unavailable; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	nearby	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-noncombat
+initial	routed	routed	12	2
+COMBAT89	combat89-repeated-recover	stock	0	0	3	3	nil	loading	999991	quest source: nearby; location: unavailable; distance: unavailable; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	nearby	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-repeated-recover
+initial	routed	routed	12	2
+COMBAT89	combat89-repeated-recover	openmap-own	0	0	3	3	nil	loading	999991	quest source: nearby; location: native quest coordinates; distance: unavailable; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	nearby	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-repeated-recover
+initial	routed	routed	12	2
+COMBAT89	combat89-opaque	stock	21	21	3	4	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-opaque
+initial	routed	routed	12	2
+COMBAT89	combat89-opaque	openmap-own	21	21	3	4	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-opaque
+initial	routed	routed	12	2
+COMBAT89	combat89-error	stock	21	21	3	4	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-error
+initial	routed	routed	12	2
+COMBAT89	combat89-error	openmap-own	21	21	3	4	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-error
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-nil	stock	21	21	3	4	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-inverse-nil
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-nil	openmap-own	21	21	3	4	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-inverse-nil
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-map	stock	21	21	3	4	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-inverse-map
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-map	openmap-own	21	21	3	4GREEN sweep89 inverse-map openmap-own
+GREEN sweep89 inverse-offset stock
+GREEN sweep89 inverse-offset openmap-own
+GREEN sweep89 inverse-secret stock
+GREEN sweep89 inverse-secret openmap-own
+GREEN sweep89 inverse-secret-coordinate stock
+GREEN sweep89 inverse-secret-coordinate openmap-own
+GREEN sweep89 inverse-zero stock
+GREEN sweep89 inverse-zero openmap-own
+GREEN sweep89 inverse-provider-replaced stock
+GREEN sweep89 inverse-provider-replaced openmap-own
+GREEN sweep89 off-corridor stock
+GREEN sweep89 off-corridor openmap-own
+	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-inverse-map
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-offset	stock	21	21	3	4	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-inverse-offset
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-offset	openmap-own	21	21	3	4	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-inverse-offset
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-secret	stock	21	21	3	4	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-inverse-secret
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-secret	openmap-own	21	21	3	4	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-inverse-secret
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-secret-coordinate	stock	21	21	3	4	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-inverse-secret-coordinate
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-secret-coordinate	openmap-own	21	21	3	4	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-inverse-secret-coordinate
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-zero	stock	21	21	3	4	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-inverse-zero
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-zero	openmap-own	21	21	3	4	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-inverse-zero
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-provider-replaced	stock	21	21	3	4	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-inverse-provider-replaced
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-provider-replaced	openmap-own	21	21	3	4	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-inverse-provider-replaced
+initial	routed	routed	12	2
+COMBAT89	combat89-off-corridor	stock	21	21	3	4	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-off-corridor
+initial	routed	routed	12	2
+COMBAT89	combat89-off-corridor	openmap-own	21	21	3	4	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-off-corridor
+initial	routed	routed	12	2
+COMBAT89	combat89-positive-complete	stock	21	21	3	4	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; piGREEN sweep89 positive-complete stock
+GREEN sweep89 positive-complete openmap-own
+GREEN sweep89 positive-abandon stock
+GREEN sweep89 positive-abandon openmap-own
+GREEN sweep89 positive-chart stock
+GREEN sweep89 positive-chart openmap-own
+GREEN sweep89 positive-floor stock
+GREEN sweep89 positive-floor openmap-own
+n: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-positive-complete
+initial	routed	routed	12	2
+COMBAT89	combat89-positive-complete	openmap-own	21	21	3	4	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-positive-complete
+initial	routed	routed	12	2
+COMBAT89	combat89-positive-abandon	stock	21	21	3	4	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-positive-abandon
+initial	routed	routed	12	2
+COMBAT89	combat89-positive-abandon	openmap-own	21	21	3	4	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-positive-abandon
+initial	routed	routed	12	2
+COMBAT89	combat89-positive-chart	stock	21	21	3	4	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-positive-chart
+initial	routed	routed	12	2
+COMBAT89	combat89-positive-chart	openmap-own	21	21	3	4	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-positive-chart
+initial	routed	routed	12	2
+COMBAT89	combat89-positive-floor	stock	21	21	3	4	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-positive-floor
+initial	routed	routed	12	2
+COMBAT89	combat89-positive-floor	openmap-own	21	21	3	4	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-positive-floor

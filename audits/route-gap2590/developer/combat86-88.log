@@ -1,0 +1,76 @@
+GREEN combat86-normal stock
+GREEN combat86-normal openmap-own
+GREEN combat86-close-reopen stock
+GREEN combat86-close-reopen openmap-own
+GREEN combat86-quest-credit stock
+GREEN combat86-quest-credit openmap-own
+GREEN combat86-native-shape stock
+GREEN combat86-native-shape openmap-own
+GREEN combat86-private-gap stock
+GREEN combat86-private-gap openmap-own
+GREEN combat87-normal stock
+GREEN combat87-private stock
+GREEN combat87-resize stock
+GREEN combat88-normal stock
+GREEN combat88-normal openmap-own
+GREEN combat88-private stock
+GREEN combat88-private openmap-own
+GREEN combat88-stationary stock
+GREEN combat88-stationary openmap-own
+initial	routed	routed	12	2
+COMBAT	combat86-normal	stock	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat86-normal
+initial	routed	routed	12	2
+COMBAT	combat86-normal	openmap-own	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat86-normal
+initial	routed	routed	12	2
+COMBAT	combat86-close-reopen	stock	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat86-close-reopen
+initial	routed	routed	12	2
+COMBAT	combat86-close-reopen	openmap-own	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat86-close-reopen
+initial	routed	routed	12	2
+COMBAT	combat86-quest-credit	stock	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat86-quest-credit
+initial	routed	routed	12	2
+COMBAT	combat86-quest-credit	openmap-own	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat86-quest-credit
+initial	routed	routed	12	2
+COMBAT	combat86-native-shape	stock	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat86-native-shape
+initial	routed	routed	12	2
+COMBAT	combat86-native-shape	openmap-own	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat86-native-shape
+initial	routed	routed	12	2
+COMBAT	combat86-private-gap	stock	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat86-private-gap
+initial	routed	routed	12	2
+COMBAT	combat86-private-gap	openmap-own	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat86-private-gap
+initial	routed	routed	12	2
+COMBAT	combat87-normal	stock	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat87-normal
+initial	routed	routed	12	2
+COMBAT	combat87-private	stock	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat87-private
+initial	routed	routed	12	2
+COMBAT	combat87-resize	stock	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat87-resize
+initial	routed	routed	12	2
+COMBAT	combat88-normal	stock	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat88-normal
+initial	routed	routed	12	2
+COMBAT	combat88-normal	openmap-own	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat88-normal
+initial	routed	routed	12	2
+COMBAT	combat88-private	stock	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat88-private
+initial	routed	routed	12	2
+COMBAT	combat88-private	openmap-own	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat88-private
+initial	routed	routed	12	2
+COMBAT	combat88-stationary	stock	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat88-stationary
+initial	routed	routed	12	2
+COMBAT	combat88-stationary	openmap-own	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat88-stationary

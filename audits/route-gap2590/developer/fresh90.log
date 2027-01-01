@@ -1,0 +1,62 @@
+GREEN positive-boundary stock
+GREEN positive-boundary openmap-own
+RED marker-recovery stock [string "<python>"]:497: positive marker recovery failed
+RED marker-recovery openmap-own [string "<python>"]:497: positive marker recovery failed
+GREEN body-world stock
+GREEN body-world openmap-own
+GREEN body-opaque stock
+GREEN body-opaque openmap-own
+GREEN body-error stock
+GREEN body-error openmap-own
+GREEN body-zero-z stock
+GREEN body-zero-z openmap-own
+GREEN native-object-bad stock
+initial	routed	routed	12	2
+COMBAT89	combat90-positive-boundary	stock	0	0	3	3	0	nil	loading	999991	quest source: nearby; location: unavailable; distance: unavailable; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	nearby	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat90-positive-boundary
+initial	routed	routed	12	2
+COMBAT89	combat90-positive-boundary	openmap-own	0	0	3	3	0	nil	loading	999991	quest source: nearby; location: native quest coordinates; distance: unavailable; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	nearby	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat90-positive-boundary
+initial	routed	routed	12	2
+COMBAT89	combat90-marker-recovery	stock	0	0	3	3	0	nil	loading	999991	quest source: nearby; location: unavailable; distance: unavailable; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	nearby	nil
+initial	routed	routed	12	2
+COMBAT89	combat90-marker-recovery	openmap-own	0	0	3	3	0	nil	loading	999991	quest source: nearby; location: native quest coordinates; distance: unavailable; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	nearby	nil
+initial	routed	routed	12	2
+COMBAT89	combat90-body-world	stock	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat90-body-world
+initial	routed	routed	12	2
+COMBAT89	combat90-body-world	openmap-own	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat90-body-world
+initial	routed	routed	12	2
+COMBAT89	combat90-body-opaque	stock	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat90-body-opaque
+initial	routed	routed	12	2
+COMBAT89	combat90-body-opaque	openmap-own	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat90-body-opaque
+initial	routed	routed	12	2
+COMBAT89	combat90-body-error	stock	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat90-body-error
+initial	routed	routed	12	2
+COMBAT89	combat90-body-error	openmap-own	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat90-body-error
+initial	routed	routed	12	2
+COMBAT89	combat90-body-zero-z	stock	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat90-body-zero-z
+initial	routed	routed	12	2
+COMBAT89	combat90-body-zero-z	openmap-own	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat90-body-zero-z
+initial	routed	routed	12	2
+COMBAT89	combat90-native-object-bad	stock	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat90-native-object-bad
+initial	routed	routed	12	2
+COMBAT89	combat90-native-object-bad	openmap-own	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no actiGREEN native-object-bad openmap-own
+GREEN native-roundtrip-conflict stock
+GREEN native-roundtrip-conflict openmap-own
+ve waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat90-native-object-bad
+initial	routed	routed	12	2
+COMBAT89	combat90-native-roundtrip-conflict	stock	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat90-native-roundtrip-conflict
+initial	routed	routed	12	2
+COMBAT89	combat90-native-roundtrip-conflict	openmap-own	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat90-native-roundtrip-conflict

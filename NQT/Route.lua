@@ -8586,7 +8586,28 @@ function watchedSwitch.ink.nearbyCreditPresentation(r)
     if not nativeEmpty() then return false end
     local ok,pos=pcall(t.position,r.map,"player")
     local u,v
-    if ok and ordinary(pos) and pos then u,v=call(pos.GetXY,pos) end
+    if ok and ordinary(pos) and pos then u,v=call(pos.GetXY,pos)
+    elseif ok and ordinary(pos) and pos==nil and rawequal(t.body,UnitPosition) and rawequal(t.vector,CreateVector2D)
+        and type(t.inverse)=="function" and type(t.forward)=="function"
+        and ordinary(t.maps.GetMapPosFromWorldPos) and rawequal(t.inverse,t.maps.GetMapPosFromWorldPos)
+        and ordinary(t.maps.GetWorldPosFromMapPos) and rawequal(t.forward,t.maps.GetWorldPosFromMapPos) then
+        -- The scoped chart position may be ordinarily absent while the
+        -- exact current native body remains measurable. Recover a LOCAL
+        -- corridor witness only; never publish this origin or supply it
+        -- to the planner/painter. creditCorridor immediately repeats the
+        -- body, inverse-to-forward agreement, ground and 10-yard proof.
+        local known,x,y,z,w=pcall(t.body,"player")
+        if known and finite(x) and finite(y) and finite(z) and z~=0 and finite(w) and w==t.world then
+            local base=call(t.vector,x,y)
+            if ordinary(base) and base then
+                local map,point=call(t.inverse,w,base,r.map)
+                if finite(map) and map==r.map and ordinary(point) and point then
+                    u,v=call(point.GetXY,point)
+                    if frac(u,v) and u==0 and v==0 then u,v=nil,nil end
+                end
+            end
+        end
+    end
     if not frac(u,v) or not ink.creditCorridor(p,{map=r.map,x=u,y=v}) then return false end
     local marker=ink.markerCurrent(t,goal,true,true)
     -- Marker data can recover before the next ordinary auto census

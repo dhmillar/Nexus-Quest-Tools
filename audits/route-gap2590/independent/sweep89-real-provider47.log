@@ -1,0 +1,52 @@
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	private-new-mini-camera-turn-after-handoff
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	private-new-mini-camera-turn-after-handoff
+initial	routed	routed	12	2
+REPEAT MINI	1
+REPEAT MINI	2
+REPEAT MINI	3
+REPEAT MINI	4
+REPEAT MINI	5
+REPEAT MINI	6
+REPEAT MINI	7
+REPEAT MINI	8
+REPEAT MINI	9
+REPEAT MINI	10
+REPEAT MINI	11
+REPEAT MINI	12
+PASS INDEPENDENT NATIVE PROVIDER47	stock	private-repeat-mini-hosts-bounded
+initial	routed	routed	12	2
+REPEAT MINI	1
+REPEAT MINI	2
+REPEAT MINI	3
+REPEAT MINI	4
+REPEAT MINI	5
+REPEAT MINI	6
+REPEAT MINI	7
+REPEAT MINI	8
+REPEAT MINI	9
+REPEAT MINI	10
+REPEAT MINI	11
+REPEAT MINI	12
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	private-repeat-mini-hosts-bounded
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	private-new-mini-round-shape
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	private-new-mini-round-shape
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	private-native-provider-toggle-same-root
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	private-openmap-pan-zoom-same-host
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	private-mini-camera-changes-on-native-parent
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	private-mini-camera-changes-on-native-parent
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	private-mini-parent-callback-world-provider-changes
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	private-mini-parent-callback-world-provider-changes
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	private-repeated-both-root-switches
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	private-repeated-both-root-switches

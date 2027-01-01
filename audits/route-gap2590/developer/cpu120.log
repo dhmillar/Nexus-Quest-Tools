@@ -1,0 +1,60 @@
+CASE sweep85 cpu-opt-normal stock
+CASE sweep89 cpu-opt-normal stock
+CASE sweep85 cpu-opt-normal openmap-own
+CASE sweep89 cpu-opt-normal openmap-own
+CASE sweep85 cpu-opt-private-motion stock
+CASE sweep89 cpu-opt-private-motion stock
+CASE sweep85 cpu-opt-private-motion openmap-own
+CASE sweep89 cpu-opt-private-motion openmap-own
+CASE sweep85 cpu-opt-private-held stock
+CASE sweep89 cpu-opt-private-held stock
+CASE sweep85 cpu-opt-private-held openmap-own
+CASE sweep89 cpu-opt-private-held openmap-own
+initial	routed	routed	12	2
+COST	cpu-opt-normal	stock	blank	0	map	938	position	218	render	120	walker	40	writes	5840	hides	0	alloc	0	cpu	0.230727	retainedKiB	0.6904296875
+NATIVE	264174	rect	2400	start	7160	end	7040	visible	10840	width	5600
+PASS INDEPENDENT NATIVE PROVIDER47	stock	cpu-opt-normal
+initial	routed	routed	12	2
+COST	cpu-opt-normal	stock	blank	0	map	938	position	218	render	120	walker	40	writes	5840	hides	0	alloc	0	cpu	0.241424	retainedKiB	0.6904296875
+NATIVE	264174	rect	2400	start	7160	end	7040	visible	10840	width	5600
+PASS INDEPENDENT NATIVE PROVIDER47	stock	cpu-opt-normal
+initial	routed	routed	12	2
+COST	cpu-opt-normal	openmap-own	blank	0	map	938	position	218	render	120	walker	40	writes	5840	hides	0	alloc	0	cpu	0.270072	retainedKiB	0.6904296875
+NATIVE	266214	rect	2400	start	7160	end	7040	visible	10840	width	5600
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	cpu-opt-normal
+initial	routed	routed	12	2
+COST	cpu-opt-normal	openmap-own	blank	0	map	938	position	218	render	120	walker	40	writes	5840	hides	0	alloc	0	cpu	0.262908	retainedKiB	0.6904296875
+NATIVE	266214	rect	2400	start	7160	end	7040	visible	10840	width	5600
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	cpu-opt-normal
+initial	routed	routed	12	2
+COST	cpu-opt-private-motion	stock	blank	0	map	25249	position	3514	render	0	walker	0	writes	5760	hides	0	alloc	0	cpu	1.010946	retainedKiB	-0.2919921875
+NATIVE	590752	rect	240	start	20736	end	20736	visible	26496	width	19296
+PASS INDEPENDENT NATIVE PROVIDER47	stock	cpu-opt-private-motion
+initial	routed	routed	12	2
+COST	cpu-opt-private-motion	stock	blank	0	map	25249	position	3514	render	0	walker	0	writes	5760	hides	0	alloc	0	cpu	0.985542	retainedKiB	-0.2919921875
+NATIVE	590752	rect	240	start	20736	end	20736	visible	26496	width	19296
+PASS INDEPENDENT NATIVE PROVIDER47	stock	cpu-opt-private-motion
+initial	routed	routed	12	2
+COST	cpu-opt-private-motion	openmap-own	blank	0	map	25249	position	3514	render	0	walker	0	writes	5760	hides	0	alloc	0	cpu	1.011223	retainedKiB	-0.3369140625
+NATIVE	593272	rect	240	start	20736	end	20736	visible	26496	width	19296
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	cpu-opt-private-motion
+initial	routed	routed	12	2
+COST	cpu-opt-private-motion	openmap-own	blank	0	map	25249	position	3514	render	0	walker	0	writes	5760	hides	0	alloc	0	cpu	1.018009	retainedKiB	-0.3369140625
+NATIVE	593272	rect	240	start	20736	end	20736	visible	26496	width	19296
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	cpu-opt-private-motion
+initial	routed	routed	12	2
+COST	cpu-opt-private-held	stock	blank	0	map	3649	position	514	render	0	walker	0	writes	0	hides	0	alloc	0	cpu	0.11858	retainedKiB	-0.328125
+NATIVE	55672	rect	240	start	1536	end	1536	visible	3216	width	1536
+PASS INDEPENDENT NATIVE PROVIDER47	stock	cpu-opt-private-held
+initial	routed	routed	12	2
+COST	cpu-opt-private-held	stock	blank	0	map	3649	position	514	render	0	walker	0	writes	0	hides	0	alloc	0	cpu	0.120917	retainedKiB	-0.328125
+NATIVE	55672	rect	240	start	1536	end	1536	visible	3216	width	1536
+PASS INDEPENDENT NATIVE PROVIDER47	stock	cpu-opt-private-held
+initial	routed	routed	12	2
+COST	cpu-opt-private-held	openmap-own	blank	0	map	3649	position	514	render	0	walker	0	writes	0	hides	0	alloc	0	cpu	0.118855	retainedKiB	-0.373046875
+NATIVE	54592	rect	240	start	1536	end	1536	visible	3216	width	1536
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	cpu-opt-private-held
+initial	routed	routed	12	2
+COST	cpu-opt-private-held	openmap-own	blank	0	map	3649	position	514	render	0	walker	0	writes	0	hides	0	alloc	0	cpu	0.126466	retainedKiB	-0.373046875
+NATIVE	54592	rect	240	start	1536	end	1536	visible	3216	width	1536
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	cpu-opt-private-held

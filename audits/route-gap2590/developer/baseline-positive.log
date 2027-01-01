@@ -1,0 +1,14 @@
+RED sweep85 stock [string "<python>"]:490: ordinary exact dual gap failed private display-only continuity
+RED sweep85 openmap-own [string "<python>"]:490: ordinary exact dual gap failed private display-only continuity
+GREEN sweep89 stock
+GREEN sweep89 openmap-own
+initial	routed	routed	12	2
+COMBAT89	combat89-positive	stock	156	156	3	4	156	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+initial	routed	routed	12	2
+COMBAT89	combat89-positive	openmap-own	156	156	3	4	156	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+initial	routed	routed	12	2
+COMBAT89	combat89-positive	stock	0	0	3	3	0	nil	loading	999991	quest source: nearby; location: unavailable; distance: unavailable; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	nearby	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-positive
+initial	routed	routed	12	2
+COMBAT89	combat89-positive	openmap-own	0	0	3	3	0	nil	loading	999991	quest source: nearby; location: native quest coordinates; distance: unavailable; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	nearby	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-positive

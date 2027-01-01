@@ -1,6 +1,6 @@
-## Nexus Quest Tools 1.5.2589
-- Quest route continuity and native ownership: retain eligible paired route strokes across quest changes, credit transitions, recipient/host changes, and movement; validate native geometry before writes and world reveal.
-- Correct simultaneous map/minimap loss during positive owner changes inside hidden native route-layer retirement, including same-quest retarget and camera/chart changes. Retain eligible minimap projection while incompatible world geometry is parked; the new world route is presented once prepared.
-- Reduce redundant native route reads while retaining the previous CPU benefit and eligible map/minimap presentation.
-- Gatherer, herbalism overlays, Walking, role preferences and all other .2588 runtime unchanged.
-- Exact offline source/geometry suite 861/861 and integrated39 verified. Actual gameplay flashing and FPS require owner live testing; offline source tests are not live confirmation.
+## Nexus Quest Tools 1.5.2590
+- Retain the previous positively signed route display when the current ordinary native marker and distance observation temporarily become unavailable while the player remains on the route.
+- The retained display is not new location, distance or ETA authority. Recalculate only after new positive evidence, leaving the allowed corridor, or a genuine quest/chart change.
+- A positive alternate quest during the same native gap remains under separate investigation. This release does not claim every route-flashing scenario is fixed.
+- All other prior .2589 runtime including WorldRoute, Walking, Gatherer, herbalism overlays and settings unchanged.
+- Exact offline route and integration fixtures verified; actual game visuals/FPS require owner live testing.

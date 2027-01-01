@@ -1,0 +1,281 @@
+initial	routed	routed	12	2
+MOTION80	motion80-endpoint-pin	stock	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	motion80-endpoint-pin
+initial	routed	routed	12	2
+MOTION80	motion80-endpoint-pin	openmap-own	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	motion80-endpoint-pin
+initial	routed	routed	12	2
+MOTION80	motion80-hidden-endpoint	stock	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	motion80-hidden-endpoint
+initial	routed	routed	12	2
+MOTION80	motion80-hidden-endpoint	openmap-own	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	motion80-hidden-endpoint
+initial	routed	routed	12	2
+MOTION80	motion80-hidden-layout	stock	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	motion80-hidden-layout
+initial	routed	routed	12	2
+MOTION80	motion80-hidden-layout	openmap-own	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	motion80-hidden-layout
+initial	routed	routed	12	2
+MOTION80	motion80-hidden-pan	stock	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	motion80-hidden-pan
+initial	routed	routed	12	2
+MOTION80	motion80-hidden-pan	openmap-own	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	motion80-hidden-pan
+initial	routed	routed	12	2
+MOTION80	motion80-hidden-scale	stock	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	motion80-hidden-scale
+initial	routed	routed	12	2
+MOTION80	motion80-hidden-scale	openmap-own	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	motion80-hidden-scale
+initial	routed	routed	12	2
+MOTION80	motion80-multi-reorder	stock	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	motion80-multi-reorder
+initial	routed	routed	12	2
+MOTION80	motion80-multi-reorder	openmap-own	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	motion80-multi-reorder
+initial	routed	routed	12	2
+MOTION80	motion80-native-shape	stock	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	motion80-native-shape
+initial	routed	routed	12	2
+MOTION80	motion80-native-shape	openmap-own	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	motion80-native-shape
+initial	routed	routed	12	2
+MOTION80	motion80-native-source-toggle	stock	0	0	0	3	31	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	motion80-native-source-toggle
+initial	routed	routed	12	2
+MOTION80	motion80-native-source-toggle	openmap-own	0	0	0	3	31	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	motion80-native-source-toggle
+initial	routed	routed	12	2
+MOTION80	motion80-private-credit	stock	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	motion80-private-credit
+initial	routed	routed	12	2
+MOTION80	motion80-private-credit	openmap-own	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	motion80-private-credit
+initial	routed	routed	12	2
+MOTION80	motion80-private-layout	stock	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	motion80-private-layout
+initial	routed	routed	12	2
+MOTION80	motion80-private-layout	openmap-own	0	0	0	3	3	published	999991
+SHOWBAD	0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	motion80-private-layout
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh83-hidden-body-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh83-hidden-drain-close-reopen
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh83-hidden-drain-foreign
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh83-hidden-drain-restricted
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh83-hidden-drain-viewport-changes
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh83-hidden-glow-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh83-hidden-body-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh83-hidden-drain-close-reopen
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh83-hidden-drain-foreign
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh83-hidden-drain-restricted
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh83-hidden-drain-viewport-changes
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh83-hidden-glow-refusal
+initial	routed	routed	12	2
+MOTION80	fresh81-hidden-common-ui-scale	stock	0	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh81-hidden-common-ui-scale
+initial	routed	routed	12	2
+MOTION80	fresh81-hidden-common-ui-scale	openmap-own	0	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh81-hidden-common-ui-scale
+initial	routed	routed	12	2
+MOTION80	fresh81-hidden-intermediate-size-unavailable	stock	0	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh81-hidden-intermediate-size-unavailable
+initial	routed	routed	12	2
+MOTION80	fresh81-hidden-intermediate-size-unavailable	openmap-own	0	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh81-hidden-intermediate-size-unavailable
+initial	routed	routed	12	2
+MOTION80	fresh81-hidden-large-proportional	stock	0	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh81-hidden-large-proportional
+initial	routed	routed	12	2
+MOTION80	fresh81-hidden-large-proportional	openmap-own	0	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh81-hidden-large-proportional
+initial	routed	routed	12	2
+MOTION80	fresh81-hidden-resize-no-map-event	stock	0	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh81-hidden-resize-no-map-event
+initial	routed	routed	12	2
+MOTION80	fresh81-hidden-resize-no-map-event	openmap-own	0	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh81-hidden-resize-no-map-event
+initial	routed	routed	12	2
+MOTION80	fresh81-hidden-wide-portrait	stock	0	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh81-hidden-wide-portrait
+initial	routed	routed	12	2
+MOTION80	fresh81-hidden-wide-portrait	openmap-own	0	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh81-hidden-wide-portrait
+initial	routed	routed	12	2
+MOTION80	fresh81-reopen-before-resize	stock	0	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh81-reopen-before-resize
+initial	routed	routed	12	2
+MOTION80	fresh81-reopen-before-resize	openmap-own	0	0	0	3	3	published	999991
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh81-reopen-before-resize
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh84-pin-hide-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh84-suffix-hidden-rollback-show-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh84-suffix-native-chart-conflict
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh84-suffix-native-root-replace
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh84-suffix-native-viewport-scale
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh84-suffix-select-other-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh85-other-owner-close-reopen
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh85-other-owner-native-scale
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh85-other-owner-other-chart
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh85-other-owner-resize
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh85-same-id-retarget
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh85-same-id-retarget-other-chart
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh85-same-owner-return
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh86-native-root-replaced
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh86-native-taxi-starts
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh86-new-route-refused-motion
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh86-new-target-changes-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh86-old-objective-abandoned
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh86-old-objective-completed
+initial	routed	routed	12	2
+COMBAT89	combat89-error	stock	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-error
+initial	routed	routed	12	2
+COMBAT89	combat89-error	openmap-own	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-error
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-map	stock	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-inverse-map
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-map	openmap-own	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-inverse-map
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-nil	stock	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-inverse-nil
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-nil	openmap-own	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-inverse-nil
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-offset	stock	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-inverse-offset
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-offset	openmap-own	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-inverse-offset
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-provider-replaced	stock	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-inverse-provider-replaced
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-provider-replaced	openmap-own	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-inverse-provider-replaced
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-secret	stock	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-inverse-secret
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-secret	openmap-own	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-inverse-secret
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-secret-coordinate	stock	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-inverse-secret-coordinate
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-secret-coordinate	openmap-own	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-inverse-secret-coordinate
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-zero	stock	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-inverse-zero
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-zero	openmap-own	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-inverse-zero
+initial	routed	routed	12	2
+COMBAT89	combat89-noncombat	stock	0	0	3	3	0	nil	loading	999991	quest source: nearby; location: unavailable; distance: unavailable; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	nearby	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-noncombat
+initial	routed	routed	12	2
+COMBAT89	combat89-noncombat	openmap-own	0	0	3	3	0	nil	loading	999991	quest source: nearby; location: native quest coordinates; distance: unavailable; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	nearby	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-noncombat
+initial	routed	routed	12	2
+COMBAT89	combat89-off-corridor	stock	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-off-corridor
+initial	routed	routed	12	2
+COMBAT89	combat89-off-corridor	openmap-own	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-off-corridor
+initial	routed	routed	12	2
+COMBAT89	combat89-opaque	stock	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-opaque
+initial	routed	routed	12	2
+COMBAT89	combat89-opaque	openmap-own	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-opaque
+initial	routed	routed	12	2
+COMBAT89	combat89-positive	stock	0	0	3	3	0	nil	loading	999991	quest source: nearby; location: unavailable; distance: unavailable; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	nearby	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-positive
+initial	routed	routed	12	2
+COMBAT89	combat89-positive	openmap-own	0	0	3	3	0	nil	loading	999991	quest source: nearby; location: native quest coordinates; distance: unavailable; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	nearby	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-positive
+initial	routed	routed	12	2
+COMBAT89	combat89-positive-abandon	stock	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-positive-abandon
+initialTOTAL 97 0
+	routed	routed	12	2
+COMBAT89	combat89-positive-abandon	openmap-own	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-positive-abandon
+initial	routed	routed	12	2
+COMBAT89	combat89-positive-chart	stock	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-positive-chart
+initial	routed	routed	12	2
+COMBAT89	combat89-positive-chart	openmap-own	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-positive-chart
+initial	routed	routed	12	2
+COMBAT89	combat89-positive-complete	stock	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-positive-complete
+initial	routed	routed	12	2
+COMBAT89	combat89-positive-complete	openmap-own	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-positive-complete
+initial	routed	routed	12	2
+COMBAT89	combat89-positive-floor	stock	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-positive-floor
+initial	routed	routed	12	2
+COMBAT89	combat89-positive-floor	openmap-own	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-positive-floor
+initial	routed	routed	12	2
+COMBAT89	combat89-repeated-recover	stock	0	0	3	3	0	nil	loading	999991	quest source: nearby; location: unavailable; distance: unavailable; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	nearby	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-repeated-recover
+initial	routed	routed	12	2
+COMBAT89	combat89-repeated-recover	openmap-own	0	0	3	3	0	nil	loading	999991	quest source: nearby; location: native quest coordinates; distance: unavailable; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	nearby	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-repeated-recover

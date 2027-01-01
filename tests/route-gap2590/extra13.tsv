@@ -1,0 +1,13 @@
+fresh85	nqt-routing-10h/tests/physical-sweep85-chart-owner.lua	fresh85-other-owner-close-reopen	stock	True	
+fresh85	nqt-routing-10h/tests/physical-sweep85-chart-owner.lua	fresh85-other-owner-native-scale	stock	True	
+fresh85	nqt-routing-10h/tests/physical-sweep85-chart-owner.lua	fresh85-other-owner-other-chart	stock	True	
+fresh85	nqt-routing-10h/tests/physical-sweep85-chart-owner.lua	fresh85-other-owner-resize	stock	True	
+fresh85	nqt-routing-10h/tests/physical-sweep85-chart-owner.lua	fresh85-same-id-retarget	stock	True	
+fresh85	nqt-routing-10h/tests/physical-sweep85-chart-owner.lua	fresh85-same-id-retarget-other-chart	stock	True	
+fresh85	nqt-routing-10h/tests/physical-sweep85-chart-owner.lua	fresh85-same-owner-return	stock	True	
+fresh86	nqt-routing-independent-10h/tests/public-real-owner86.lua	fresh86-native-root-replaced	stock	True	
+fresh86	nqt-routing-independent-10h/tests/public-real-owner86.lua	fresh86-native-taxi-starts	stock	True	
+fresh86	nqt-routing-independent-10h/tests/public-real-owner86.lua	fresh86-new-route-refused-motion	stock	True	
+fresh86	nqt-routing-independent-10h/tests/public-real-owner86.lua	fresh86-new-target-changes-refusal	stock	True	
+fresh86	nqt-routing-independent-10h/tests/public-real-owner86.lua	fresh86-old-objective-abandoned	stock	True	
+fresh86	nqt-routing-independent-10h/tests/public-real-owner86.lua	fresh86-old-objective-completed	stock	True	

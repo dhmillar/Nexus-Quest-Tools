@@ -1,0 +1,16 @@
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL ROOT41	stock	private-repeat-positive-root-bounded
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL ROOT41	stock	private-new-root-pin-resize
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL ROOT41	stock	private-new-root-native-scale
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL ROOT41	stock	private-new-root-mini-fades-on-reveal
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL ROOT41	stock	private-new-root-resize-during-reveal
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL ROOT41	stock	private-new-root-clipped-endpoint
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL ROOT41	stock	private-new-root-then-art-conflict
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL ROOT41	stock	private-old-root-unavailable-then-native-recovery

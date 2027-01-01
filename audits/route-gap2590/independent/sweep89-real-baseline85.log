@@ -1,0 +1,12 @@
+BASELINE RED stock [string "<python>"]:490: ordinary exact dual gap failed private display-only continuity
+stack traceback:
+	[string "<python>"]:490: in main chunk
+	[C]: in function 'assert'
+BASELINE RED openmap-own [string "<python>"]:490: ordinary exact dual gap failed private display-only continuity
+stack traceback:
+	[string "<python>"]:490: in main chunk
+	[C]: in function 'assert'
+initial	routed	routed	12	2
+COMBAT89	combat89-positive	stock	156	156	3	4	156	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+initial	routed	routed	12	2
+COMBAT89	combat89-positive	openmap-own	156	156	3	4	156	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil

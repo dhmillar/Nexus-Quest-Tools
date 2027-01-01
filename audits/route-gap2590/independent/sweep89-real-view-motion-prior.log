@@ -1,0 +1,127 @@
+initial	routed	routed	3	3
+PASS INDEPENDENT FRESH04	stock	stable-path-motion-churn
+initial	routed	routed	3	3
+PASS INDEPENDENT FRESH04	openmap-own	stable-path-motion-churn
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH10	stock	native-mapchange-pending-motion
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH10	openmap-own	native-mapchange-pending-motion
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	different-view-positive-art-camera
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	different-view-positive-chart-camera
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	different-view-positive-chart-camera
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh57-incompatible-foreign-old-layer
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh57-incompatible-foreign-old-layer
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh57-incompatible-new-mini-root
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh57-incompatible-new-mini-root
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh57-incompatible-other-native-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh57-incompatible-other-native-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh57-incompatible-stationary-no-write
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh57-incompatible-stationary-no-write
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh57-incompatible-then-opaque
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh57-incompatible-then-opaque
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh57-incompatible-then-ordinary-unknown
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh57-incompatible-then-ordinary-unknown
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh58-incompatible-layout-ordinary-unavailable
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh58-incompatible-layout-ordinary-unavailable
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh58-incompatible-ordinary-objective-credit
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh58-incompatible-ordinary-objective-credit
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh58-incompatible-rotation-and-radius
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh58-incompatible-rotation-and-radius
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh58-incompatible-world-hide-refusal-recovery
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh58-incompatible-world-hide-refusal-recovery
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh58-incompatible-world-own-layer-externally-reshown
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh58-incompatible-world-own-layer-externally-reshown
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh58-positive-art-succession
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh58-repeated-compatible-chart-returns
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh58-repeated-compatible-chart-returns
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh59-foreign-reshown-layer-no-write
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh59-foreign-reshown-layer-no-write
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh59-native-map-reopen-reshows-local-layer
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh59-native-map-reopen-reshows-local-layer
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh59-opaque-chart-reshown-layer-no-write
+initial	rTOTAL VIEW+ROLLBACK 53 0
+outed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh59-opaque-chart-reshown-layer-no-write
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh59-repeated-local-reshow
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh59-repeated-local-reshow
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh59-reshown-layer-hide-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh59-reshown-layer-hide-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh59-reshown-layer-positive-art
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh59-world-double-phase-rollback-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh59-world-double-phase-rollback-refusal
+initial	routed	routed	12	2
+INPLACE MUTATION	SetStartPoint	455.50388305669	-138.2857238153	455.5943922193	-138.19521465582
+PASS INDEPENDENT NATIVE PROVIDER47	stock	audit-world-inplace-leading-resize
+initial	routed	routed	12	2
+INPLACE MUTATION	SetStartPoint	455.50388305669	-138.2857238153	455.5943922193	-138.19521465582
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	audit-world-inplace-leading-resize
+initial	routed	routed	12	2
+INPLACE MUTATION	SetStartPoint	455.50388305669	-138.2857238153	455.5943922193	-138.19521465582
+PASS INDEPENDENT NATIVE PROVIDER47	stock	audit-world-inplace-leading-refuse
+initial	routed	routed	12	2
+INPLACE MUTATION	SetStartPoint	455.50388305669	-138.2857238153	455.5943922193	-138.19521465582
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	audit-world-inplace-leading-refuse
+initial	routed	routed	12	2
+INPLACE MUTATION	SetStartPoint	455.50388305669	-138.2857238153	455.5943922193	-138.19521465582
+PASS INDEPENDENT NATIVE PROVIDER47	stock	audit-world-inplace-leading-same-view
+initial	routed	routed	12	2
+INPLACE MUTATION	SetStartPoint	455.50388305669	-138.2857238153	455.5943922193	-138.19521465582
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	audit-world-inplace-leading-same-view
+initial	routed	routed	12	2
+WIDTH SETTER	true	true	1.65
+INPLACE MUTATION	SetThickness	1.65	nil	1.4732142857143	nil
+WIDTH SETTER	true	true	1.4732142857143
+WIDTH SETTER	false	false	1
+WIDTH SETTER	false	false	1
+WIDTH SETTER	false	false	1
+WIDTH SETTER	false	false	1
+PASS INDEPENDENT NATIVE PROVIDER47	stock	audit-world-inplace-width-resize
+initial	routed	routed	12	2
+WIDTH SETTER	true	true	1.65
+INPLACE MUTATION	SetThickness	1.65	nil	1.4732142857143	nil
+WIDTH SETTER	true	true	1.4732142857143
+WIDTH SETTER	true	true	1.65
+WIDTH SETTER	true	true	4
+WIDTH SETTER	true	true	1.65
+WIDTH SETTER	true	true	4
+PASS INDEPENDENT NATIVE PROVIDER47	stock	audit-world-inplace-width-refuse

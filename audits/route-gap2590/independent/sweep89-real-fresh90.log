@@ -1,0 +1,52 @@
+GREEN stock fresh90-body-nil
+GREEN openmap-own fresh90-body-nil
+GREEN stock fresh90-body-opaque
+GREEN openmap-own fresh90-body-opaque
+GREEN stock fresh90-body-world
+GREEN openmap-own fresh90-body-world
+GREEN stock fresh90-fading-world
+GREEN openmap-own fresh90-fading-world
+GREEN stock fresh90-hidden-reopen
+GREEN openmap-own fresh90-hidden-reopen
+GREEN stock fresh90-in-corridor-boundary
+GREEN openmap-own fresh90-in-corridor-boundary
+RED stock fresh90-positive-other-owner [string "<python>"]:493: invalid positive body/owner kept old solve
+stack traceback:
+	[string "<python>"]:493: in main chunk
+	[C]: in function 'assert'
+RED openmap-own fresh90-positive-other-owner [string "<python>"]:493: invalid positive body/owner kept old solve
+stack traceback:
+	[string "<python>"]:493: in main chunk
+	[C]: in function 'assert'
+GREEN stock fresh90-taxi
+GREEN openmap-own fresh90-taxi
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh90-body-nil
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh90-body-nil
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh90-body-opaque
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh90-body-opaque
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh90-body-world
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh90-body-world
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh90-fading-world
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh90-fading-world
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh90-hidden-reopen
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh90-hidden-reopen
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh90-in-corridor-boundary
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh90-in-corridor-boundary
+initial	routed	routed	12	2
+initial	routed	routed	12	2
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh90-taxi
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh90-taxi
