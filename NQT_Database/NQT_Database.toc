@@ -2,7 +2,7 @@
 ## Title: Nexus Quest Tools - Database
 ## Notes: Shared quest, item, creature and flight reference data for NQT.
 ## Author: Dennis
-## Version: 1.5.2609
+## Version: 1.5.2610
 ## DefaultState: enabled
 ## LoadOnDemand: 1
 EscortOfferData.lua

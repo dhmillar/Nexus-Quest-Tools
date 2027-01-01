@@ -1,0 +1,31 @@
+initial	nil	routed	3	3
+PASS INDEPENDENT	stock	integration-overlay-toggle
+GREEN integration-overlay-toggle stock
+initial	nil	routed	3	3
+PASS INDEPENDENT	openmap-own	integration-overlay-toggle
+GREEN integration-overlay-toggle openmap-own
+initial	nil	routed	3	3
+PASS INDEPENDENT	stock	integration-movement
+GREEN integration-movement stock
+initial	nil	routed	3	3
+PASS INDEPENDENT	openmap-own	integration-movement
+GREEN integration-movement openmap-own
+initial	nil	routed	3	3
+PASS INDEPENDENT	stock	integration-host-hide
+GREEN integration-host-hide stock
+initial	nil	routed	3	3
+PASS INDEPENDENT	stock	integration-remove-add
+GREEN integration-remove-add stock
+initial	nil	routed	3	3
+PASS INDEPENDENT	stock	integration-gather-toggle
+GREEN integration-gather-toggle stock
+initial	nil	routed	3	3
+PASS INDEPENDENT	stock	integration-profession
+GREEN integration-profession stock
+initial	nil	routed	3	3
+PASS INDEPENDENT	stock	integration-map-closed
+GREEN integration-map-closed stock
+initial	nil	routed	3	3
+PASS INDEPENDENT	stock	integration-route-replace
+GREEN integration-route-replace stock
+MERGED GATHERER/OVERLAY 10/10 exact unchanged runtime

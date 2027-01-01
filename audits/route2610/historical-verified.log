@@ -1,0 +1,9 @@
+HISTORICAL raw 1261 PASS / 2 obsolete fixture RED; corrected stronger 2/2 PASS; 1263 unique actual
+LATEST 236 unique zero red, all exact module receipts
+DIRECT run.py 52
+DIRECT supplement.py 5
+Route.lua d3d06efaf84be9d3e2b7b6d184393775e50404fe311ac46980585b314ba6372a
+WorldRoute.lua fdfdb7e0acc5c49f0d0cdde028d25834c51a7bdb9cb328bac445c4cb6618e53c
+RoutePresentation.lua 9d5b2f39e83279fcd68c41a529cbb1be79ec9e8a2c90021edadef2c5e9eed8cb
+closed-pin-strong.log 96d47358d74fe2055a0ce918baebb1d35dd733b781ce3cfc5fe73f1286735a00
+COMPLETE 1499 unique historical (two obsolete raw expectations explicitly superseded) +57 direct +28 lifecycle cycles
