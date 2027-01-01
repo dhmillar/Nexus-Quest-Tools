@@ -1,0 +1,20 @@
+nqt-recovery130/source/NQT/SmartBuff.lua
+nqt-release2601-smartbuff-native-hold/source/NQT/SmartBuff.lua
+RED baseline out-of-group target first aura
+PASS ordinary target removal
+PASS hostile not glow
+PASS dead target not glow
+PASS wrong school target
+PASS opaque target
+PASS ordinary group advisory preserved
+PASS group removal
+PASS ordinary self recovery
+PASS out-of-group target first aura
+PASS ordinary target removal
+PASS hostile not glow
+PASS dead target not glow
+PASS wrong school target
+PASS opaque target
+PASS ordinary group advisory preserved
+PASS group removal
+PASS ordinary self recovery

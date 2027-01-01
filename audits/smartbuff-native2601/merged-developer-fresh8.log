@@ -1,0 +1,8 @@
+PASS fresh missing-template
+PASS fresh cold-slot
+PASS fresh filter-refusal
+PASS fresh provider-owner
+PASS fresh setunit-refusal
+PASS fresh target-replacement
+PASS fresh native-enable-refusal
+PASS fresh native-no-repeated

@@ -1799,10 +1799,11 @@ local function refreshBuffWatch(reminders,hunter,restore,debuff)
     watcherRestore=restore==true
     syncBuffScript((reminders or hunter or restore) and watcherHandler or nil)
     local wanted={
-        PLAYER_ENTERING_WORLD=reminders or hunter, PLAYER_DEAD=hunter, SPELLS_CHANGED=reminders or hunter,
+        PLAYER_ENTERING_WORLD=reminders or hunter, PLAYER_DEAD=hunter or debuff, PLAYER_ALIVE=debuff, PLAYER_UNGHOST=debuff, SPELLS_CHANGED=reminders or hunter,
         GROUP_ROSTER_UPDATE=reminders or hunter, UNIT_AURA=reminders or hunter,
         UNIT_SPELLCAST_SUCCEEDED=hunter, PLAYER_REGEN_ENABLED=reminders or hunter or restore,
         PLAYER_TARGET_CHANGED=reminders and hunter or debuff and call(InCombatLockdown)==true,
+        UNIT_FLAGS=debuff and call(InCombatLockdown)==true, UNIT_FACTION=debuff and call(InCombatLockdown)==true,
         UNIT_TARGET=reminders and hunter,
         PLAYER_REGEN_DISABLED=reminders, UNIT_CONNECTION=reminders, UPDATE_INVENTORY_ALERTS=reminders,
         UNIT_INVENTORY_CHANGED=reminders, BAG_UPDATE_DELAYED=reminders, PLAYER_EQUIPMENT_CHANGED=reminders,
@@ -2092,6 +2093,152 @@ function poison.manualTarget()
     poison.manualReady,poison.manualX,poison.manualY=spell.name,x,y
 end
 
+-- Native 71619 AuraContainer rendering: Blizzard owns aura assignment,
+-- filtering and texture visibility, including secret combat auras. The
+-- addon never reads any AuraButton/texture state, aura IDs or visibility
+-- from this surface. The separate plain host never owns a secure action.
+function poison.nativeRecipient()
+    if call(UnitExists,"player")~=true or call(UnitIsDeadOrGhost,"player")~=false then return end
+    local exists=call(UnitExists,"target")
+    if exists==true then
+        local friendly,dead=call(UnitCanAssist,"player","target"),call(UnitIsDeadOrGhost,"target")
+        if friendly==true and dead==false then return "target" end
+        if friendly~=false and dead~=true then return end
+    elseif exists~=false then return end
+    return "player"
+end
+function poison.nativeWrite(object,key,...)
+    if not ordinary(object) or not object then return false end
+    local ok,fn=pcall(poison.readField,object,key)
+    if not ok or not ordinary(fn) or type(fn)~="function" then return false end
+    ok,fn=pcall(fn,object,...)
+    return ok and ordinary(fn) and fn~=false
+end
+function poison.nativeGlowHide()
+    local n=poison.nativeGlow
+    if not n then return end
+    if n.visible~=false then
+        if poison.nativeWrite(n.host,"Hide") then n.visible=false else n.visible=nil end
+    end
+    if n.active~=false and n.container then
+        if poison.nativeWrite(n.container,"SetEnabled",false) then n.active=false else n.active=nil end
+    end
+end
+function poison.nativeGlowCreate(types,key)
+    local version,build=call(GetBuildInfo)
+    local styles=poison.field(Enum,"CustomAuraButtonDispelTypeTextureStyle")
+    local preserve=poison.field(styles,"PreserveAsset")
+    if version~="1.60.1" or (build~="71619" and build~=71619)
+        or type(preserve)~="number" or type(CreateColor)~="function"
+        or call(InCombatLockdown)~=false then return end
+    local host=call(CreateFrame,"Frame",nil,UIParent)
+    if not host then return end
+    local n={host=host,active=false}
+    poison.nativeGlow=n
+    if not poison.nativeWrite(host,"Hide") then return end
+    n.visible=false
+    if not poison.nativeWrite(host,"EnableMouse",false) or not poison.nativeWrite(host,"SetFrameStrata","HIGH") then return end
+    local c=call(CreateFrame,"AuraContainer",nil,host,"CustomAuraContainerTemplate")
+    if not c then return end
+    n.container=c;n.active=nil
+    if not poison.nativeWrite(c,"SetEnabled",false) then return end
+    n.active=false
+    if not poison.nativeWrite(c,"SetEditModePreviewEnabled",false)
+        or not poison.nativeWrite(c,"EnableMouse",false) or not poison.nativeWrite(c,"SetAllPoints",host)
+        or not poison.nativeWrite(c,"SetUnit","player") then return end
+    local green=call(CreateColor,.30,1,.16,1)
+    if not green then return end
+    local colors={Magic=green,Curse=green,Bane=green,Disease=green,Poison=green}
+    local initialized=false
+    local function initialize(button)
+        -- This callback is called on allocation, not aura assignment.
+        -- Configure only these ordinary descendant textures before the
+        -- native API adopts them. No script hooks, state reads or later writes.
+        if not poison.nativeWrite(button,"EnableMouse",false)
+            or not poison.nativeWrite(button,"SetAllPoints",c) then return end
+        local sides={
+            {"TOPLEFT",-5,5,"TOPRIGHT",5,5,true},
+            {"BOTTOMLEFT",-5,-5,"BOTTOMRIGHT",5,-5,true},
+            {"TOPLEFT",-5,5,"BOTTOMLEFT",-5,-5,false},
+            {"TOPRIGHT",5,5,"BOTTOMRIGHT",5,-5,false},
+        }
+        for _,edge in ipairs(sides) do
+            local tex=call(button.CreateTexture,button,nil,"OVERLAY")
+            if not tex or not poison.nativeWrite(tex,"SetColorTexture",1,1,1,1)
+                or not poison.nativeWrite(tex,"SetPoint",edge[1],button,edge[1],edge[2],edge[3])
+                or not poison.nativeWrite(tex,"SetPoint",edge[4],button,edge[4],edge[5],edge[6])
+                or not poison.nativeWrite(tex,edge[7] and "SetHeight" or "SetWidth",4)
+                or not poison.nativeWrite(button,"AddDispelTypeTexture",tex,{
+                    style=preserve,showWhenHarmful=true,showWhenHelpful=false,
+                    customDispelColorMap=colors,
+                }) then return end
+        end
+        initialized=true
+    end
+    if not poison.nativeWrite(c,"AddAuraSlot","NQTManualDispel","HARMFUL|RAID",{
+        candidateFilters={includeDispelTypes=types},initializeFrame=initialize,
+    }) or not initialized then return end
+    n.ready=true;n.key=key;n.unit="player"
+    return n
+end
+function poison.nativeGlowSync(force)
+    local combat=call(InCombatLockdown)
+    if not poison.ownerPresent() or not poison.enabled() or not poison.manualReady
+        or not poison.manualID or (combat~=true and combat~=false) then poison.nativeGlowHide();return end
+    local n=poison.nativeGlow
+    if combat==false then
+        poison.nativeGlowHide()
+        local selected=poison.choice(poison)
+        if not selected or selected.id~=poison.manualID or selected.name~=poison.manualReady or not selected.spec then return end
+        local types,key={},tostring(selected.id)
+        for i=2,#selected.spec do types[selected.spec[i]]=true;key=key..":"..selected.spec[i] end
+        if not n then
+            n=poison.nativeGlowCreate(types,key) or poison.nativeGlow
+        elseif not n.ready and not n.retried and n.visible==false and n.active==false
+            and poison.number(n.failedAt) and poison.number(call(GetTime)) and call(GetTime)-n.failedAt>=.5 then
+            -- One bounded ordinary recovery of a cold/refused initialization.
+            -- The first host is hidden and its native events disabled.
+            n.retried=true
+            local retry=poison.nativeGlowCreate(types,key)
+            if poison.nativeGlow~=n then poison.nativeGlow.retried=true end
+            n=retry or poison.nativeGlow
+        end
+        if n and not n.ready and not n.failedAt then n.failedAt=call(GetTime) end
+        if not n or not n.ready then return end
+        if n.key~=key then
+            if not poison.nativeWrite(n.container,"SetAuraSlotCandidateFilters","NQTManualDispel",{includeDispelTypes=types}) then n.owner=nil;return end
+            n.key=key
+        end
+        if n.x~=poison.manualX or n.y~=poison.manualY or n.size~=poison.manualSize then
+            if not poison.nativeWrite(n.host,"ClearAllPoints")
+                or not poison.nativeWrite(n.host,"SetPoint","CENTER",UIParent,"CENTER",poison.manualX,poison.manualY)
+                or not poison.nativeWrite(n.host,"SetSize",poison.manualSize,poison.manualSize) then n.owner=nil;return end
+            n.x,n.y,n.size=poison.manualX,poison.manualY,poison.manualSize
+        end
+        n.owner,n.profile,n.id=AT.char,AT.db,selected.id
+        return
+    end
+    if not n or not n.ready or n.owner~=AT.char or n.profile~=AT.db or n.id~=poison.manualID or not known(n.id) then
+        poison.nativeGlowHide();return
+    end
+    local unit=poison.nativeRecipient()
+    if not unit then poison.nativeGlowHide();return end
+    if n.unit~=unit then
+        if not poison.nativeWrite(n.container,"SetUnit",unit) then poison.nativeGlowHide();n.unit=nil;return end
+        n.unit=unit
+    elseif force and not poison.nativeWrite(n.container,"UpdateAllAuras") then
+        poison.nativeGlowHide();return
+    end
+    if n.active~=true then
+        if not poison.nativeWrite(n.container,"SetEnabled",true) then poison.nativeGlowHide();return end
+        n.active=true
+    end
+    if n.visible~=true then
+        if not poison.nativeWrite(n.host,"Show") then poison.nativeGlowHide();return end
+        n.visible=true
+    end
+end
+
 -- Public information only. This cannot authorize a cast, determine range,
 -- claim cooldown readiness or change any secure frame.
 function poison.combatWarning(owner,profile,changedUnit)
@@ -2124,7 +2271,7 @@ function poison.combatWarning(owner,profile,changedUnit)
     end
     local function found(unit,spell)
         if call(UnitExists,unit)~=true then return end
-        if unit~="player" and (call(UnitCanAssist,"player",unit)~=true or call(UnitIsDeadOrGhost,unit)==true) then return end
+        if unit~="player" and (call(UnitCanAssist,"player",unit)~=true or call(UnitIsDeadOrGhost,unit)~=false) then return end
         for index=1,80 do
             if not permitted(unit,index) then return end
             local aura=call(get,unit,index,filter)
@@ -2151,7 +2298,9 @@ function poison.combatWarning(owner,profile,changedUnit)
         end
     end
     if second and second.id==poison.manualID then primary,second=second,primary end
+    local current=poison.nativeRecipient()
     for _,spell in ipairs({primary,second}) do
+        if current=="target" and found(current,spell) then return end
         for i=0,n do
             local unit=i==0 and "player" or (raid and "raid" or "party")..i
             if found(unit,spell) then return end
@@ -2162,6 +2311,7 @@ end
 
 local function refreshDebuffAction(changedUnit)
     if call(InCombatLockdown)==false then pcall(poison.manualTarget) end
+    poison.nativeGlowSync(false)
     if not poison.ownerPresent() or not poison.enabled() then
         poison.preview=nil;poison.owner=nil;poison.profile=nil
         if poison.frame and poison.frame.moving then poison.frame:StopMovingOrSizing();poison.frame.moving=nil end
@@ -2478,8 +2628,9 @@ function AT.InitSmartBuff()
         if event=="UNIT_AURA" then
             if not ordinary(unit) or type(unit)~="string" then return end
             playerAura=unit=="player"
-            if not playerAura and not (unit:match("^party%d+$") or unit:match("^raid%d+$")) then return end
+            if not playerAura and unit~="target" and not (unit:match("^party%d+$") or unit:match("^raid%d+$")) then return end
         end
+        if (event=="UNIT_FLAGS" or event=="UNIT_FACTION") and (not ordinary(unit) or unit~="target") then return end
         -- These native notifications are subscribed only for the dispel
         -- action. Power is relevant only to the player's ordinary token;
         -- all three are already no-ops while combat is positively active.
@@ -2494,7 +2645,8 @@ function AT.InitSmartBuff()
         local hunter=AT.db.enabled~=false and (not enabled or event~="UNIT_AURA" or playerAura)
             and shortClass()=="HUNTER"
         if not enabled and not hunter and not (event=="PLAYER_REGEN_ENABLED" and watcherRestore) then return end
-        if event=="PLAYER_DEAD" then recentAspect=nil;return end
+        if event=="PLAYER_DEAD" then recentAspect=nil;if debuff then channels[1].nativeGlowSync(false) end;return end
+        if event=="PLAYER_ALIVE" or event=="PLAYER_UNGHOST" then if debuff then channels[1].nativeGlowSync(false) end;return end
         if event=="UNIT_SPELLCAST_SUCCEEDED" then
             if unit~="player" then return end
             if shortClass()=="HUNTER" and AT.db.enabled~=false then
@@ -2508,6 +2660,10 @@ function AT.InitSmartBuff()
         end
         if event=="PLAYER_REGEN_ENABLED" or event=="GROUP_ROSTER_UPDATE" then AT.RefreshSmartBuff();return end
         if debuff then
+            if (event=="PLAYER_TARGET_CHANGED" or event=="UNIT_FLAGS" or event=="UNIT_FACTION") and call(InCombatLockdown)==true then
+                channels[1].nativeGlowSync(event=="PLAYER_TARGET_CHANGED")
+                refreshPoisonOnly();return
+            end
             if event=="ADDON_RESTRICTION_STATE_CHANGED" then for _,slot in ipairs(channels) do slot.interruptAlert() end end
             if event=="UNIT_AURA" and call(InCombatLockdown)==true then
                 if affected(unit) then

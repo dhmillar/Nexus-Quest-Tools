@@ -5,661 +5,240 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2599
-+## Version: 1.5.2600
+-## Version: 1.5.2600
++## Version: 1.5.2601
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Route.lua b/NQT/Route.lua
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -5340,6 +5340,58 @@
-     end
-     return progressed or reordered
- end
-+-- A positive newly selected marker can follow completion of one objective
-+-- without completion of the held quest. This is NOT the nil-marker credit
-+-- lease: an exact newly completed typed row plus another incomplete row
-+-- can retain only the already visible old signed front until replacement.
-+function watchedSwitch.ink.completedObjectiveAdvance(t,receipt)
-+    if not (t and receipt and t.log.GetQuestObjectives==receipt.reader
-+        and t.log.ReadyForTurnIn==receipt.ready and t.log.IsComplete==receipt.complete) then return false end
-+    local prior=receipt.rows
-+    local rows=watchedSwitch.ink.objectiveRows(t.log,t.quest)
-+    if not (rows and prior and #rows==#prior) then return false end
-+    local index,seen={},{}
-+    for i,r in ipairs(rows) do
-+        local old=prior[i]
-+        if not (r[8]==true and old[8]==true and finite(r[7]) and r[7]>0
-+            and finite(old[7]) and old[7]>0 and not index[old[7]] and not seen[r[7]]) then index=nil;break end
-+        index[old[7]],seen[r[7]]=i,true
-+    end
-+    local completed,remaining,positionIDs=false,false,{}
-+    for i,r in ipairs(rows) do
-+        local slot=index and (index[r[7]] or 0) or i
-+        local old=prior[slot]
-+        if not (old and old[8]==true and r[8]==true and old[7]==r[7]
-+            and r[1]==old[1] and r[5]==old[5] and r[6]==old[6] and r[4]>=old[4]
-+            and (r[2]==old[2] or r[4]>old[4] and (r[7]~=nil or watchedSwitch.ink.sameProgressLiteral(old,r)))) then return false end
-+        if not index then
-+            if old[7]~=nil then
-+                if positionIDs[old[7]] then return false end
-+                positionIDs[old[7]]=true
-+            else
-+                -- Without IDs, native array positions alone are not an
-+                -- identity. Accept only uniquely matching ordinary typed
-+                -- literal rows, including their exact structured counts.
-+                -- An empty or numbers/punctuation-only display string
-+                -- carries no objective identity even if its counts agree.
-+                if not old[2]:find("[^%s%d%p]") or not r[2]:find("[^%s%d%p]") then return false end
-+                for j,other in ipairs(prior) do
-+                    if j~=slot and other[8]==true and other[7]==nil and old[1]==other[1]
-+                        and old[5]==other[5] and old[6]==other[6]
-+                        and (old[2]==other[2] or watchedSwitch.ink.sameProgressLiteral(old,other,true)) then return false end
-+                end
-+            end
-+        end
-+        if old[3] then
-+            if not r[3] or r[4]~=old[4] then return false end
-+        elseif r[3] then
-+            if old[4]>=old[5] or r[4]~=r[5] then return false end
-+            completed=true
-+        elseif r[4]<r[5] then remaining=true
-+        else return false end
-+    end
-+    return completed and remaining
-+end
- function watchedSwitch.ink.markerCurrent(t,goal,permitGap,displayCreditGap)
-     if not (t and t.log and ordinary(t.next) and type(t.next)=="function" and ordinary(t.scoped) and type(t.scoped)=="function"
-         and rawequal(C_QuestLog,t.log) and ordinary(t.log.GetNextWaypoint) and rawequal(t.next,t.log.GetNextWaypoint)
-@@ -6777,6 +6829,7 @@
-     if scopeWaypoint or scopeGuide or scopeTurnIn then return false end
-     local p=ink.committed
-     local t=p and p.atomicInk
-+    local completedRetarget
-     if not (t and t.markerReceipt and t.quest==quest and t.source==selectionSource
-         and p.snapshot.path==d.path and d.path.current71542Graph and not d.path.caveLayered) then
-         if not blocked then return false end
-@@ -6792,6 +6845,7 @@
-     else
-         local marker=ink.markerCurrent(t,p.snapshot.selected,true,true)
-         if marker=="current" then return false end
-+        completedRetarget=marker=="changed" and call(ink.completedObjectiveAdvance,t,t.markerReceipt)==true
-         if marker=="gap" and ink.dryCommittedPaint(p,quest,false,false) then return true end
-         if marker=="gap" then return false end
-         if marker=="credit-conflict" then call(AT.WithdrawNativeCreditPath,d.path,quest,p.snapshot.selected) end
-@@ -6808,9 +6862,10 @@
-         currentPath=nil
-         return true
-     end
-+    local heldNext=completedRetarget and call(ink.captureRetargetFront,quest,selectionSource)==true
-     painted,mapRoute,travelDetail,currentPath=nil,nil,nil,nil
-     routeStatus="objective_missing"
--    hide("cached-objective-no-longer-current","native marker or objective changed")
-+    hide(heldNext and "native-objective-changed" or "cached-objective-no-longer-current","native marker or objective changed")
-     return true
- end
- function watchedSwitch.ink.tryCommitted(quest)
-@@ -8831,6 +8886,30 @@
-     return owner==s.pinOwner and epoch==s.pinEpoch
-         and watchedSwitch.ink.switchFront==s
- end
-+-- An explicit native pin clear can reveal a positive held stock quest
-+-- already chosen by the user. Only a previously validated quest-origin
-+-- front (not a standalone native pin route) may survive that handoff,
-+-- under the exact cleared pin epoch and native selected quest readers,
-+-- never a mere disappearance or automatic guess.
-+function watchedSwitch.ink.pinClearQuestCurrent(s)
-+    local r,c=s and s.r,s and s.pinClearQuest
-+    if not (r and finite(r.quest) and r.quest>0 and c and s.source=="selected" and s.quest==c.quest
-+        and r.maps==C_Map and c.has==r.maps.HasUserWaypoint and c.get==r.maps.GetUserWaypoint
-+        and c.epochReader==AT.GetSignedOverviewPinEpoch and c.stock==C_SuperTrack
-+        and c.selected==c.stock.GetSuperTrackedQuestID and c.tracking==c.stock.IsSuperTrackingQuest
-+        and r.character==AT.char and r.settings==AT.db) then return false end
-+    local a,present=pcall(c.has)
-+    local b,raw=pcall(c.get)
-+    local owner,epoch=call(c.epochReader)
-+    if not (a and ordinary(present) and present==false and b and ordinary(raw) and raw==nil
-+        and ordinary(owner) and owner==nil and finite(epoch) and epoch==c.epoch) then return false end
-+    local selected,tracking,priority=call(c.selected),call(c.tracking),call(AT.HasPriorityWaypoint)
-+    return finite(selected) and selected==c.quest and ordinary(tracking) and tracking==true
-+        and ordinary(priority) and priority==false and r.maps==C_Map and c.stock==C_SuperTrack
-+        and c.has==r.maps.HasUserWaypoint and c.get==r.maps.GetUserWaypoint
-+        and c.epochReader==AT.GetSignedOverviewPinEpoch and c.selected==c.stock.GetSuperTrackedQuestID
-+        and c.tracking==c.stock.IsSuperTrackingQuest
-+end
- function watchedSwitch.ink.switchFrontCurrent(s,initial)
-     local ink=watchedSwitch.ink
-     local r,p=s and s.r,s and s.p
-@@ -8858,10 +8937,12 @@
-         and r.bank==lines and r.frame==frame and r.host==Minimap and frame.nqtHost==Minimap
-         and AT.char==r.character and AT.db==r.settings and AT.db and AT.db.enabled~=false and AT.db.showQuestRoute~=false
-         and not (scopeTurnIn or scopeGuide or exteriorWake or dunemaulDisplayMuted)
--        and (not scopeWaypoint or s.source=="waypoint")
-+        and (not scopeWaypoint or s.source=="waypoint"
-+            or s.pendingScope==true and s.pinClearQuest and ink.pinClearQuestCurrent(s))
-         and (scopeQuest==s.quest and selectionSource==s.source
-             or initial and scopeQuest==s.from and selectionSource==s.source
--            or s.pendingScope==true and scopeQuest==s.from and selectionSource==s.fromSource)
-+            or s.pendingScope==true and scopeQuest==s.from and (selectionSource==s.fromSource
-+                or s.pinClearQuest and selectionSource==s.source))
-         and C_Map==r.maps and C_QuestLog==r.log and AT.GetWalkingNavigationID==r.nav
-         and t.best==C_Map.GetBestMapForUnit and t.position==C_Map.GetPlayerMapPosition
-         and chartCurrent() and routeFaction()==r.side
-@@ -8870,6 +8951,7 @@
-         local ok,q,kind=pcall(r.nav)
-         if not (ok and ordinary(q) and ordinary(kind)) then return false end
-         if q==s.quest and kind==s.source then
-+            if s.pinClearQuest and not ink.pinClearQuestCurrent(s) then return false end
-             return not s.pinOwner or call(ink.nativeSwitchPoint,r,s)~=nil
-         end
-         return s.retarget==true and r.nearbyGapHeld==true and s.source=="nearby"
-@@ -8891,14 +8973,27 @@
-         and call(AT.GetWalkingTravelSuspension)==nil
-         and (s.pinOwner or call(AT.HasPriorityWaypoint)==false)) then return false end
-     local marker,mxMap,mx,my=ink.markerCurrent(t,p.snapshot.selected,true,true)
-+    local completedRetarget,completedMap,completedX,completedY
-     if s.retarget or s.oldRetarget then
-         local receipt=t.markerReceipt
--        if not (receipt and (call(ink.objectiveRows,t.log,t.quest,receipt.rows)==receipt.rows
-+        local ordinaryRetarget=receipt and (call(ink.objectiveRows,t.log,t.quest,receipt.rows)==receipt.rows
-             or call(ink.partialObjectiveCredit,t.log,t.quest,receipt.rows)==true)
-             and call(AT.IsCompletedNativeQuestObjectivePoint,t.quest,p.snapshot.selected.map,
-                 p.snapshot.selected.x,p.snapshot.selected.y)==false
-             and (marker=="current" or marker=="gap" or marker=="credit-gap"
--                or marker=="changed" and mxMap==r.map and frac(mx,my))) then return false end
-+                or marker=="changed" and mxMap==r.map and frac(mx,my))
-+        -- A positively selected successor quest/pin can arrive while
-+        -- the original completed-objective replacement is still pending.
-+        -- Only an original retarget front may carry the exact old proof;
-+        -- owner(), native pin epoch, current body/chart and both actual
-+        -- surfaces still prove the latest successor independently.
-+        completedRetarget=not ordinaryRetarget
-+            and (s.quest==r.quest and not s.pinOwner or s.oldRetarget==true)
-+            and marker=="changed" and mxMap==r.map and frac(mx,my)
-+            and call(ink.completedObjectiveAdvance,t,receipt)==true
-+            and call(AT.IsCompletedNativeQuestObjectivePoint,t.quest,mxMap,mx,my)==false
-+        if not (ordinaryRetarget or completedRetarget) then return false end
-+    elseif s.pinClearQuest and marker~="current" then return false
-     elseif not (marker=="current" or marker=="gap" or marker=="credit-gap") then return false end
-     if not s.pinOwner then
-         local a,G,X,Y=pcall(t.next,s.quest)
-@@ -8945,9 +9040,28 @@
-             s.closedWorld,s.worldBank,s.worldParked=world,prior,true
-         else return false end
-     end
--    return ink.switchFront==s and ink.presentation==r and ink.committed==p and ink.livePath==r.path
-+    -- A native parent/readback callback during the physical proof can
-+    -- supersede the completion target. Re-observe the same positive
-+    -- next-marker class before keeping these old display-only pixels.
-+    if completedRetarget then
-+        local kind,map,x,y=ink.markerCurrent(t,p.snapshot.selected,true,true)
-+        if not (kind=="changed" and map==r.map and frac(x,y)
-+            and call(ink.completedObjectiveAdvance,t,t.markerReceipt)==true
-+            and call(AT.IsCompletedNativeQuestObjectivePoint,t.quest,map,x,y)==false) then return false end
-+        completedMap,completedX,completedY=map,x,y
-+    elseif s.pinClearQuest and not (s.retarget or s.oldRetarget)
-+        and ink.markerCurrent(t,p.snapshot.selected,false,false)~="current" then return false end
-+    local current=ink.switchFront==s and ink.presentation==r and ink.committed==p and ink.livePath==r.path
-         and lines==r.bank and frame==r.frame and Minimap==r.host and owner()
-         and incomplete(r.quest) and (s.pinOwner or incomplete(s.quest)) and chartCurrent() and (not s.pinOwner or ink.nativeSwitchEpochCurrent(r,s))
-+    -- The old route is deliberately only a visible buffer. Its prior
-+    -- cached destination must not masquerade as the current objective in
-+    -- the public display/travel-advice API during the positive retarget.
-+    -- Never refresh or touch another owner's cache; the next normal
-+    -- metadata consumer reads the live native point as before.
-+    if current and completedRetarget and metadata and metadata.quest==t.quest
-+        and (metadata.map~=completedMap or metadata.x~=completedX or metadata.y~=completedY) then metadata=nil end
-+    return current
- end
- function watchedSwitch.ink.switchWorldNeedsPair(s)
-     local map=WorldMapFrame
-@@ -9058,12 +9172,12 @@
-     ink.switchFront=s
-     return false
- end
--function watchedSwitch.ink.advanceSwitchOwner(s)
-+function watchedSwitch.ink.advanceSwitchOwner(s,clearedPin)
-     local ink=watchedSwitch.ink
-     local r,p=s.r,s.p
-     local t=p and p.atomicInk
-     local read,q,source=pcall(r.nav)
--    if read and q==-1 and ordinary(source) and source=="waypoint"
-+    if not clearedPin and read and finite(q) and q==-1 and ordinary(source) and source=="waypoint"
-         and (s.quest~=-1 or s.source~="waypoint") and t and ink.switchFront==s then
-         local point,owner,epoch,get,has,native,readers=ink.nativeSwitchPoint(r)
-         if not point then return false end
-@@ -9078,18 +9192,48 @@
-     end
-     if not (read and finite(q) and q>0 and ordinary(source) and (q~=s.quest or source~=s.source) and ink.questSource(source)
-         and source~="turn-in" and source~="nearby-turn-in" and call(AT.IsQuestTurnInNavigation,q)==false
--        and t and C_QuestLog==t.log and ink.switchFront==s) then return false end
-+        and t and C_QuestLog==t.log and ink.switchFront==s
-+        and (not clearedPin or source=="selected" and q==clearedPin.quest)) then return false end
-     local a,G,X,Y=pcall(t.next,q)
-     local b,U,V=pcall(t.scoped,q,r.map)
-     local ok,kind,m,x,y=pcall(AT.ClassifyRouteObjectiveMarker,r.map,0,0,a,G,X,Y,b,U,V)
-     if not (ok and kind=="changed" and m==r.map and frac(x,y)) then return false end
-     local current={r=r,p=p,from=scopeQuest,fromSource=selectionSource,pendingScope=true,quest=q,source=source,
-         x=x,y=y,worldBank=s.worldBank,retarget=q==r.quest and (s.retarget or s.oldRetarget),
--        oldRetarget=s.retarget or s.oldRetarget,closedWorld=s.closedWorld}
-+        oldRetarget=s.retarget or s.oldRetarget,closedWorld=s.closedWorld,pinClearQuest=clearedPin}
-     ink.switchFront=current
-     if ink.switchFrontCurrent(current) then return true end
-     ink.switchFront=s
-     return false
-+end
-+function watchedSwitch.ink.rebindPendingPinClearToQuest(s)
-+    local ink=watchedSwitch.ink
-+    local r,p=s and s.r,s and s.p
-+    local t=p and p.atomicInk
-+    if not (not refreshing and s and s.pinOwner and r and finite(r.quest) and r.quest>0 and ink.switchFront==s
-+        and scopeWaypoint and scopeQuest==-1 and selectionSource=="waypoint" and t
-+        and r.maps==C_Map and s.pinHas==r.maps.HasUserWaypoint and s.pinReader==r.maps.GetUserWaypoint
-+        and s.pinEpochReader==AT.GetSignedOverviewPinEpoch and t.stock==C_SuperTrack) then return false end
-+    local owner,epoch=call(s.pinEpochReader)
-+    local q,source=call(r.nav)
-+    local stock=t.stock
-+    if not (ordinary(owner) and owner==nil and finite(epoch) and epoch==s.pinEpoch+1 and finite(q) and q>0
-+        and ordinary(source) and source=="selected" and ordinary(stock) and type(stock)=="table"
-+        and ordinary(stock.GetSuperTrackedQuestID) and type(stock.GetSuperTrackedQuestID)=="function"
-+        and ordinary(stock.IsSuperTrackingQuest) and type(stock.IsSuperTrackingQuest)=="function") then return false end
-+    local proof={quest=q,epoch=epoch,epochReader=s.pinEpochReader,has=s.pinHas,get=s.pinReader,
-+        stock=stock,selected=stock.GetSuperTrackedQuestID,tracking=stock.IsSuperTrackingQuest}
-+    if not ink.advanceSwitchOwner(s,proof) then return false end
-+    -- The normal scope reconciliation still owns the new planner. Only
-+    -- cancel the cleared pin's job and retire its local metric authority.
-+    call(AT.CancelQuestWalking)
-+    painted,currentPath,cursor,projected,currentProjectionMap=nil,nil,nil,nil,nil
-+    arrival,trimSegment,trimFraction,lastWalkAt,lastWalkMap=nil,nil,nil,nil,nil
-+    metadata,worldRetread,travelDetail,measure,mapRoute,distanceSource=nil,nil,nil,nil,nil,nil
-+    autoPaintPending,taskArrivalAt,projectionWaitAt=nil,nil,nil
-+    watchedSwitch.frozenInk=true;routeStatus="loading"
-+    if meter then call(meter.Hide,meter) end
-+    return true
- end
- -- A native getter callback may synchronously bind a newer pin while
- -- the old switch predicate is on the stack. The new receipt still owns
-@@ -9379,9 +9523,14 @@
-     local turnIn=not waypoint and quest and AT.IsQuestTurnInNavigation and AT.IsQuestTurnInNavigation(quest) or false
-     local guide=origin=="guide"
-     if retireChartHold or swSwitch or quest~=scopeQuest or turnIn~=scopeTurnIn or guide~=scopeGuide or waypoint~=scopeWaypoint then
--        if navOK and quest~=scopeQuest and not (turnIn or guide or scopeTurnIn or scopeGuide or scopeWaypoint) then
--            watchedSwitch.ink.captureSwitchFront(old,oldSource,quest,origin)
--        else watchedSwitch.ink.switchFront=nil end
-+        local clearedSwitch=scopeWaypoint and not (waypoint or turnIn or guide) and inkSwitch.switchFront
-+        clearedSwitch=clearedSwitch and clearedSwitch.pinClearQuest and clearedSwitch.quest==quest
-+            and clearedSwitch.source==origin and call(inkSwitch.switchFrontCurrent,clearedSwitch,true)==true and clearedSwitch or nil
-+        if not clearedSwitch then
-+            if navOK and quest~=scopeQuest and not (turnIn or guide or scopeTurnIn or scopeGuide or scopeWaypoint) then
-+                watchedSwitch.ink.captureSwitchFront(old,oldSource,quest,origin)
-+            else watchedSwitch.ink.switchFront=nil end
-+        end
-         watchedSwitch.pending,watchedSwitch.wake,watchedSwitch.list=nil,nil,nil
-         -- Only the exact new native selection can carry its own proof
-         -- through retiring the old quest. Neither the old path nor its
-@@ -9395,6 +9544,9 @@
-         if AT.BeginQuestWalkingScope then AT.BeginQuestWalkingScope(quest,origin=="nearby" and not turnIn)
-         elseif AT.CancelQuestWalking then AT.CancelQuestWalking() end
-         arrival,scopeQuest,scopeTurnIn,scopeGuide,scopeWaypoint,positionLost = nil,quest,turnIn,guide,waypoint,nil
-+        if clearedSwitch and inkSwitch.switchFront==clearedSwitch then
-+            clearedSwitch.pendingScope,clearedSwitch.pinClearQuest=nil,nil
-+        end
-         lastWalkAt,lastWalkMap=nil,nil
-         painted,taskArrivalAt,currentPath=nil,nil,nil
-     elseif exteriorWake and origin~=exteriorWake.source then
-@@ -12623,6 +12775,7 @@
-             -- can preserve the pixels while immediately retiring ownership.
-             local ink=watchedSwitch.ink
-             if ink.rebindPendingNativeSwitch(ink.switchFront) then return end
-+            if ink.rebindPendingPinClearToQuest(ink.switchFront) then return end
-             if watchedSwitch.ink.retirePinForReplacement() then return end
-             stopRoute("native-pin-retired-event")
-             routeStatus="position"
-diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -1225,9 +1225,17 @@
-     return not wanted or not retry or tick>=retry
- end
- function stockChartInk.captionOwns(art,pool,host,tick)
--    local saved=surfaces[host]
--    return art==legend and pool==lines and host==canvas and pool.captionTick==tick
--        and saved and saved[1]==overlay and saved[2]==pool and saved[3]==art
-+    local layer,saved=overlay,surfaces[host]
-+    if not (art==legend and pool==lines and host==canvas and pool.captionTick==tick
-+        and saved and saved[1]==layer and saved[2]==pool and saved[3]==art
-+        and measurable(art) and permitsMeasurement(art,"IsProtected",false)) then return false end
-+    -- Saved Lua membership cannot authorize a native caption reparent.
-+    -- Check the actual ordinary Region parent before caption reads/writes,
-+    -- including hidden empty-world rollback, and recheck local generation.
-+    local read=call(frameMember,art,"GetParent")
-+    return stockChartInk.receipt(read,art,layer) and art==legend and pool==lines and host==canvas
-+        and layer==overlay and pool.captionTick==tick and surfaces[host]==saved
-+        and saved[1]==layer and saved[2]==pool and saved[3]==art
- end
- function stockChartInk.captionMethod(art,key)
-     local ok,fn=pcall(frameMember,art,key)
-@@ -1235,7 +1243,8 @@
- end
- function stockChartInk.captionWrite(art,key,...)
-     local fn=stockChartInk.captionMethod(art,key)
--    if not fn then return false end
-+    local pool,host=lines,canvas
-+    if not (fn and pool and stockChartInk.captionOwns(art,pool,host,pool.captionTick)) then return false end
-     local ok,result=pcall(fn,art,...)
-     return ok and clean(result) and result~=false
- end
-@@ -1336,7 +1345,7 @@
-             r.nqtShown=false
-         end
-     end
--    bank.walkPath,bank.walkQuest,bank.parked,bank.closedPin,bank.privateOutsideView=nil,nil,nil,nil,nil
-+    bank.walkPath,bank.walkQuest,bank.parked,bank.closedPin,bank.privateOutsideView,bank.emptyWorld=nil,nil,nil,nil,nil,nil
-     bank.hiddenSwitchDrain=nil
-     bank.parentPin,bank.childPin,bank.pendingSuffix,bank.guard=nil,nil,nil,nil
-     bank.revoked,bank.drained=true,true
-@@ -1390,7 +1399,7 @@
-                         r.nqtScale,r.nqtStyle,r.nqtX,r.nqtY,r.nqtEndX,r.nqtEndY=nil,nil,nil,nil,nil,nil
-                         r.nqtVertexUnproved=true
-                     end
--                    bank.walkPath,bank.walkQuest,bank.parked,bank.closedPin,bank.privateOutsideView=nil,nil,nil,nil,nil
-+                    bank.walkPath,bank.walkQuest,bank.parked,bank.closedPin,bank.privateOutsideView,bank.emptyWorld=nil,nil,nil,nil,nil,nil
-                     bank.hiddenSwitchDrain=nil
-                     bank.chart,bank.mapHost,bank.canvasHost,bank.artID,bank.chartW,bank.chartH=nil,nil,nil,nil,nil,nil
-                     bank.parentPin,bank.childPin,bank.pendingSuffix,bank.guard,bank.leading,bank.zoomPending=nil,nil,nil,nil,nil,nil
-@@ -1883,6 +1892,75 @@
-             and (not r.CanBeAccessedInContext or stockChartInk.receipt(r.CanBeAccessedInContext,r,true))
-             and stockChartInk.receipt(r.IsProtected,r,false) and stockChartInk.receipt(r.GetParent,r,parent)
-     end
-+    -- A positively empty, previously hidden current-path world bank
-+    -- has no old pixels to retire. It still needs a complete new native
-+    -- draft and same-current minimap receipt before its own layer is
-+    -- made visible; a normal hidden/replaced bank has no such allowance.
-+    local function emptyOwner()
-+        return t.order==old and AT.routeInkPair==t and not t.revoked and not t.published
-+            and bank==lines and host==canvas and layer==overlay and not bank.revoked and not bank.parked
-+            and bank.emptyWorld==path and bank.walkPath==path and bank.walkQuest==t.quest
-+            and bank.mapHost==map and bank.canvasHost==host and bank.chart==id
-+            and owned(layer,host) and chartCurrent()
-+    end
-+    local function emptyCaption()
-+        if not legend then return true end
-+        local art,tick=legend,bank.captionTick
-+        local function current()
-+            return emptyOwner() and stockChartInk.receipt(layer.IsShown,layer,false)
-+                and measurable(art) and stockChartInk.captionOwns(art,bank,host,tick)
-+        end
-+        if not current() then return false end
-+        local matched=stockChartInk.textMatches(art,"")
-+        -- A refused layer reveal can leave the new caption written on
-+        -- this still-hidden, otherwise empty owned bank. Restore only
-+        -- that known local decoration, never reveal it to repair text.
-+        if matched==false and current() then
-+            if not stockChartInk.captionWrite(art,"SetText","") or not current() then return false end
-+            matched=stockChartInk.textMatches(art,"")
-+        end
-+        if matched==true and current() then
-+            bank.captionText,bank.wantText,bank.textRetry="","",nil
-+            return true
-+        end
-+        return false
-+    end
-+    local function emptyArtHidden()
-+        if not emptyOwner() or not stockChartInk.receipt(layer.IsShown,layer,false) then return false end
-+        for _,r in ipairs(bank) do
-+            local g=r.autoTrackGlow
-+            if not (not r.nqtShown and owned(r,layer) and owned(g,layer)
-+                and stockChartInk.receipt(r.IsShown,r,false) and stockChartInk.receipt(g.IsShown,g,false)) then return false end
-+        end
-+        local pin=bank.routeEnd
-+        if pin and not (stockChartInk.routeEndOwned(bank,pin,layer) and stockChartInk.receipt(pin.IsShown,pin,false)) then return false end
-+        return emptyOwner() and stockChartInk.receipt(layer.IsShown,layer,false)
-+    end
-+    if bank.emptyWorld==path and emptyArtHidden() then
-+        if emptyCaption() and emptyArtHidden() then
-+            t.reopenEmptyWorld=true
-+            function t.emptyWorldReady(n)
-+                if n<1 or not emptyOwner() or not stockChartInk.receipt(layer.IsShown,layer,false)
-+                    or not t.ready() then return false end
-+                for i,r in ipairs(bank) do
-+                    local g=r.autoTrackGlow
-+                    if not (owned(r,layer) and owned(g,layer)) then return false end
-+                    if i<=n then
-+                        local width,alpha=call(r.GetThickness,r),call(r.GetAlpha,r)
-+                        local known,vertex=call(AT.ReadRouteLineVertexAlpha,r)
-+                        if not (r.nqtShown and stockChartInk.receipt(r.IsShown,r,true) and stockChartInk.receipt(g.IsShown,g,true)
-+                            and finite(width) and finite(r.nqtScale) and math.abs(width*r.nqtScale-1.65)<=.0001
-+                            and finite(alpha) and alpha>0 and known and vertex~=0
-+                            and pcall(stockChartInk.endpoint,r,"GetStartPoint","TOPLEFT",host,r.nqtX,r.nqtY)
-+                            and pcall(stockChartInk.endpoint,r,"GetEndPoint","TOPLEFT",host,r.nqtEndX,r.nqtEndY)) then return false end
-+                    elseif r.nqtShown or not stockChartInk.receipt(r.IsShown,r,false) or not stockChartInk.receipt(g.IsShown,g,false) then return false end
-+                end
-+                local endPin=bank.routeEnd
-+                if endPin and not (stockChartInk.routeEndOwned(bank,endPin,layer) and stockChartInk.receipt(endPin.IsShown,endPin,false)) then return false end
-+                return emptyOwner() and stockChartInk.receipt(layer.IsShown,layer,false) and t.ready() and emptyOwner()
-+            end
-+        end
-+    end
-     local function editOwns(e)
-         return t.order==old and bank==lines and host==canvas and layer==overlay and not bank.revoked
-             and bank.walkPath==path and old[e.body] and (e.region==e.body or e.region==e.body.autoTrackGlow)
-@@ -1950,6 +2028,8 @@
-             return owned
-         end
-         if bank.parked and ownRollback(layer,host) then call(layer.Hide,layer) end
-+        if t.reopenEmptyWorld and bank.emptyWorld==path and owned(layer,host)
-+            and stockChartInk.receipt(layer.IsShown,layer,true) then call(layer.Hide,layer) end
-         if parkedRemoved then
-             -- These old local regions were retired only while the old
-             -- layer was positively hidden. Restore old membership under
-@@ -1985,6 +2065,7 @@
-         end
-         for i,r in ipairs(old) do bank[i]=r end
-         bank.walkPath,bank.leading,bank.zoomPending=previous,nil,nil
-+        if t.reopenEmptyWorld and emptyArtHidden() then emptyCaption() end
-         stockChartInk.returnOrder(t,bank)
-     end
-     local repairLease
-@@ -2245,7 +2326,7 @@
-         if prior then
-             local bank=prior.bank
-             prior.retired=true
--            bank.walkPath,bank.walkQuest,bank.parked,bank.closedPin,bank.privateOutsideView=nil,nil,nil,nil,nil
-+            bank.walkPath,bank.walkQuest,bank.parked,bank.closedPin,bank.privateOutsideView,bank.emptyWorld=nil,nil,nil,nil,nil,nil
-             bank.parentPin,bank.childPin,bank.pendingSuffix,bank.guard=nil,nil,nil,nil
-             bank.revoked,bank.drained=true,true
-         end
-@@ -2278,7 +2359,7 @@
-     if transient and lines and lines.walkPath and finite(lines.walkQuest)
-         and call(AT.ShouldKeepQuestWorldInk,lines.walkQuest,lines.walkPath,reason=="world-map chart changed")==true
-         and (AT.HasWorldRouteBank(lines.walkPath,lines.walkQuest) or AT.RequiresWorldRouteReplacement(lines.walkQuest)) then return end
--    if lines then lines.parked,lines.walkQuest,lines.pendingSuffix,lines.privateOutsideView,lines.hiddenSwitchDrain=nil,nil,nil,nil,nil end
-+    if lines then lines.parked,lines.walkQuest,lines.pendingSuffix,lines.privateOutsideView,lines.hiddenSwitchDrain,lines.emptyWorld=nil,nil,nil,nil,nil,nil end
-     if AT.routeInkPair then AT.routeInkPair.revoked=true end
-     if lines then
-         if lines.walkPath then
-@@ -6157,6 +6238,91 @@
-     return valid,valid and bank or nil,valid and bank.nativeClosedWorld or nil
+diff --git a/NQT/SmartBuff.lua b/NQT/SmartBuff.lua
+--- a/NQT/SmartBuff.lua
++++ b/NQT/SmartBuff.lua
+@@ -1799,10 +1799,11 @@
+     watcherRestore=restore==true
+     syncBuffScript((reminders or hunter or restore) and watcherHandler or nil)
+     local wanted={
+-        PLAYER_ENTERING_WORLD=reminders or hunter, PLAYER_DEAD=hunter, SPELLS_CHANGED=reminders or hunter,
++        PLAYER_ENTERING_WORLD=reminders or hunter, PLAYER_DEAD=hunter or debuff, PLAYER_ALIVE=debuff, PLAYER_UNGHOST=debuff, SPELLS_CHANGED=reminders or hunter,
+         GROUP_ROSTER_UPDATE=reminders or hunter, UNIT_AURA=reminders or hunter,
+         UNIT_SPELLCAST_SUCCEEDED=hunter, PLAYER_REGEN_ENABLED=reminders or hunter or restore,
+         PLAYER_TARGET_CHANGED=reminders and hunter or debuff and call(InCombatLockdown)==true,
++        UNIT_FLAGS=debuff and call(InCombatLockdown)==true, UNIT_FACTION=debuff and call(InCombatLockdown)==true,
+         UNIT_TARGET=reminders and hunter,
+         PLAYER_REGEN_DISABLED=reminders, UNIT_CONNECTION=reminders, UPDATE_INVENTORY_ALERTS=reminders,
+         UNIT_INVENTORY_CHANGED=reminders, BAG_UPDATE_DELAYED=reminders, PLAYER_EQUIPMENT_CHANGED=reminders,
+@@ -2092,6 +2093,152 @@
+     poison.manualReady,poison.manualX,poison.manualY=spell.name,x,y
  end
  
-+-- A previously certified same-chart world bank may remain physically
-+-- correct when the viewport pans without resizing the underlying art.
-+-- Prove old actual endpoints still lie on the signed chart path and
-+-- within the new positive viewport. OpenMap's same-chart normalized
-+-- transform is read afresh at each old endpoint; a changed projection,
-+-- zoom, art, foreign/opaque host or clipped stroke is not this case.
-+-- This is read-only prior display validation, not a new layout receipt.
-+function stockChartInk.switchPanReceipt(bank,snapshot,map,host,port,kind,api,basis,w,h,u,v,z)
-+    local path=snapshot and snapshot.path
-+    local way=path and path.waypoints
-+    if not (clean(way) and type(way)=="table" and #way>1 and path==bank.walkPath and path.current71542Graph==true and not path.caveLayered
-+        and not bank.sliding and not bank.sizing and finite(w) and finite(h) and w==bank.chartW and h==bank.chartH
-+        and w>0 and h>0 and bank.nativeClipBounds and finite(bank.nativeClipScale)) then return end
-+    for _,pt in ipairs(way) do
-+        if not (clean(pt) and type(pt)=="table" and finite(pt.map) and pt.map==bank.chart and fraction(pt.x,pt.y)) then return end
-+    end
-+    local viewRead=api and api.GetView
-+    local function sample()
-+        if not (bank==lines and map==WorldMapFrame and host==canvas and bank.canvasHost==host
-+            and not bank.revoked and not bank.parked and not bank.sliding and not bank.sizing
-+            and bank.walkPath==path and measurable(map) and measurable(host) and measurable(port)
-+            and call(map.GetMapID,map)==bank.chart and call(host.GetWidth,host)==w and call(host.GetHeight,host)==h
-+            and call(host.GetParent,host)==port and call(port.GetParent,port)==map) then return end
-+        local ok,native,p,k,a,art=pcall(AT.GetNQTVisibleWorldMapSurface,map,bank.chart)
-+        if not (ok and clean(native) and clean(p) and clean(k) and clean(a) and clean(art)
-+            and native==host and p==port and k==kind) then return end
-+        if kind=="stitched" then
-+            if not (basis and a==api and api==basis.api and api.GetView==viewRead and type(viewRead)=="function"
-+                and api.CanvasFromWorldPos==basis.project and api.WorldFromMap==basis.worldFromMap
-+                and api.MapFromWorld==basis.mapFromWorld and C_Map==basis.maps and CreateVector2D==basis.vector
-+                and C_Map.GetWorldPosFromMapPos==basis.forward and finite(art) and art==bank.nativeProviderArt
-+                and call(api.Showing)=="stitched" and call(api.IsStitched)==true) then return end
-+            local x,y,zoom=call(viewRead)
-+            if not (finite(x) and finite(y) and finite(zoom) and x==u and y==v and zoom==z and z==basis.zoom) then return end
-+        elseif kind~="stock" or displayedArt(map)~=bank.artID or not stockChartInk.stockReopen() then return end
-+        local l,b,pw,ph=call(port.GetRect,port)
-+        local cl,cb,cw,ch=call(host.GetRect,host)
-+        local ps,cs=call(port.GetEffectiveScale,port),call(host.GetEffectiveScale,host)
-+        if not (finite(l) and finite(b) and finite(pw) and pw>0 and finite(ph) and ph>0
-+            and finite(cl) and finite(cb) and cw==w and ch==h
-+            and finite(ps) and ps>0 and finite(cs) and cs>0 and math.max(.125,cs/ps)==bank.nativeClipScale) then return end
-+        local left,right=(l*ps-cl*cs)/(w*cs),((l+pw)*ps-cl*cs)/(w*cs)
-+        local top,bottom=((cb+ch)*cs-(b+ph)*ps)/(h*cs),((cb+ch)*cs-b*ps)/(h*cs)
-+        if kind=="stock" then
-+            left,right=math.max(0,left),math.min(1,right)
-+            top,bottom=math.max(0,top),math.min(1,bottom)
-+        end
-+        if right<=left or bottom<=top then return end
-+        return left,right,top,bottom,l,b,pw,ph,cl,cb,ps,cs
-+    end
-+    local l,r,t,b,pl,pb,pw,ph,cl,cb,ps,cs=sample()
-+    if not l then return end
-+    local cursor=1
-+    local function point(x,y)
-+        if not finite(x) or not finite(y) then return false end
-+        x,y=x/w,-y/h
-+        local eps=1e-8
-+        if x<l-eps or x>r+eps or y<t-eps or y>b+eps then return false end
-+        if basis then
-+            local a,c=call(basis.worldFromMap,bank.chart,x,y)
-+            if not finite(a) or not finite(c) then return false end
-+            local X,Y=call(basis.mapFromWorld,bank.chart,a,c)
-+            if not (finite(X) and finite(Y) and math.abs(X-x)<=eps and math.abs(Y-y)<=eps) then return false end
-+        end
-+        -- Logical world strokes are in route order (including trimmed
-+        -- and collinear folded segments). Advance a one-way cursor, not
-+        -- an all-strokes x all-waypoints search.
-+        for i=cursor,#way-1 do
-+            local a,c=way[i],way[i+1]
-+            local dx,dy=c.x-a.x,c.y-a.y
-+            local n=dx*dx+dy*dy
-+            if n>0 then
-+                local f=math.max(0,math.min(1,((x-a.x)*dx+(y-a.y)*dy)/n))
-+                if math.abs(x-a.x-f*dx)<=eps and math.abs(y-a.y-f*dy)<=eps then cursor=i;return true end
-+            end
-+        end
-+        return false
-+    end
-+    local function current()
-+        local L,R,T,B,PL,PB,PW,PH,CL,CB,PS,CS=sample()
-+        return L==l and R==r and T==t and B==b and PL==pl and PB==pb and PW==pw and PH==ph
-+            and CL==cl and CB==cb and PS==ps and CS==cs
-+    end
-+    return point,current
++-- Native 71619 AuraContainer rendering: Blizzard owns aura assignment,
++-- filtering and texture visibility, including secret combat auras. The
++-- addon never reads any AuraButton/texture state, aura IDs or visibility
++-- from this surface. The separate plain host never owns a secure action.
++function poison.nativeRecipient()
++    if call(UnitExists,"player")~=true or call(UnitIsDeadOrGhost,"player")~=false then return end
++    local exists=call(UnitExists,"target")
++    if exists==true then
++        local friendly,dead=call(UnitCanAssist,"player","target"),call(UnitIsDeadOrGhost,"target")
++        if friendly==true and dead==false then return "target" end
++        if friendly~=false and dead~=true then return end
++    elseif exists~=false then return end
++    return "player"
 +end
- function AT.HasVisibleRouteSwitchWorldBank(snapshot,quest,expected)
-     local bank,map,host,layer=lines,WorldMapFrame,canvas,overlay
-     if not (bank and bank.walkQuest==quest and bank.walkPath==snapshot.path
-@@ -6177,13 +6343,19 @@
-     if not (kw and kh and clean(w) and clean(h)
-         and (w==nil or w==bank.chartW) and (h==nil or h==bank.chartH)) then return false end
-     local gap=w==nil or h==nil
-+    local panPoint,panCurrent
-     if bank.stitchedView then
-         local basis=bank.stitchedView
-         if not (kind=="stitched" and api==basis.api and call(api.Showing)=="stitched"
-             and call(api.IsStitched)==true and api.CanvasFromWorldPos==basis.project
-             and api.WorldFromMap==basis.worldFromMap and api.MapFromWorld==basis.mapFromWorld) then return false end
-         local u,v,z=call(api.GetView)
--        if not (finite(u) and finite(v) and finite(z) and u==basis.u and v==basis.v and z==basis.zoom) then return false end
-+        if not (finite(u) and finite(v) and finite(z) and z==basis.zoom) then return false end
-+        if u~=basis.u or v~=basis.v then
-+            if not expected or gap then return false end
-+            panPoint,panCurrent=stockChartInk.switchPanReceipt(bank,snapshot,map,host,port,kind,api,basis,w,h,u,v,z)
-+            if not panPoint then return false end
++function poison.nativeWrite(object,key,...)
++    if not ordinary(object) or not object then return false end
++    local ok,fn=pcall(poison.readField,object,key)
++    if not ok or not ordinary(fn) or type(fn)~="function" then return false end
++    ok,fn=pcall(fn,object,...)
++    return ok and ordinary(fn) and fn~=false
++end
++function poison.nativeGlowHide()
++    local n=poison.nativeGlow
++    if not n then return end
++    if n.visible~=false then
++        if poison.nativeWrite(n.host,"Hide") then n.visible=false else n.visible=nil end
++    end
++    if n.active~=false and n.container then
++        if poison.nativeWrite(n.container,"SetEnabled",false) then n.active=false else n.active=nil end
++    end
++end
++function poison.nativeGlowCreate(types,key)
++    local version,build=call(GetBuildInfo)
++    local styles=poison.field(Enum,"CustomAuraButtonDispelTypeTextureStyle")
++    local preserve=poison.field(styles,"PreserveAsset")
++    if version~="1.60.1" or (build~="71619" and build~=71619)
++        or type(preserve)~="number" or type(CreateColor)~="function"
++        or call(InCombatLockdown)~=false then return end
++    local host=call(CreateFrame,"Frame",nil,UIParent)
++    if not host then return end
++    local n={host=host,active=false}
++    poison.nativeGlow=n
++    if not poison.nativeWrite(host,"Hide") then return end
++    n.visible=false
++    if not poison.nativeWrite(host,"EnableMouse",false) or not poison.nativeWrite(host,"SetFrameStrata","HIGH") then return end
++    local c=call(CreateFrame,"AuraContainer",nil,host,"CustomAuraContainerTemplate")
++    if not c then return end
++    n.container=c;n.active=nil
++    if not poison.nativeWrite(c,"SetEnabled",false) then return end
++    n.active=false
++    if not poison.nativeWrite(c,"SetEditModePreviewEnabled",false)
++        or not poison.nativeWrite(c,"EnableMouse",false) or not poison.nativeWrite(c,"SetAllPoints",host)
++        or not poison.nativeWrite(c,"SetUnit","player") then return end
++    local green=call(CreateColor,.30,1,.16,1)
++    if not green then return end
++    local colors={Magic=green,Curse=green,Bane=green,Disease=green,Poison=green}
++    local initialized=false
++    local function initialize(button)
++        -- This callback is called on allocation, not aura assignment.
++        -- Configure only these ordinary descendant textures before the
++        -- native API adopts them. No script hooks, state reads or later writes.
++        if not poison.nativeWrite(button,"EnableMouse",false)
++            or not poison.nativeWrite(button,"SetAllPoints",c) then return end
++        local sides={
++            {"TOPLEFT",-5,5,"TOPRIGHT",5,5,true},
++            {"BOTTOMLEFT",-5,-5,"BOTTOMRIGHT",5,-5,true},
++            {"TOPLEFT",-5,5,"BOTTOMLEFT",-5,-5,false},
++            {"TOPRIGHT",5,5,"BOTTOMRIGHT",5,-5,false},
++        }
++        for _,edge in ipairs(sides) do
++            local tex=call(button.CreateTexture,button,nil,"OVERLAY")
++            if not tex or not poison.nativeWrite(tex,"SetColorTexture",1,1,1,1)
++                or not poison.nativeWrite(tex,"SetPoint",edge[1],button,edge[1],edge[2],edge[3])
++                or not poison.nativeWrite(tex,"SetPoint",edge[4],button,edge[4],edge[5],edge[6])
++                or not poison.nativeWrite(tex,edge[7] and "SetHeight" or "SetWidth",4)
++                or not poison.nativeWrite(button,"AddDispelTypeTexture",tex,{
++                    style=preserve,showWhenHarmful=true,showWhenHelpful=false,
++                    customDispelColorMap=colors,
++                }) then return end
 +        end
-     else
-         local bounds=bank.nativeClipBounds
-         if not (kind=="stock" and bounds and displayedArt(map)==bank.artID and stockChartInk.stockReopen()) then return false end
-@@ -6201,10 +6373,14 @@
-         else
-             local left,right=math.max(0,(l*ps-cl*cs)/(cw*cs)),math.min(1,((l+pw)*ps-cl*cs)/(cw*cs))
-             local top,bottom=math.max(0,((cb+ch)*cs-(b+ph)*ps)/(ch*cs)),math.min(1,((cb+ch)*cs-b*ps)/(ch*cs))
--            if left~=bounds[1] or right~=bounds[2] or top~=bounds[3] or bottom~=bounds[4] then return false end
++        initialized=true
++    end
++    if not poison.nativeWrite(c,"AddAuraSlot","NQTManualDispel","HARMFUL|RAID",{
++        candidateFilters={includeDispelTypes=types},initializeFrame=initialize,
++    }) or not initialized then return end
++    n.ready=true;n.key=key;n.unit="player"
++    return n
++end
++function poison.nativeGlowSync(force)
++    local combat=call(InCombatLockdown)
++    if not poison.ownerPresent() or not poison.enabled() or not poison.manualReady
++        or not poison.manualID or (combat~=true and combat~=false) then poison.nativeGlowHide();return end
++    local n=poison.nativeGlow
++    if combat==false then
++        poison.nativeGlowHide()
++        local selected=poison.choice(poison)
++        if not selected or selected.id~=poison.manualID or selected.name~=poison.manualReady or not selected.spec then return end
++        local types,key={},tostring(selected.id)
++        for i=2,#selected.spec do types[selected.spec[i]]=true;key=key..":"..selected.spec[i] end
++        if not n then
++            n=poison.nativeGlowCreate(types,key) or poison.nativeGlow
++        elseif not n.ready and not n.retried and n.visible==false and n.active==false
++            and poison.number(n.failedAt) and poison.number(call(GetTime)) and call(GetTime)-n.failedAt>=.5 then
++            -- One bounded ordinary recovery of a cold/refused initialization.
++            -- The first host is hidden and its native events disabled.
++            n.retried=true
++            local retry=poison.nativeGlowCreate(types,key)
++            if poison.nativeGlow~=n then poison.nativeGlow.retried=true end
++            n=retry or poison.nativeGlow
++        end
++        if n and not n.ready and not n.failedAt then n.failedAt=call(GetTime) end
++        if not n or not n.ready then return end
++        if n.key~=key then
++            if not poison.nativeWrite(n.container,"SetAuraSlotCandidateFilters","NQTManualDispel",{includeDispelTypes=types}) then n.owner=nil;return end
++            n.key=key
++        end
++        if n.x~=poison.manualX or n.y~=poison.manualY or n.size~=poison.manualSize then
++            if not poison.nativeWrite(n.host,"ClearAllPoints")
++                or not poison.nativeWrite(n.host,"SetPoint","CENTER",UIParent,"CENTER",poison.manualX,poison.manualY)
++                or not poison.nativeWrite(n.host,"SetSize",poison.manualSize,poison.manualSize) then n.owner=nil;return end
++            n.x,n.y,n.size=poison.manualX,poison.manualY,poison.manualSize
++        end
++        n.owner,n.profile,n.id=AT.char,AT.db,selected.id
++        return
++    end
++    if not n or not n.ready or n.owner~=AT.char or n.profile~=AT.db or n.id~=poison.manualID or not known(n.id) then
++        poison.nativeGlowHide();return
++    end
++    local unit=poison.nativeRecipient()
++    if not unit then poison.nativeGlowHide();return end
++    if n.unit~=unit then
++        if not poison.nativeWrite(n.container,"SetUnit",unit) then poison.nativeGlowHide();n.unit=nil;return end
++        n.unit=unit
++    elseif force and not poison.nativeWrite(n.container,"UpdateAllAuras") then
++        poison.nativeGlowHide();return
++    end
++    if n.active~=true then
++        if not poison.nativeWrite(n.container,"SetEnabled",true) then poison.nativeGlowHide();return end
++        n.active=true
++    end
++    if n.visible~=true then
++        if not poison.nativeWrite(n.host,"Show") then poison.nativeGlowHide();return end
++        n.visible=true
++    end
++end
++
+ -- Public information only. This cannot authorize a cast, determine range,
+ -- claim cooldown readiness or change any secure frame.
+ function poison.combatWarning(owner,profile,changedUnit)
+@@ -2124,7 +2271,7 @@
+     end
+     local function found(unit,spell)
+         if call(UnitExists,unit)~=true then return end
+-        if unit~="player" and (call(UnitCanAssist,"player",unit)~=true or call(UnitIsDeadOrGhost,unit)==true) then return end
++        if unit~="player" and (call(UnitCanAssist,"player",unit)~=true or call(UnitIsDeadOrGhost,unit)~=false) then return end
+         for index=1,80 do
+             if not permitted(unit,index) then return end
+             local aura=call(get,unit,index,filter)
+@@ -2151,7 +2298,9 @@
+         end
+     end
+     if second and second.id==poison.manualID then primary,second=second,primary end
++    local current=poison.nativeRecipient()
+     for _,spell in ipairs({primary,second}) do
++        if current=="target" and found(current,spell) then return end
+         for i=0,n do
+             local unit=i==0 and "player" or (raid and "raid" or "party")..i
+             if found(unit,spell) then return end
+@@ -2162,6 +2311,7 @@
+ 
+ local function refreshDebuffAction(changedUnit)
+     if call(InCombatLockdown)==false then pcall(poison.manualTarget) end
++    poison.nativeGlowSync(false)
+     if not poison.ownerPresent() or not poison.enabled() then
+         poison.preview=nil;poison.owner=nil;poison.profile=nil
+         if poison.frame and poison.frame.moving then poison.frame:StopMovingOrSizing();poison.frame.moving=nil end
+@@ -2478,8 +2628,9 @@
+         if event=="UNIT_AURA" then
+             if not ordinary(unit) or type(unit)~="string" then return end
+             playerAura=unit=="player"
+-            if not playerAura and not (unit:match("^party%d+$") or unit:match("^raid%d+$")) then return end
 -        end
--    end
--    if not full and not (expected and gap) or gap and not expected then return false end
-+            if left~=bounds[1] or right~=bounds[2] or top~=bounds[3] or bottom~=bounds[4] then
-+                if not expected or gap then return false end
-+                panPoint,panCurrent=stockChartInk.switchPanReceipt(bank,snapshot,map,host,port,kind,nil,nil,w,h)
-+                if not panPoint then return false end
++            if not playerAura and unit~="target" and not (unit:match("^party%d+$") or unit:match("^raid%d+$")) then return end
++        end
++        if (event=="UNIT_FLAGS" or event=="UNIT_FACTION") and (not ordinary(unit) or unit~="target") then return end
+         -- These native notifications are subscribed only for the dispel
+         -- action. Power is relevant only to the player's ordinary token;
+         -- all three are already no-ops while combat is positively active.
+@@ -2494,7 +2645,8 @@
+         local hunter=AT.db.enabled~=false and (not enabled or event~="UNIT_AURA" or playerAura)
+             and shortClass()=="HUNTER"
+         if not enabled and not hunter and not (event=="PLAYER_REGEN_ENABLED" and watcherRestore) then return end
+-        if event=="PLAYER_DEAD" then recentAspect=nil;return end
++        if event=="PLAYER_DEAD" then recentAspect=nil;if debuff then channels[1].nativeGlowSync(false) end;return end
++        if event=="PLAYER_ALIVE" or event=="PLAYER_UNGHOST" then if debuff then channels[1].nativeGlowSync(false) end;return end
+         if event=="UNIT_SPELLCAST_SUCCEEDED" then
+             if unit~="player" then return end
+             if shortClass()=="HUNTER" and AT.db.enabled~=false then
+@@ -2508,6 +2660,10 @@
+         end
+         if event=="PLAYER_REGEN_ENABLED" or event=="GROUP_ROSTER_UPDATE" then AT.RefreshSmartBuff();return end
+         if debuff then
++            if (event=="PLAYER_TARGET_CHANGED" or event=="UNIT_FLAGS" or event=="UNIT_FACTION") and call(InCombatLockdown)==true then
++                channels[1].nativeGlowSync(event=="PLAYER_TARGET_CHANGED")
++                refreshPoisonOnly();return
 +            end
-+        end
-+    end
-+    if not full and not (expected and gap) and not panPoint or gap and not expected then return false end
-     local used=0
-     for _,r in ipairs(bank) do
-         if r.nqtShown then
-@@ -6214,13 +6390,15 @@
-                 and math.abs(width*r.nqtScale-1.65)<=.0001 and finite(alpha) and alpha>0
-                 and finite(scale) and scale>0 and known and vertex~=0
-                 and pcall(stockChartInk.endpoint,r,"GetStartPoint","TOPLEFT",host,r.nqtX,r.nqtY)
--                and pcall(stockChartInk.endpoint,r,"GetEndPoint","TOPLEFT",host,r.nqtEndX,r.nqtEndY)) then return false end
-+                and pcall(stockChartInk.endpoint,r,"GetEndPoint","TOPLEFT",host,r.nqtEndX,r.nqtEndY)
-+                and (not panPoint or panPoint(r.nqtX,r.nqtY) and panPoint(r.nqtEndX,r.nqtEndY))) then return false end
-             used=used+1
-         end
-     end
-     local valid=used>0 and bank==lines and map==WorldMapFrame and host==canvas and layer==overlay
-         and bank.walkQuest==quest and bank.walkPath==snapshot.path and not bank.revoked
--        and call(AT.HasWorldRouteBank,snapshot.path,quest)==true
-+        and (not panCurrent or panCurrent()==true) and call(AT.HasWorldRouteBank,snapshot.path,quest)==true
-+        and bank==lines and map==WorldMapFrame and host==canvas and layer==overlay and not bank.revoked
-     return valid,valid and bank or nil
- end
- 
-@@ -6827,7 +7005,7 @@
-                 and stockChartInk.receipt(r.IsShown,r,false) and stockChartInk.receipt(glow.IsShown,glow,false)) then return end
-         end
-         if not current() or not switchTicket.ownerEpochCurrent() then return end
--        bank.walkPath,bank.walkQuest,bank.parked,bank.closedPin,bank.privateOutsideView=nil,nil,nil,nil,nil
-+        bank.walkPath,bank.walkQuest,bank.parked,bank.closedPin,bank.privateOutsideView,bank.emptyWorld=nil,nil,nil,nil,nil,nil
-         bank.parentPin,bank.childPin,bank.pendingSuffix,bank.guard=nil,nil,nil,nil
-         bank.hiddenSwitchDrain=nil;bank.drained=true
-     end
-@@ -7874,6 +8052,12 @@
-         if lines.revoked or transaction.revoked then return end
-     end
-     if transaction and used>0 then
-+        if transaction.reopenEmptyWorld and call(overlay.IsShown,overlay)==false then
-+            if type(transaction.emptyWorldReady)~="function" or not transaction.emptyWorldReady(used)
-+                or not measurable(canvas) or call(canvas.IsVisible,canvas)~=true or not transaction.visible(canvas) then return end
-+            overlay:Show()
-+            if lines.revoked or transaction.revoked then return end
-+        end
-         if (transaction.previousSurface or transaction.reopenHiddenSwitch) and call(overlay.IsShown,overlay)==false then
-             if not transaction.ready() or not measurable(canvas) or call(canvas.IsVisible,canvas)~=true
-                 or not transaction.visible(canvas) then return end
-@@ -7938,6 +8122,8 @@
-     else overlay:Hide() end
-     stockChartInk.retire(used)
-     pcall(stockChartInk.paintRouteEnd,lines,walk and not mute and snapshot.path or nil,used,w,h,turnIn)
-+    lines.emptyWorld=walk and used==0 and snapshot.path.current71542Graph==true and not snapshot.path.caveLayered
-+        and stockChartInk.receipt(overlay.IsShown,overlay,false) and snapshot.path or nil
-     if walk and not mute then pcall(stockChartInk.localInk,overlay,canvas,lines,used,snapshot.path) end
-     if used>0 and pad and pad.commitNativeItemPaint then call(pad.commitNativeItemPaint) end
-     if used>0 and not outsidePort and kind=="selected" and nav==quest and (quest==4290 or quest==3881)
+             if event=="ADDON_RESTRICTION_STATE_CHANGED" then for _,slot in ipairs(channels) do slot.interruptAlert() end end
+             if event=="UNIT_AURA" and call(InCombatLockdown)==true then
+                 if affected(unit) then
 diff --git a/NQT_Database/NQT_Database.toc b/NQT_Database/NQT_Database.toc
 --- a/NQT_Database/NQT_Database.toc
 +++ b/NQT_Database/NQT_Database.toc
@@ -667,8 +246,8 @@ diff --git a/NQT_Database/NQT_Database.toc b/NQT_Database/NQT_Database.toc
  ## Title: Nexus Quest Tools - Database
  ## Notes: Shared quest, item, creature and flight reference data for NQT.
  ## Author: Dennis
--## Version: 1.5.2599
-+## Version: 1.5.2600
+-## Version: 1.5.2600
++## Version: 1.5.2601
  ## DefaultState: enabled
  ## LoadOnDemand: 1
  EscortOfferData.lua
@@ -679,8 +258,8 @@ diff --git a/NQT_Terrain/NQT_Terrain.toc b/NQT_Terrain/NQT_Terrain.toc
  ## Title: Nexus Quest Tools - Terrain
  ## Notes: Native load-on-demand walking terrain and routing evidence.
  ## Author: Dennis
--## Version: 1.5.2599
-+## Version: 1.5.2600
+-## Version: 1.5.2600
++## Version: 1.5.2601
  ## RequiredDep: NQT
  ## DefaultState: enabled
  ## LoadOnDemand: 1

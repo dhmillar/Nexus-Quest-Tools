@@ -1,5 +1,5 @@
-## Nexus Quest Tools 1.5.2600
-- Keep the existing route pair stable across positive ordinary same-quest next-objective transitions, partial credit, native objective identity and legitimate marker changes; retire only incompatible or invalid owners.
-- Fix successor pin/quest transitions when map is closed, delayed native geometry, and restore old compatible world-route ink on clipped viewport/restore and failed native visibility or stale caption operations without displaying incompatible geometry.
-- Preserve native restrictions and actual owner/geometry verification. Offline native fixtures include positive and negative cases on stock world map and OpenMap. Separate inherited stock clip-before-objective three-mini-blank pulse gap remains; world recovery improved and the OpenMap variant resolves. Not a new regression, not claimed fixed. No promise of zero live flashes until owner game testing.
-- Walking, Gatherer, PetBar, QuestHUD, Top10, SmartBuff and all other prior runtime unchanged.
+## Nexus Quest Tools 1.5.2601
+- Smart Debuff adds a Blizzard-native visual-only combat highlight for the existing prearmed direct dispel action. Native aura filtering and display drive the green outline without addon reads of restricted aura identities or native visual state.
+- The cue follows the selected living friendly target, otherwise self when that is the actual armed macro recipient. Unknown recipient or learned-spell state fails closed; ordinary public group advisory remains. No automated targeting, casting, secure action changes during combat, or aggregation of secret party/raid auras.
+- Supports the exact Forever 1.60.1 build 71619 native container; initializes out of combat, retains safe native owner/slot receipts, and handles absent template, partial initialization, owner/target changes, disable/reenable and spell-school changes. Actual in-game confirmation is still required.
+- Routing, Gatherer, PetBar, QuestHUD, Top10 and all other runtime unchanged. Unqualified routing and Gatherer drafts excluded.
