@@ -30227,6 +30227,14 @@ local function update(searchGiverPOI,reopenArt,searchMapPayout,exactQuest,prepar
     end
     return revealed
 end
+    function AT.HasStableGuidePresentation(w)
+        local result=w and w.result
+        local scope=result and result.levelingOfferIdentity
+        local guid,faction=safe(UnitGUID,"player"),safe(UnitFactionGroup,"player")
+        return scope and not result.awaitingPlayer and not result.contextMissing
+            and scope.owner==AT.char and validName(guid) and scope.guid==guid
+            and (faction=="Alliance" or faction=="Horde") and scope.faction==faction
+    end
     function AT.BeginGuideCensus(w,reopenArt,onReady)
         if not (C_Timer and C_Timer.After and coroutine and coroutine.create and debugprofilestop) then return false end
         AT.LevelGuidePartyPreference(w)
@@ -30246,11 +30254,20 @@ end
             cover.note=label(cover,"GameFontNormal","",palette.ink)
             cover.note:SetPoint("CENTER")
         end
+        -- A background census must never replace a coherent visible pane
+        -- with opaque loading artwork. Retain the existing input shield
+        -- until the new snapshot commits; only a cold/changed-owner open
+        -- without a coherent prior result needs the loading artwork.
+        local background=AT.HasStableGuidePresentation(w)
+        cover:SetAlpha(background and 0 or 1)
         cover.note:SetText("Preparing quest and zone rankings...")
         cover:Show()
         local function current()
             if w.openCensus~=ticket then return false end
             if not w:IsShown() or AT.db and AT.db.enabled==false or w.result~=ticket.previous then
+                w.openCensus=nil;cover:Hide();return false
+            end
+            if not onReady and background and AT.DeferGuideFlightRefresh and AT.DeferGuideFlightRefresh(w) then
                 w.openCensus=nil;cover:Hide();return false
             end
             if ticket.owner~=AT.char or ticket.settings~=AT.db or ticket.guid~=safe(UnitGUID,"player")
@@ -30279,6 +30296,11 @@ end
     end
 local function queueRefresh(force,navigationOnly,reopenArt)
     if not guide or not guide:IsShown() or AT.db and AT.db.enabled==false then return end
+    -- A full refresh prompted by a real arrival event owns the pending
+    -- flight replacement, even if it finishes before the landing poll.
+    if not navigationOnly and guide.flightRefresh and safe(UnitOnTaxi,"player")==false then
+        guide.flightRefresh=nil
+    end
     if guide.openCensus then
         if not navigationOnly then guide.openCensus.dirty=true end
         return
@@ -30289,7 +30311,8 @@ local function queueRefresh(force,navigationOnly,reopenArt)
         if full or not guide.result then update(nil,reopenArt) else render() end
         return
     end
-    if not navigationOnly and not (refreshQueued and refreshQueued.full) then
+    local flightDeferred=not navigationOnly and AT.DeferGuideFlightRefresh and AT.DeferGuideFlightRefresh(guide)
+    if not navigationOnly and not flightDeferred and not (refreshQueued and refreshQueued.full) then
         local preview=guide.batchView
         if preview and preview.WithdrawQueuedRecordedWorkPreview then
             preview:WithdrawQueuedRecordedWorkPreview()
@@ -30309,10 +30332,49 @@ local function queueRefresh(force,navigationOnly,reopenArt)
         if refreshQueued~=ticket then return end
         refreshQueued=nil
         if ticket.full or not guide.result then
-            if not ticket.searchGiverPOI and not ticket.searchMapPayout and AT.BeginGuideCensus(guide) then return end
+            if not ticket.searchGiverPOI and not ticket.searchMapPayout then
+                if AT.DeferGuideFlightRefresh and AT.DeferGuideFlightRefresh(guide) then return end
+                if AT.BeginGuideCensus(guide) then return end
+            end
             update(ticket.searchGiverPOI,nil,ticket.searchMapPayout)
         else render() end
     end)
+end
+-- The three comparison/browsing panes are still useful in flight. A
+-- native taxi is not a sequence of new playable quest areas. One scoped
+-- timer remembers the refresh and commits it once after confirmed landing.
+function AT.DeferGuideFlightRefresh(w)
+    if not (w and w:IsShown() and AT.db and AT.db.enabled~=false
+        and AT.HasStableGuidePresentation(w) and C_Timer and C_Timer.After
+        and safe(UnitOnTaxi,"player")==true) then return false end
+    local view=w.batchView
+    if not (view and view:IsShown() and (view.areaMode=="leveling" or view.areaMode=="topZones")
+        or w.mode=="questSearch" and w.questSearchPanel and w.questSearchPanel:IsShown()) then return false end
+    if w.flightRefresh then return true end
+    local token={owner=AT.char,settings=AT.db,guid=safe(UnitGUID,"player"),faction=safe(UnitFactionGroup,"player")}
+    w.flightRefresh=token
+    local function check()
+        if w.flightRefresh~=token then return end
+        if not w:IsShown() or token.owner~=AT.char or token.settings~=AT.db or AT.db.enabled==false
+            or token.guid~=safe(UnitGUID,"player") or token.faction~=safe(UnitFactionGroup,"player") then
+            w.flightRefresh=nil;return
+        end
+        local flying=safe(UnitOnTaxi,"player")
+        if flying==false then
+            w.flightRefresh=nil
+            -- Ordinary arrival notifications can already have scheduled
+            -- or started the same census. Do not dirty that replacement.
+            if not (w.openCensus or refreshQueued and refreshQueued.full) then queueRefresh() end
+        elseif flying==true then
+            token.unknown=nil;C_Timer.After(.75,check)
+        else
+            -- An unreadable API is not affirmative landing evidence.
+            token.unknown=(token.unknown or 0)+1
+            if token.unknown<8 then C_Timer.After(.75,check) else w.flightRefresh=nil end
+        end
+    end
+    C_Timer.After(.75,check)
+    return true
 end
 refreshGuideNavigation=function() queueRefresh(false,true) end
 function AT.RefreshLevelGuide()
@@ -31499,6 +31561,7 @@ end
 function AT.FollowLevelingLocation(self)
     local snap=self.result
     if not snap or self:HasQueuedGuideCensus() or not self:IsShown() then return end
+    if AT.DeferGuideFlightRefresh(self) then return true end
     if AT.RefreshVisibleLevelingPlayerLevel(self) then return true end
     if not positive(snap.level) then return end
     local raw=safe(M and M.GetBestMapForUnit,"player")
@@ -33731,6 +33794,7 @@ local function buildWindow()
         refreshLayout()
     end
     w:SetScript("OnHide",function()
+        w.flightRefresh=nil
         w.openCensus=nil
         if w.censusCover then w.censusCover:Hide() end
         local press=w.dungeonLocationPress
@@ -34260,6 +34324,10 @@ local function buildWindow()
         end
         -- A pin or native tracker change affects ownership and route
         -- controls, not eligibility, objective progress or the catalog.
+        if event=="ZONE_CHANGED" or event=="ZONE_CHANGED_NEW_AREA" or event=="ZONE_CHANGED_INDOORS"
+            or event=="QUEST_POI_UPDATE" then
+            if AT.DeferGuideFlightRefresh(w) then return end
+        end
         if AT.IsLevelingRankLocationEvent(w,event) then return end
         queueRefresh(false,event=="USER_WAYPOINT_UPDATED" or event=="SUPER_TRACKING_CHANGED")
         -- Progress only on the existing payout refresh, not a second read
