@@ -590,6 +590,79 @@ local function learnedValue(item)
         end
     end
 end
+-- One durable directed-route database. Numeric endpoint-only records
+-- remain distinct from fully witnessed chains. During a cold native board
+-- a unique compatible previous complete ride is useful as an explicitly
+-- labelled endpoint estimate, never as evidence of a new exact path.
+function nativeSelection.databaseChain(signature)
+    if type(signature)~="string" then return end
+    local order,seen={},{}
+    for token in signature:gmatch("[^>]+") do
+        local node=tonumber(token)
+        if not id(node) or tostring(node)~=token or seen[node] or #order>=33 then return end
+        seen[node]=true;order[#order+1]=node
+    end
+    if #order>=2 and table.concat(order,">")==signature then return order end
+end
+function nativeSelection.databaseEndpoint(signature)
+    local a,b=signature:match("^endpoint:(%d+)>(%d+)$")
+    if a then return tonumber(a),tonumber(b),nil,0 end
+    local pattern
+    pattern,a,b=signature:match("^endpoint%-([%d>_]+):(%d+)>(%d+)$")
+    if not pattern then return end
+    local order,weight={},0
+    for token in pattern:gmatch("[^>]+") do
+        if #order>=33 then return end
+        if token=="_" then order[#order+1]=token
+        else
+            local node=tonumber(token)
+            if not id(node) or tostring(node)~=token then return end
+            order[#order+1]=node;weight=weight+1
+        end
+    end
+    if #order>=2 and table.concat(order,">")==pattern and order[1]==tonumber(a)
+        and order[#order]==tonumber(b) then return tonumber(a),tonumber(b),order,weight end
+end
+function nativeSelection.databaseCompatible(pattern,chain)
+    if not pattern then return true end
+    if #pattern~=#chain then return false end
+    for i,node in ipairs(pattern) do if node~="_" and node~=chain[i] then return false end end
+    return true
+end
+function nativeSelection.lookupEndpointRide(tr,rows)
+    if not rows or not tr.key or not id(tr.from) or not id(tr.to) then return end
+    local B,F,P,signature=tr.key:match("^(%d+):([^:]+):([01]):(.+)$")
+    if B~=build or F~=tr.side or tonumber(P)~=tr.boost then return end
+    local chain=nativeSelection.databaseChain(signature)
+    local a,b,pattern=nativeSelection.databaseEndpoint(signature)
+    if not chain and (a~=tr.from or b~=tr.to) then return end
+    local selected,rank,ambiguous,otherExact=nil,-1,false,false
+    for key,item in pairs(rows.byRoute) do
+        if type(key)=="string" and key~=tr.key then
+            local bld,side,boost,part=key:match("^(%d+):([^:]+):([01]):(.+)$")
+            if bld==B and side==F and boost==P then
+                local duration=learnedValue(item)
+                local known=duration and nativeSelection.databaseChain(part)
+                if known and known[1]==tr.from and known[#known]==tr.to then
+                    if chain then otherExact=true
+                    elseif nativeSelection.databaseCompatible(pattern,known) then
+                        if selected then ambiguous=true else selected=duration;rank=0 end
+                    end
+                elseif chain and duration then
+                    local from,to,observed,weight=nativeSelection.databaseEndpoint(part)
+                    if from==tr.from and to==tr.to and nativeSelection.databaseCompatible(observed,chain) then
+                        if weight>rank then selected,rank,ambiguous=duration,weight,false
+                        elseif weight==rank then ambiguous=true end
+                    end
+                end
+            end
+        end
+    end
+    -- Without a discriminating route receipt do not choose among actual
+    -- competing observed itineraries. Endpoint samples are never promoted
+    -- into the exact chain key; the next full flight can measure that key.
+    if not ambiguous and not otherExact then return selected end
+end
 local function lookup(tr)
     local rows = tr.key and db(false)
     -- The user's known base times supersede older community/model values.
@@ -611,14 +684,18 @@ local function lookup(tr)
     -- read perk is a useful normalized estimate, not a recorded ride
     -- at the present speed. Never pool unknown rates or directions.
     if currentBuild and rows and (tr.boost==0 or tr.boost==1) and tr.factor then
-        local B,F,P,C=tr.key:match("^(%d+):([^:]+):([01]):(%d[%d>]+)$")
-        if B==build and F==tr.side and tonumber(P)==tr.boost then
+        local B,F,P,C=tr.key:match("^(%d+):([^:]+):([01]):(.+)$")
+        if B==build and F==tr.side and tonumber(P)==tr.boost and C
+            and (C:match("^%d[%d>]+$") or C:match("^endpoint:%d+>%d+$")
+                or C:match("^endpoint%-%d[%d>_]+:%d+>%d+$")) then
             local other=1-tr.boost
             local alternate=learnedValue(rows.byRoute[table.concat({B,F,other,C},":")])
             local converted=alternate and alternate*(tr.boost==1 and 1/1.2 or 1.2)
             if minutes(converted) then return converted,true,nil,"speed-normalized" end
         end
     end
+    local endpoint=nativeSelection.lookupEndpointRide(tr,rows)
+    if minutes(endpoint) then return endpoint,true,nil,"endpoint" end
     if tr.suppliedBase==false then return end
     if tr.pooled and minutes(tr.pooled.seconds) then
         -- Current pooled samples do not report rider speed. A player
@@ -651,7 +728,8 @@ local function lookup(tr)
 end
 
 local function store(tr, elapsed)
-    if not (tr.key and tr.confirmed and not tr.cancelled and not tr.earlyHookChanged and minutes(elapsed)) then return end
+    if not (tr.key and tr.confirmed and not tr.cancelled and not tr.earlyHookChanged and minutes(elapsed))
+        or minutes(tr.suppliedBase) then return end
     -- A positive taxi sample establishes a ride, not its precise start.
     -- A missed control-loss/boarding receipt must never shorten a learned
     -- route or replace an earlier verified duration with a partial one.
@@ -910,10 +988,10 @@ tick=function(_, elapsed, departing)
                 trip.key = trip.side and factor and chain and id(tonumber(build))
                     and table.concat({build, trip.side, boost, chain}, ":") or nil
                 if not trip.key and build=="71619" and trip.suppliedEndpoints==true and trip.booking
-                    and sameBookingOwner(trip.booking) and not trip.modernDisplayOnly and factor and id(trip.from) and id(trip.to)
+                    and sameBookingOwner(trip.booking) and (not trip.modernDisplayOnly or trip.endpointKeyPart) and factor and id(trip.from) and id(trip.to)
                     and trip.from~=trip.to and not chain then
                     trip.endpointOnly=true
-                    trip.key=table.concat({build,trip.side,boost,"endpoint",trip.from..">"..trip.to},":")
+                    trip.key=table.concat({build,trip.side,boost,trip.endpointKeyPart or "endpoint",trip.from..">"..trip.to},":")
                 end
                 local profile = trip.key and trip.profiles and trip.profiles[boost]
                 trip.observed = profile and profile.chain == chain and profile or nil
@@ -932,7 +1010,16 @@ tick=function(_, elapsed, departing)
             end
             trip.profiles, trip.chain = nil, nil
         end
-        if not trip.cancelled then trip.duration, trip.community, trip.observedETA, trip.timingKind = lookup(trip) end
+        if not trip.cancelled then
+            trip.duration, trip.community, trip.observedETA, trip.timingKind = lookup(trip)
+            -- Exact selected numeric endpoints or a complete native path
+            -- with no known database duration are an actual unknown ride,
+            -- not a generic unidentified elapsed-only flight.
+            if not trip.duration and trip.suppliedBase==nil and (trip.key or trip.suppliedEndpoints
+                and trip.booking and sameBookingOwner(trip.booking) and id(trip.from) and id(trip.to)) then
+                trip.suppliedBase=false
+            end
+        end
         pending = nil
     end
     if trip.booking then
@@ -1081,30 +1168,41 @@ function nativeSelection.modernRow(slots,index)
 end
 local function exactObservedChain(slots, originSlot, lastSlot, legs, legRows, modern)
     if modern then
-        -- Every actual native modern hop must explicitly identify both
-        -- numeric chart rows; no missing leg, inferred waypoint, or
-        -- synthetic itinerary receives a duration or learned key.
-        local order,seen={},{}
-        for i=1,legs do
-            local a,ar=ordinaryRead(TaxiGetNodeSlot,lastSlot,i,true)
-            local d,dr=ordinaryRead(TaxiGetNodeSlot,lastSlot,i,false)
-            if not ar or not dr or not id(a) or not id(d)
-                or not nativeSelection.modernRow(slots,a) or not nativeSelection.modernRow(slots,d)
-                or (i==1 and a~=originSlot or i>1 and a~=order[i])
-                or (i==legs and d~=lastSlot or i<legs and slots[d].state==0) then return end
-            order[i],order[i+1]=a,d
+        -- Modern CURRENT/REACHABLE numeric rows independently fix the two
+        -- selected endpoints. Native route ordinals disclose the internal
+        -- nodes twice; bind either ordinary redundant read, and reject any
+        -- positive disagreement, error, opaque, repeated or missing node.
+        local order={[1]=originSlot,[legs+1]=lastSlot}
+        local function bind(index,slot,read)
+            if not read then return false end
+            if slot==nil or slot==0 then return true end
+            if not id(slot) or not nativeSelection.modernRow(slots,slot)
+                or order[index] and order[index]~=slot
+                or index>1 and index<=legs and slots[slot].state==0 then return false end
+            order[index]=slot
+            return true
         end
-        local chain,total={},legRows and 0
-        for i,index in ipairs(order) do
-            local node=slots[index].id
-            if seen[node] then return end
-            seen[node]=true;chain[i]=node
-            if i>1 and total then
-                local from=legRows[chain[i-1]]
-                local seconds=from and from[node]
-                total=minutes(seconds) and total+seconds or nil
+        for i=1,legs do
+            if not bind(i,ordinaryRead(TaxiGetNodeSlot,lastSlot,i,true))
+                or not bind(i+1,ordinaryRead(TaxiGetNodeSlot,lastSlot,i,false)) then return end
+        end
+        local chain,seen,missing={}, {},false
+        local total=legRows and 0
+        for i=1,legs+1 do
+            local slot=order[i]
+            if not slot then missing=true
+            else
+                local node=slots[slot].id
+                if seen[node] then return end
+                seen[node]=true;chain[i]=node
+                if i>1 and total then
+                    local from=legRows[chain[i-1]]
+                    local seconds=from and from[node]
+                    total=minutes(seconds) and total+seconds or nil
+                end
             end
         end
+        if missing then return nil,nil,order end
         return table.concat(chain,">"),total and minutes(total) and total or nil
     end
     local count = safe(NumTaxiNodes)
@@ -1741,8 +1839,16 @@ local function snapshot(opening,expected)
                     if not duplicateNode then
                         dst.observedChain, dst.legEstimate, partial = exactObservedChain(slots, originSlot, slot, n, legRows)
                         if not dst.observedChain and modern then
-                            dst.observedChain,dst.legEstimate=exactObservedChain(slots,originSlot,slot,n,legRows,true)
-                            if dst.observedChain then dst.suppliedEndpoints=true;partial=nil end
+                            dst.observedChain,dst.legEstimate,partial=exactObservedChain(slots,originSlot,slot,n,legRows,true)
+                            if dst.observedChain then dst.suppliedEndpoints=true;partial=nil
+                            elseif partial then
+                                -- Native endpoints and ordinary partial route
+                                -- are valid; the missing interior is not a
+                                -- route. Retain a distinct endpoint estimate
+                                -- identity, including the observed ordinals.
+                                dst.suppliedEndpoints,dst.modernDisplayOnly=true,true
+                                dst.modernRouteOrder,dst.modernRouteCount=partial,n
+                            end
                         end
                         dst.chain = dst.observedChain
                         local pooled = pooledRows and pooledRows[dst.id]
@@ -2033,13 +2139,30 @@ recoverSlots=function(board)
                     board.slots[slot]=dst
                 end
                 local nextProof=fresh.incomplete and fresh.incomplete[slot]
-                if partial==true then request[slot]=nextProof
+                if partial==true then
+                    -- First ordinary positive partial ordinals replace a
+                    -- cold endpoint-only signature; never lose their scope.
+                    if dst.modernDisplayOnly and dst.modernRouteCount then board.slots[slot]=dst end
+                    request[slot]=nextProof
                 elseif type(nextProof)~="table" then request[slot]=nil
                 else
+                    local consistent,complete=true,true
                     for index,value in pairs(partial) do
-                        if nextProof[index]~=value then nextProof=nil;break end
+                        if nextProof[index] and nextProof[index]~=value then consistent=false;break end
+                        if not nextProof[index] then complete=false end
                     end
-                    request[slot]=nextProof
+                    if not consistent then
+                        -- Positively inconsistent ordinals revoke both the
+                        -- old and new partial timing, not the selected label.
+                        dst.suppliedEndpoints,dst.modernDisplayOnly,dst.modernRouteOrder,dst.modernRouteCount=nil,nil,nil,nil
+                        board.slots[slot]=dst
+                        request[slot]=nil
+                    elseif complete then
+                        if dst.modernDisplayOnly and dst.modernRouteCount then board.slots[slot]=dst end
+                        request[slot]=nextProof
+                    else
+                        request[slot]=partial
+                    end
                 end
             end
         end
@@ -2175,6 +2298,49 @@ end
 -- This fallback is limited to the same native board (or its close/status
 -- receipt), a positive selected slot, and strictly noncontradicting
 -- ordinary native reads.  It never fabricates a route from a blind ride.
+-- A cold or partially disclosed modern itinerary can select the numeric
+-- endpoint database, not an exact path. Recheck all ordinary surviving
+-- route ordinals together; a contradiction must retire timing even when
+-- the selected label remains readable.
+function nativeSelection.confirmModernEndpoint(board,slot,dst)
+    local proof=board.booking
+    if not proof or not sameBookingOwner(proof)
+        or not nativeSelection.modernRow(board.slots,proof.masterSlot)
+        or not nativeSelection.modernRow(board.slots,slot) then return false end
+    local chart,ok=ordinaryRead(proof.fallbackReader)
+    if not ok or chart~=nil and chart~=0 and chart~=proof.map then return false end
+    if proof.flightFrame and safe(proof.flightFrame.IsShown,proof.flightFrame)==true then
+        local shown,read=ordinaryRead(proof.mapReader,proof.flightFrame)
+        if not read or shown~=nil and shown~=0 and shown~=proof.map then return false end
+    end
+    local n,read=ordinaryRead(proof.routeCount,slot)
+    if not read then return false end
+    if n==nil or n==0 then return true end
+    if n~=dst.modernRouteCount then return false end
+    local old=dst.modernRouteOrder
+    if not old then return false end
+    local order={}
+    for i,v in pairs(old) do order[i]=v end
+    local function bind(i,v,ok)
+        if not ok then return false end
+        if v==nil or v==0 then return true end
+        local row=id(v) and board.slots[v]
+        if not row or not nativeSelection.modernRow(board.slots,v) or order[i] and order[i]~=v
+            or i>1 and i<=n and row.state==0 then return false end
+        order[i]=v
+        return true
+    end
+    for i=1,n do
+        if not bind(i,ordinaryRead(proof.nodeSlot,slot,i,true))
+            or not bind(i+1,ordinaryRead(proof.nodeSlot,slot,i,false)) then return false end
+    end
+    local seen={}
+    for _,v in pairs(order) do
+        if seen[v] then return false end
+        seen[v]=true
+    end
+    return true
+end
 local function selectedBoard(prior,slot,t,source,status)
     local proof=prior and prior.booking
     local dst=prior and prior.slots[slot]
@@ -2223,10 +2389,7 @@ local function selectedBoard(prior,slot,t,source,status)
     if not endpoint(proof.masterSlot,master,"CURRENT") or not endpoint(slot,dst,"REACHABLE") then return end
     -- A cached exact itinerary remains useful through unavailable leg
     -- queries, but any positively contradictory hop retires the receipt.
-    if dst.modernDisplayOnly then
-        local n,nok=ordinaryRead(proof.routeCount,slot)
-        if not nok or n~=nil and n~=0 then return end
-    end
+    if dst.modernDisplayOnly and not nativeSelection.confirmModernEndpoint(prior,slot,dst) then return end
     if dst.chain then
         local byID,seq={},{}
         for index,row in pairs(prior.slots) do byID[row.id]=index end
@@ -2251,6 +2414,20 @@ local function selectedBoard(prior,slot,t,source,status)
     -- Native close must corroborate this request before any timer is
     -- displayed. A manual close alone never creates a selected route.
     return prior,nil,{at=t,proof=proof,chart=proof.map}
+end
+
+function nativeSelection.endpointKeyPart(dst,slots)
+    if not dst.modernDisplayOnly then return nil end
+    local n=dst.modernRouteCount
+    if not n then return "endpoint" end
+    local order=dst.modernRouteOrder
+    if not order then return end
+    local parts={}
+    for i=1,n+1 do
+        local row=order[i] and slots[order[i]]
+        parts[i]=row and id(row.id) and tostring(row.id) or "_"
+    end
+    return "endpoint-"..table.concat(parts,">")
 end
 
 function nativeSelection.bindSuppliedAtSelection(tr)
@@ -2387,6 +2564,13 @@ local function take(slot)
         if not dst and partialSingleUsable() then return fallback() end
         return waitForRide(t)
     end
+    if dst.modernDisplayOnly and not nativeSelection.confirmModernEndpoint(map,slot,dst) then
+        fallbackOrder=nil
+        -- A conflicting later ordinary/opaque route cannot inherit timing
+        -- from a partial board, but its actual selected station still is
+        -- the destination. This detached row carries no learned identity.
+        dst={id=dst.id,name=dst.name,reachable=true}
+    end
     local side = faction()
     local profiles = observedProfiles(side, map.origin, dst.id)
     local chain = dst.chain
@@ -2414,7 +2598,8 @@ local function take(slot)
     pending = { at=lost or t, from=map.origin, fromName=map.originName, to=dst.id, toName=dst.name,
         side=side, profiles=profiles, chain=chain, pooled=dst.pooled, compatible=dst.compatible, legEstimate=dst.legEstimate,
         requestClock=source,requestTaxi=taxiReader,lostAt=lost,lostClock=lost and source or nil,closing=closing,booking=map.booking,
-        suppliedEndpoints=dst.suppliedEndpoints==true,modernDisplayOnly=dst.modernDisplayOnly==true }
+        suppliedEndpoints=dst.suppliedEndpoints==true,modernDisplayOnly=dst.modernDisplayOnly==true,
+        endpointKeyPart=nativeSelection.endpointKeyPart(dst,map.slots) }
     -- The rich snapshot can have valid endpoints but lack one ordinary
     -- interior row. If the same actual board's independently witnessed
     -- native itinerary is intact, use it without reopening a rejected map.
