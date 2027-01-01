@@ -1,0 +1,29 @@
+actual chart	1340	1671	58	1091	120000	10
+actual chart	750	900	53	577	120000	10
+actual chart	1800	1660	58	1084	120000	10
+PASS	geometry
+PASS	hover
+actual areaHint	
+PASS	subtitle
+actual chart	1340	1671	58	1091	120000	10
+actual chart	750	842	40	538	120000	9
+PASS	compact
+actual chart	1340	1671	58	1091	120000	10
+actual chart	750	842	40	538	120000	9
+PASS	font-tall
+actual chart	1340	1671	58	1091	120000	10
+actual chart	750	842	40	538	120000	9
+PASS	font-unavailable
+PASS	click-scroll
+PASS	other-tooltip
+PASS	capacity-context
+actual unreadable capacity:	Check quest-log space. Confirmed plans and possible quests are labeled separately.	unknown
+PASS	capacity-unknown
+PASS	paginate-last
+PASS	unrelated-tooltip
+actual chart	1340	1671	58	1091	120000	10
+actual chart	750	842	40	538	120000	9
+PASS	opaque-font
+actual chart	1340	1671	58	1091	120000	10
+actual chart	750	842	40	538	120000	9
+PASS	font-136

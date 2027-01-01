@@ -20628,8 +20628,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         comparison.cardColumns=1
         comparison.cardWidth=math.floor((width-(comparison.cardColumns-1)*8)/comparison.cardColumns)
         local gx,tw={3},{comparison.cardWidth}
-        -- Legacy comparison labels retain their exact numeric values for
-        -- the card tooltip; only the total is drawn in its larger field.
+        -- The single chart header describes the current click-to-detail
+        -- view; contextual capacity/rechecking hints remain independent.
         for j=2,#headings do gx[j],tw[j]=3,comparison.cardWidth end
         for j,h in ipairs(comparison.headings) do
             h:SetShown(j==1)
@@ -21152,127 +21152,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 and press.snapshot==w.result and press.owner==AT.char and press.who==characterKey()) then return end
             comparison:OpenZoneDetail(row)
         end)
-        card.hit:SetScript("OnEnter",function(b)
-            if not (GameTooltip and b:IsVisible() and frame.areaMode=="topZones" and row.item==row.area) then return end
-            local v=card.view
-            if not v then return end
-            GameTooltip:SetOwner(b,"ANCHOR_CURSOR")
-            GameTooltip:AddLine(v.name,.98,.83,.54,true)
-            if v.band then GameTooltip:AddLine(v.band,.85,.82,.70,true) end
-            if v.caption~="" then GameTooltip:AddLine(v.caption,.83,.81,.74,true) end
-            GameTooltip:AddLine(("%d confirmed starts · %s reported XP · %s est. XP"):format(v.count,
-                v.reported>0 and rewardNumber(v.reported) or "—",v.estimated>0 and rewardNumber(v.estimated) or "—"),.85,.91,.86,true)
-            if v.unknown>0 then GameTooltip:AddLine(v.unknown.." plan rewards unknown",.92,.77,.56,true) end
-            if v.combat then
-                local o=v.combat
-                GameTooltip:AddLine(("Current quest XP: %s; estimated combat XP: %s"):format(rewardNumber(o.questXP or 0),
-                    (o.killKnown or 0)>0 and rewardNumber(o.killXP or 0) or "Unknown"),.95,.83,.55,true)
-                GameTooltip:AddLine(("Estimated kills: %d · no rested/bonus XP"):format(o.killCount or 0),.85,.84,.75,true)
-                GameTooltip:AddLine("Current eligible outdoor objectives; overlapping creature work counted once (conservative).",.78,.81,.84,true)
-                if (o.killConditional or 0)>0 then GameTooltip:AddLine("Some collection estimates assume each eligible kill has an opened solo loot window.",.92,.77,.56,true) end
-                if (o.killUnknown or 0)>0 then GameTooltip:AddLine(o.killUnknown.." objective estimates unavailable; shown total is a subtotal.",.92,.77,.56,true) end
-                if o.killTimeFloor then GameTooltip:AddLine("Estimated work time includes at least 30 seconds per expected kill.",.76,.76,.76,true) end
-            end
-            local c=v.stats
-            if c and c.zoneTotal then
-                local z=c.zoneTotal
-                if z.centaurChoice~=nil then
-                    GameTooltip:AddLine(z.centaurChoice and ((z.centaurChoice==92 and "Gelkis" or "Magram").." clan plan; rival quests excluded.")
-                        or "Choose a centaur clan to include its quest line. Rival paths are not added together.",.92,.77,.56,true)
-                end
-                local o=z.optimal
-                if o then
-                    GameTooltip:AddLine(("Optimal now: %d quests · %s · %s"):format(o.count,top10XP(o),
-                        o.xpHour and rewardNumber(o.xpHour).." XP/hr" or "Rate unknown"),.53,.93,.68,true)
-                    GameTooltip:AddLine("Current solo-fit, including reachable chains · "..top10Duration(o),.53,.93,.68,true)
-                    if z.untimedTravel and z.untimedTravel.count>0 then
-                        GameTooltip:AddLine(("%d quests · %s with unknown search/travel time; not included in XP/hr."):format(
-                            z.untimedTravel.count,top10XP(z.untimedTravel)),.92,.77,.56,true)
-                    end
-                    if o.arrivalStatus=="here" then
-                        GameTooltip:AddLine("Already in this zone; no inter-zone approach added.",.53,.93,.68,true)
-                    elseif o.arrivalStatus=="approach" then
-                        GameTooltip:AddLine(("Approach estimate %s · %s XP/hr incl. approach"):format(
-                            o.arrivalMinutes>0 and AT.FormatLevelingQuestTime(o.arrivalMinutes):gsub("^Est%. ","") or "0m",rewardNumber(o.arrivalRate)),.53,.93,.68,true)
-                        GameTooltip:AddLine("Direct distance to a recorded eligible starter at walking speed. Terrain, flight and transport may change this; not a route.",.83,.81,.74,true)
-                    elseif o.arrivalStatus=="transfer" then
-                        GameTooltip:AddLine("Different world: transfer time unavailable. Quest rate excludes travel.",.92,.77,.56,true)
-                    elseif o.arrivalStatus=="unknown" then
-                        GameTooltip:AddLine("Approach time unavailable. Quest rate excludes travel.",.92,.77,.56,true)
-                    end
-                    if (o.chainCount or 0)>0 then GameTooltip:AddLine(o.chainCount.." reachable follow-up quests included.",.53,.93,.68,true) end
-                    if (o.prerequisiteCount or 0)>0 then GameTooltip:AddLine(o.prerequisiteCount.." prerequisite quests outside the current zone XP included in time, not XP.",.53,.93,.68,true) end
-                    if (o.feeCopper or 0)>0 then GameTooltip:AddLine(("Required quest fees included: %dg %ds %dc."):format(math.floor(o.feeCopper/10000),math.floor(o.feeCopper/100)%100,o.feeCopper%100),.92,.77,.56,true) end
-                end
-                GameTooltip:AddLine("All remaining quest levels (not used for ranking)",.92,.77,.56,true)
-                GameTooltip:AddLine(("Regular quests: %d · %s"):format(z.outdoor.count,top10XP(z.outdoor)),.53,.87,.72,true)
-                if z.capitalWork and z.capitalWork.count>0 then
-                    GameTooltip:AddLine(("Includes %d capital-linked quests · %s"):format(
-                        z.capitalWork.count,top10XP(z.capitalWork)),.53,.87,.72,true)
-                end
-                GameTooltip:AddLine(("Dungeon quests: %d · %s"):format(z.dungeon.count,top10XP(z.dungeon)),.62,.78,.99,true)
-                local names={}
-                for n in pairs(z.dungeons) do names[#names+1]=n end
-                table.sort(names)
-                for _,n in ipairs(names) do
-                    local g=z.dungeons[n]
-                    GameTooltip:AddLine(("  %s: %d quests · %s · %s"):format(n,g.count,top10XP(g),top10Duration(g)),.75,.83,.95,true)
-                end
-                local t=z.total
-                GameTooltip:AddLine(("All-level quest rewards: %d quests · %s (future combat XP excluded)"):format(t.count,top10XP(t)),.98,.83,.46,true)
-                GameTooltip:AddLine(top10Duration(t)..(t.xpHour and (" · "..rewardNumber(t.xpHour).." XP/hr") or " · XP/hr unavailable"),.98,.83,.46,true)
-                if (t.prerequisiteCount or 0)>0 then
-                    GameTooltip:AddLine(("Includes %d additional prerequisite stages across current and later chains (%s)."):format(t.prerequisiteCount,
-                        AT.FormatLevelingQuestTime(t.prerequisiteMinutes)),.85,.81,.72,true)
-                end
-                if t.prerequisiteTimeUnknown then
-                    GameTooltip:AddLine("Some remaining chain requirements have no complete time estimate.",.85,.81,.72,true)
-                end
-                GameTooltip:AddLine(("%d timed, %d estimated, %d unknown; excludes group queue and shared runs."):format(t.wowhead,t.modeled,t.count-t.timed),.83,.81,.74,true)
-                if t.conditional>0 then GameTooltip:AddLine(t.conditional.." possible quests; availability and prerequisites may vary.",.92,.77,.56,true) end
-                if t.archived>0 then GameTooltip:AddLine(t.archived.." older-build XP estimates.",.92,.77,.56,true) end
-                if t.unknown>0 then GameTooltip:AddLine(t.unknown.." quest XP values unknown; subtotal only.",.92,.77,.56,true) end
-                if o then
-                    local forecast=card.xpComparison
-                    if forecast then
-                        GameTooltip:AddLine("Current "..forecast.start.." · Optimal "..forecast.now.full.." · Overall "..forecast.overall.full,.88,.81,.62,true)
-                        if forecast.now.partial or forecast.overall.partial then
-                            GameTooltip:AddLine("≥ is a lower-bound estimate from the known XP budget; missing rewards or future XP costs may change it.",.92,.77,.56,true)
-                        end
-                    end
-                    for k=1,96,5 do local b=z.bands[k]
-                        if b then GameTooltip:AddLine(("Levels %s: %d quests · %s (%d optimal)"):format(b.label,b.total.count,top10XP(b.total),b.optimal.count),.71,.78,.87,true) end
-                    end
-                end
-                if o and o.rankScore and o.nextLevelCoverage then
-                    GameTooltip:AddLine(("Ranking score %s · %d%% of XP to next level"):format(rewardNumber(math.floor(o.rankScore+.5)),math.floor(o.nextLevelCoverage*100+.5)),.92,.77,.56,true)
-                    GameTooltip:AddLine("Short quest pockets are weighted by how much of the next level they can supply. Known approach costs are applied over that next-level horizon; incomplete travel ranks below comparable approaches.",.79,.79,.73,true)
-                end
-                GameTooltip:AddLine("Current solo-fit XP only. Future, harder and group quests remain in overall totals. Rewards may change as you level.",.79,.79,.73,true)
-                GameTooltip:Show();return
-            end
-            if c and c.starts>0 then
-                GameTooltip:AddLine(("%d possible quests · %s if offered"):format(c.starts,
-                    c.estimated>0 and (rewardNumber(c.estimated).." estimated XP")
-                        or c.unknown<c.starts and "0 known XP" or "XP unknown"),.70,.83,.96,true)
-                if c.followups>0 then GameTooltip:AddLine(c.followups.." follow-up starts",.83,.81,.74,true) end
-            end
-            if c and c.totalCount>0 then
-                GameTooltip:AddLine(v.totalTag..": "..v.amount..(c.totalUnknown>0 and " (partial subtotal)" or ""),.95,.79,.46,true)
-                if c.totalUnknown>0 then GameTooltip:AddLine(c.totalUnknown.." total rewards unknown",.92,.77,.56,true) end
-                if (c.conditionalCount or 0)>0 then
-                    GameTooltip:AddLine(("%d quests with additional reward requirements (%s estimated XP) are not included."):format(
-                        c.conditionalCount,rewardNumber(c.conditionalXP)),.92,.77,.56,true)
-                end
-                if c.archived>0 then GameTooltip:AddLine(c.archived.." older-build reward estimates",.92,.77,.56,true) end
-                if (c.unverifiedGroups or 0)>0 then
-                    GameTooltip:AddLine(c.unverifiedGroups.." group quests excluded while nearby party is unknown.",.92,.77,.56,true)
-                end
-            end
-            GameTooltip:AddLine("Green: quest XP. Blue: estimated XP. Gold: possible XP.",.79,.79,.73,true)
-            GameTooltip:AddLine("Click to open zone breakdown. Quest preview and travel remain separate.",.97,.84,.58,true)
-            GameTooltip:Show()
-        end)
+        -- The complete zone detail is now an intentional click-open modal.
+        -- Keep the hover tint, but don't create the old multi-page tooltip.
+        card.hit:SetScript("OnEnter",nil)
         card.hit:SetScript("OnLeave",function(b)
             if GameTooltip and read(GameTooltip.IsOwned,GameTooltip,b)==true then GameTooltip:Hide() end
         end)
@@ -21286,8 +21168,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         function card:Paint(item,ordinal,refRank,count,reported,estimated,unknown,catalog,level)
             -- Production card entrypoint uses the shared chart layout helper.
-            -- Existing row click/preview, ownership receipts and tooltips
-            -- remain on the original widgets.
+            -- Existing row click/preview and ownership receipts remain
+            -- on the original widgets; the modal contains details.
             AT.PaintTop10ZoneGraph(self,row,item,ordinal,refRank,count,reported,estimated,unknown,catalog,level,
                 comparison.cardWidth,comparison.cardScale,rewardNumber,column,safeTitle,comparison.chartRowHeight)
             self.view={name=safeTitle(item.name) or "Leveling area",
@@ -25961,10 +25843,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or comparisonRanks and #output>0 and (questlogSlots(C_QuestLog,w.result)==0
                     and "Quest log full. Plan ahead; possible quests and XP are not confirmed."
                 or w.result.pickupCapacity=="unknown" and "Check quest-log space. Confirmed plans and possible quests are labeled separately."
-                or next(catalogRanks) and "Ranked by optimal current XP/hour. Overall totals include deferred quests; hover for details."
+                or next(catalogRanks) and "" -- chart header already gives the current click-to-detail instruction
                 or not next(comparisonRanks) and groupComparisons
                     and "Confirmed group offers are shown without a rank for this party choice."
-                or "Plan totals use your party choice. Preview other offers. Active and completed quests are excluded.")
+                or "") -- actual ranked comparison uses the single chart instruction, including held-work XP
             or top and not selected and (w.result.historyLoaded and
                 "Completed and active quests excluded. Scouts are unconfirmed."
                 or "History incomplete. Only confirmed offers count as available.")

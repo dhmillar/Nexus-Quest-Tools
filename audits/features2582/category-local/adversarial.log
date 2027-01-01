@@ -1,0 +1,57 @@
+BRANCH	-  In Progress	999 XP	242
+BRANCH	-  Completed	1k XP	242
+ROW	15	No NPC metadata	999 XP	nil
+ROW	16	Only local POI	1k XP	nil
+PASS initial real categorized HUD header count and exact current reward total
+BRANCH	-  In Progress	999 XP	242
+BRANCH	-  Completed	1k XP	242
+ROW	15	No NPC metadata	999 XP	nil
+ROW	16	Only local POI	1k XP	nil
+PASS initial real categorized HUD header count and exact current reward total
+PASS collapsed category keeps same filtered XP and refreshes known-zero, unknown, native fallback
+BRANCH	-  In Progress	999 XP	242
+BRANCH	-  Completed	1k XP	242
+ROW	15	No NPC metadata	999 XP	nil
+ROW	16	Only local POI	1k XP	nil
+PASS initial real categorized HUD header count and exact current reward total
+BRANCH	-  In Progress	2.2k+ XP	242
+BRANCH	-  Duskwood	— XP	236
+BRANCH	-  Other quests	— XP	236
+BRANCH	-  Stranglethorn Vale	2.2k XP	236
+BRANCH	-  Completed	1k XP	242
+BRANCH	-  Stranglethorn Vale	1k XP	236
+ROW	13	Only in Duskwood		nil
+ROW	14	Uncertain		nil
+ROW	11	A flight to Duskwood		nil
+ROW	12	Acquired in Stranglethorn	1.2k XP	nil
+ROW	15	No NPC metadata	999 XP	nil
+ROW	16	Only local POI	1k XP	nil
+ALLZONES	5	2.2k+ XP
+PASS unique All Zones parent/nested category subtotal, partial known reward, no duplicate native reads
+BRANCH	-  In Progress	999 XP	242
+BRANCH	-  Completed	1k XP	242
+ROW	15	No NPC metadata	999 XP	nil
+ROW	16	Only local POI	1k XP	nil
+PASS initial real categorized HUD header count and exact current reward total
+BRANCH	-  In Progress	999 XP	242
+BRANCH	-  Stranglethorn Vale	999 XP	236
+ROW	15	No NPC metadata	999 XP	nil
+PASS actual text search and Completed dropdown category membership and totals
+BRANCH	-  In Progress	999 XP	242
+BRANCH	-  Completed	1k XP	242
+ROW	15	No NPC metadata	999 XP	nil
+ROW	16	Only local POI	1k XP	nil
+PASS initial real categorized HUD header count and exact current reward total
+BRANCH	-  Recent	1.2k XP	242
+BRANCH	-  In Progress	999 XP	242
+BRANCH	-  Completed	1k XP	242
+ROW	18	Recently accepted remote quest	1.2k XP	nil
+ROW	15	No NPC metadata	999 XP	nil
+ROW	16	Only local POI	1k XP	nil
+PASS native recent quest receipt, no duplicate in In Progress, collapsed subtotal updates
+BRANCH	-  In Progress	999 XP	242
+BRANCH	-  Completed	1k XP	242
+ROW	15	No NPC metadata	999 XP	nil
+ROW	16	Only local POI	1k XP	nil
+PASS initial real categorized HUD header count and exact current reward total
+PASS actual max font/narrow width nested category layout, count and right reward anchors do not overlap

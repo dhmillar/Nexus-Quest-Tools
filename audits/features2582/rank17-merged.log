@@ -1,0 +1,18 @@
+PASS all 17 original native rank lifecycle cases on exact merged V4
+PASS	ordinary
+PASS	native-learn-no-trainer
+PASS	trainer-reopen
+PASS	popup-capacity
+PASS	no-learn
+PASS	different-class
+PASS	spellbook-unreadable-before
+PASS	learn-guild
+PASS	learn-other-class
+PASS	learn-preexisting-higher
+PASS	slot-replaced
+PASS	owner-changed
+PASS	combat-deferred
+PASS	late-spellbook
+PASS	duplicate
+PASS	two-rank-batch
+PASS	popup-static

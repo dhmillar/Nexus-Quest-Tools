@@ -1,0 +1,55 @@
+search	panel	Settings	0	0	1047.8	769.6	
+search	button	X	984.1	19.5	44.2	41.6	X
+search	input	Search	648.7	20.8	318.5	39	route
+search	selected	General	36.4	161.2	180.7	54.6	General
+search	button	Character	36.4	224.9	180.7	54.6	Character
+search	button	Auto Macro	36.4	288.6	180.7	54.6	Auto Macro
+search	button	Nexus Quest	36.4	352.3	180.7	54.6	Nexus Quest
+search	button	Dungeons	36.4	416	180.7	54.6	Dungeons
+search	button	Classes	36.4	479.7	180.7	54.6	Classes
+search	button	Nameplates	36.4	543.4	180.7	54.6	Nameplates
+search	button	Bags	36.4	607.1	180.7	54.6	Bags
+search	button	Dungeon Finder	36.4	670.8	180.7	54.6	Dungeon Finder
+search	results	Results	505.7	66.3	461.5	327.6	8 matching settings  •  1–5
+search	result	Result	517.4	105.3	438.1	50.7	Route Overlays — Gatherer  ›  Gathering
+search	result	Result	517.4	161.2	438.1	50.7	Routing Engine — Nexus Quest  ›  Tracking & Routes
+search	result	Result	517.4	217.1	438.1	50.7	Enable Nexus Quest — Nexus Quest  ›  Tracking & Routes
+search	result	Result	517.4	273	438.1	50.7	Lock Nexus Quest — Nexus Quest  ›  Tracking & Routes
+search	result	Result	517.4	328.9	438.1	50.7	Automatically focus the closest quest — Nexus Quest  ›  Tracking & Routes
+search	check	Enable Nexus Quest Tools	287.3	237.9	39	39	Enable Nexus Quest Tools
+search	setting	Update to Highest Rank Spells	653.9	237.9	318.5	41.6	Update to Highest Rank Spells
+search	check	Enable Nearby Services Window	287.3	341.9	39	39	Enable Nearby Services Window
+search	slider	Nearby Services scale	291.2	421.2	286	14.3	Nearby Services scale
+search	slider	Background opacity	653.9	421.2	286	14.3	Background opacity
+search	check	Dock Nearby Services to screen edge	287.3	466.7	39	39	Dock Nearby Services to screen edge
+search	check	Replace XP Bar	287.3	566.8	39	39	Replace XP Bar
+search	check	Invert Text Position	653.9	566.8	39	39	Invert Text Position
+search	slider	XP bar width	291.2	643.5	286	14.3	XP bar width
+search	slider	XP bar height	653.9	643.5	286	14.3	XP bar height
+search	slider	XP bar scale	291.2	708.5	286	14.3	XP bar scale
+matched	panel	Settings	0	0	1047.8	769.6	
+matched	button	X	984.1	19.5	44.2	41.6	X
+matched	input	Search	648.7	20.8	318.5	39	Route Overlays
+matched	button	Character	36.4	166.4	180.7	54.6	Character
+matched	button	Auto Macro	36.4	230.1	180.7	54.6	Auto Macro
+matched	button	Nexus Quest	36.4	293.8	180.7	54.6	Nexus Quest
+matched	button	Dungeons	36.4	357.5	180.7	54.6	Dungeons
+matched	button	Classes	36.4	421.2	180.7	54.6	Classes
+matched	button	Nameplates	36.4	484.9	180.7	54.6	Nameplates
+matched	button	Bags	36.4	548.6	180.7	54.6	Bags
+matched	button	Dungeon Finder	36.4	612.3	180.7	54.6	Dungeon Finder
+matched	selected	Gatherer	36.4	676	180.7	54.6	Gatherer
+matched	highlight	Match	648.7	150.8	328.9	39.052	Route Overlays
+matched	check	Enable Gatherer	282.1	156	39	39	Enable Gatherer
+matched	check	Route Overlays	653.9	156	39	39	Route Overlays
+matched	setting	Bouncing arrow	286	248.3	217.1	59.8	Bouncing arrow
+matched	setting	Circle	520	248.3	217.1	59.8	Circle
+matched	setting	Triangle	754	248.3	217.1	59.8	Triangle
+matched	setting	Arrow color	286	314.6	217.1	41.6	Arrow color
+matched	setting	Circle color	520	314.6	217.1	41.6	Circle color
+matched	setting	Triangle color	754	314.6	217.1	41.6	Triangle color
+matched	slider	Marker size	286	392.6	305.5	14.3	Marker size
+matched	slider	Vertical position	652.6	392.6	305.5	14.3	Vertical position
+matched	check	Also highlight active quest objects	651.3	456.3	39	39	Also highlight active quest objects
+matched	check	Also highlight lootable objects	651.3	497.9	39	39	Also highlight lootable objects
+matched	check	Request native object feed	651.3	539.5	39	39	Request native object feed

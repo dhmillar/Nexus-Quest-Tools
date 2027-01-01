@@ -1,0 +1,27 @@
+nqt-cloud-workday-629/lua-5.1.5/src/lua: nqt-settings-search-independent/tests/public.lua:227: duplicate Preview / Move controls cannot be distinguished by visible breadcrumb
+stack traceback:
+	[C]: in function 'assert'
+	nqt-settings-search-independent/tests/public.lua:227: in main chunk
+	[C]: ?
+PREVIEW	Preview / Move	Classes  ›  Smart Buff	Show a sample Smart Buff reminder. Drag it where you want it, then click Done Moving.
+PREVIEW	Preview / Move	Classes  ›  Smart Buff	Drag the dispel icon in preview, then click Done Moving. Leave combat to move or resize.
+PREVIEW	Preview / Move	Classes  ›  Hunter	Show a sample deadzone warning. Drag it where you want it, then click Done Moving.
+PREVIEW	Preview / Move	Classes  ›  Hunter	Show and drag the ammo icon. Its position is saved when you release it.
+nqt-cloud-workday-629/lua-5.1.5/src/lua: nqt-settings-search-independent/tests/public.lua:235: actual visible Friendly dispels card title absent from index and search
+stack traceback:
+	[C]: in function 'assert'
+	nqt-settings-search-independent/tests/public.lua:235: in main chunk
+	[C]: ?
+SECTION	0	0
+nqt-cloud-workday-629/lua-5.1.5/src/lua: nqt-settings-search-independent/tests/public.lua:253: recycled result still displays different setting tooltip
+stack traceback:
+	[C]: in function 'assert'
+	nqt-settings-search-independent/tests/public.lua:253: in main chunk
+	[C]: ?
+RECYCLED	Show %	Show Weapon Skill	Show %	true
+nqt-cloud-workday-629/lua-5.1.5/src/lua: nqt-settings-search-independent/tests/public.lua:277: result advertises false current choice
+stack traceback:
+	[C]: in function 'assert'
+	nqt-settings-search-independent/tests/public.lua:277: in main chunk
+	[C]: ?
+DYNAMIC	Smart Buff aspect: Hawk	Smart Buff aspect: Beast

@@ -483,11 +483,11 @@ local function inventory()
             end
         end
     end
-    return {owner=owner,classID=classID,rows=rows,direct=direct,matched=matched}
+    return {owner=owner,classID=classID,rows=rows,direct=direct,matched=matched,profile=AT.db,character=AT.char}
 end
 local function sameOwner(state)
     local owner,classID=identity()
-    return not unavailable() and owner==state.owner and classID==state.classID
+    return not unavailable() and owner==state.owner and classID==state.classID and state.profile==AT.db and state.character==AT.char
 end
 local function cursor()
     local ok,kind,index,source,spellID,base=call(GetCursorInfo)
@@ -524,12 +524,13 @@ local function transfer(state,row,from,to)
     if actual==from and held(to) and sameOwner(state) then dropOwned(to) end
     return false,cursor()~="empty",actual~=from
 end
-local applying,trainerBefore,pending,prompt
+local applying,trainerBefore,pending,prompt,trainerOpen
+local noticeScope,noticeRows=nil,{}
 local generation=0
 local POPUP="NQT_CONFIRM_TRAINED_SPELL_RANK"
 local function cancel()
     generation=generation+1
-    trainerBefore,pending,prompt=nil,nil,nil
+    trainerBefore,pending,prompt,trainerOpen=nil,nil,nil,nil
     if type(StaticPopup_Hide)=="function" then call(StaticPopup_Hide,POPUP) end
 end
 local function apply(state,approved)
@@ -586,7 +587,7 @@ function AT.UpdateHighestRankSpells()
     local why=unavailable()
     if why then say(why);return end
     if cursor()~="empty" then say("Clear your cursor first. No spells were replaced.");return end
-    if trainerBefore then say("Close the trainer before updating your action bars.");return end
+    if trainerOpen then say("Close the trainer before updating your action bars.");return end
     cancel()
     local state=inventory()
     if not state then say("The game could not read your player action bars.");return end
@@ -601,67 +602,120 @@ function AT.UpdateHighestRankSpells()
 end
 function AT.CancelTrainerRankPrompt() cancel() end
 
--- Observe the actual trainer visit and compare the before/after list.
--- Learning may arrive a little after the window closes. Only new higher
--- choices for the same existing slot trigger an offer. Never act on a
--- spell event or timer, and do not suggest existing downranks merely
--- because the trainer was opened.
-local function offer(receipt)
-    if pending~=receipt or receipt.token~=generation or not enabled() then return end
-    if value(InCombatLockdown)==true then receipt.combat=true;return end
-    if not sameOwner(receipt.before) then pending=nil;return end
-    local after=inventory()
-    if not after then return end
-    local proposed,count={},0
-    for slot,new in pairs(after.rows) do
-        local old=receipt.before.rows[slot]
-        if old and old.from==new.from and new.targetRank>old.targetRank and new.targetRank>new.rank then
-            proposed[slot]=new;count=count+1
-        end
-    end
-    if count==0 then return end
-    pending=nil
-    prompt={state=after,rows=proposed,token=generation}
-    local dialog=value(StaticPopup_Show,POPUP,("%d action-bar slot%s can use newly learned higher ranks. Update them now?"):format(count,count==1 and "" or "s"),nil,prompt)
-    if not dialog then prompt=nil end
+-- Observe native learned-spell events and the trainer visit without replacing bars on a timer.
+local function now()
+ local t=value(GetTime);if type(t)=="number" and t>=0 and t<math.huge then return t end
 end
-local function queue(receipt,delay)
-    call(C_Timer.After,delay,function() offer(receipt) end)
+local function scope()
+ local owner,classID=identity();if owner then return {owner=owner,classID=classID,profile=AT.db,character=AT.char} end
+end
+local function sameScope(s)
+ local owner,classID=identity();return enabled() and s and owner==s.owner and classID==s.classID and s.profile==AT.db and s.character==AT.char
+end
+local function active(r)
+ local t=now();return r and pending==r and r.token==generation and t and t>=r.at and t-r.at<=120 and sameScope(r.scope)
+end
+local function receipt(before)
+ local s,t=scope(),now();if not s or not t then return end
+ if not active(pending) then pending={before=before,scope=s,at=t,token=generation,learned={},carried={},serial=0}
+ end
+ return pending
+end
+local function carryPrompt()
+ local p=prompt;if not p then return end
+ local t=now()
+ if t and p.at and t>=p.at and t-p.at<=30 and p.token==generation and sameScope(p.state) then
+  local r=receipt(nil)
+  if r then
+   for slot,row in pairs(p.rows) do
+    local expires=row.noticeExpiry or p.at+30
+    if t<=expires then r.carried[slot]={from=row.from,to=row.to,expires=expires} end
+   end
+  end
+ end
+ prompt=nil;if type(StaticPopup_Hide)=="function" then call(StaticPopup_Hide,POPUP) end
+end
+local function offer(r)
+ if not active(r) or trainerOpen or prompt then return end
+ if value(InCombatLockdown)==true then r.combat=true;return end
+ if not sameOwner(r.scope) then return end
+ local after=inventory();if not after then return end
+ local t=now();if not t then return end
+ local proposed,count={},0
+ for slot,new in pairs(after.rows) do
+  local old=r.before and r.before.rows[slot];local learned=r.learned[slot]
+  local baseline=old and old.from==new.from and new.targetRank>old.targetRank
+  local witnessed=learned and learned.from==new.from and learned.to==new.to and (not old or old.from~=new.from or new.targetRank>old.targetRank)
+  local carry=r.carried[slot]
+  local prior=carry and t<=carry.expires and carry.from==new.from and carry.to==new.to
+  if new.targetRank>new.rank and (baseline or witnessed or prior) then
+   new.noticeExpiry=(baseline or witnessed) and t+30 or carry.expires
+   proposed[slot]=new;count=count+1
+  end
+ end
+ if count==0 then return end
+ local p={state=after,rows=proposed,token=generation,at=t};prompt=p
+ local dialog=value(StaticPopup_Show,POPUP,nil,nil,p)
+ if dialog and prompt==p then
+ local t=now()
+ if t then
+  if not sameScope(noticeScope) then noticeScope,noticeRows=scope(),{} end
+  for slot,row in pairs(proposed) do noticeRows[slot]={from=row.from,to=row.to,at=t} end
+ end
+ pending=nil
+elseif prompt==p then prompt=nil end
+end
+local function arm(r)
+ if not active(r) then return end
+ r.serial=r.serial+1;local serial=r.serial
+ for _,delay in ipairs({.15,1,2,4,7}) do call(C_Timer.After,delay,function() if active(r) and r.serial==serial then offer(r) end end) end
+ call(C_Timer.After,8,function() if pending==r and r.serial==serial and not r.combat and not trainerOpen then pending=nil end end)
+ call(C_Timer.After,120,function() if pending==r and r.serial==serial then pending=nil end end)
+end
+local function learnedSpell(number,skill,guild)
+ if not ordinary(number) or not id(number) or not ordinary(skill) or not integer(skill,1,4096) or not ordinary(guild) or guild~=false or not enabled() then return end
+ local s=scope();if not s then return end
+ local families=catalog(s.classID);local rank=families[number];if not rank or rank.rank<=1 then return end
+ local t=now();local previous=sameScope(noticeScope) and noticeRows or {}
+ local hits={}
+ for slot=1,180 do if slotAllowed(slot) then local from=actionID(slot);local old=from and families[from];local shown=previous[slot]
+if old and old.family==rank.family and old.rank<rank.rank and not (shown and t and t>=shown.at and t-shown.at<=30 and shown.from==from and shown.to==number) then hits[slot]=from end end end
+ if not next(hits) or not sameScope(s) then return end
+ if prompt then
+  local changed=false;for slot,from in pairs(hits) do local old=prompt.rows[slot];if not old or old.from~=from or old.targetRank<rank.rank then changed=true;break end end
+  if not changed then return end
+  carryPrompt()
+ end
+ local r=receipt(trainerBefore);if not r then return end
+ for slot,from in pairs(hits) do local old=r.learned[slot];if not old or old.from~=from or rank.rank>old.rank then r.learned[slot]={from=from,to=number,rank=rank.rank} end end
+ if not trainerOpen then arm(r) end
 end
 StaticPopupDialogs[POPUP]={
-    text="%s",button1=YES or "Yes",button2=NO or "No",timeout=30,hideOnEscape=true,whileDead=false,
-    OnAccept=function(_,a)
-        if not a or prompt~=a or a.token~=generation then return end
-        prompt=nil
-        apply(a.state,a.rows)
-    end,
-    OnCancel=function(_,a)if prompt==a then prompt=nil end end,
-    OnHide=function(_,a)if prompt==a then prompt=nil end end,
+ text="You learned higher spell ranks. Update your action bars?",button1=YES or "Yes",button2=NO or "No",timeout=30,hideOnEscape=true,whileDead=false,
+ OnAccept=function(_,a)
+  if not a or prompt~=a or a.token~=generation then return end
+  local t=now();local approved={}
+  if t and ordinary(a.at) and type(a.at)=="number" and t>=a.at then
+   for slot,row in pairs(a.rows) do
+    local expiry=row.noticeExpiry
+    if ordinary(expiry) and type(expiry)=="number" and expiry<math.huge and t<=expiry then approved[slot]=row end
+   end
+  end
+  prompt=nil;apply(a.state,approved)
+ end,
+ OnCancel=function(_,a)if prompt==a then prompt=nil end end,
+ OnHide=function(_,a)if prompt==a then prompt=nil end end,
 }
 local frame=CreateFrame("Frame")
-for _,event in ipairs({"TRAINER_SHOW","TRAINER_CLOSED","PLAYER_REGEN_ENABLED","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD",
-    "ACTIVE_TALENT_GROUP_CHANGED","PLAYER_SPECIALIZATION_CHANGED","ACTIVE_PLAYER_SPECIALIZATION_CHANGED"}) do
-    call(frame.RegisterEvent,frame,event)
-end
-frame:SetScript("OnEvent",function(_,event,unit)
-    if not enabled() then cancel();return end
-    if event=="TRAINER_SHOW" then
-        if trainerBefore then return end
-        cancel()
-        trainerBefore=inventory()
-    elseif event=="TRAINER_CLOSED" then
-        local before=trainerBefore
-        trainerBefore=nil
-        if not before then return end
-        local r={before=before,token=generation}
-        pending=r
-        for _,delay in ipairs({1,2,4,7}) do queue(r,delay) end
-        call(C_Timer.After,8,function() if pending==r and not r.combat then pending=nil end end)
-        call(C_Timer.After,120,function() if pending==r then pending=nil end end)
-    elseif event=="PLAYER_REGEN_ENABLED" then
-        local r=pending
-        if r and r.combat then r.combat=nil;queue(r,1);queue(r,3);call(C_Timer.After,4,function() if pending==r then pending=nil end end) end
-    elseif event~="PLAYER_SPECIALIZATION_CHANGED" or unit==nil or unit=="player" then
-        cancel()
-    end
+for _,event in ipairs({"TRAINER_SHOW","TRAINER_CLOSED","LEARNED_SPELL_IN_SKILL_LINE","PLAYER_REGEN_ENABLED","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","ACTIVE_TALENT_GROUP_CHANGED","PLAYER_SPECIALIZATION_CHANGED","ACTIVE_PLAYER_SPECIALIZATION_CHANGED"}) do call(frame.RegisterEvent,frame,event) end
+frame:SetScript("OnEvent",function(_,event,unit,skill,guild)
+ if not enabled() then cancel();return end
+ if event=="TRAINER_SHOW" then
+  if trainerOpen then return end;if prompt then carryPrompt() end;if not active(pending) then cancel() end;trainerOpen=true;trainerBefore=inventory()
+ elseif event=="TRAINER_CLOSED" then
+  if not trainerOpen then return end;local before=trainerBefore;trainerBefore,trainerOpen=nil,nil
+  if not before and not active(pending) then return end;local r=receipt(before);if r then arm(r) end
+ elseif event=="LEARNED_SPELL_IN_SKILL_LINE" then learnedSpell(unit,skill,guild)
+ elseif event=="PLAYER_REGEN_ENABLED" then local r=pending;if active(r) and r.combat then r.combat=nil;arm(r) end
+ elseif event~="PLAYER_SPECIALIZATION_CHANGED" or unit==nil or unit=="player" then cancel() end
 end)

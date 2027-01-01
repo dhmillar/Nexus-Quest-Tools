@@ -1,0 +1,19 @@
+PASS independent held-subtitle.lua 
+PASS independent tall-font.lua 
+PASS independent fresh-public.lua mixed
+PASS independent fresh-public.lua hover-cycle
+PASS independent fresh-public.lua stale-press
+PASS independent fresh-public.lua capacity
+PASS independent exact frozen chart model/membership/axis labels/lengths after 20 area events, zero rebuild/terrain
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+actual held-only Top10 hint	
+actual chart heading	Ranked by leveling fit  •  Current quest + monster XP  •  Click a zone for itemized details
+PASS held-only chart has no stale contradictory subtitle
+actual metrics-alignment	10	58	1671
+actual metrics-alignment	9	40	842
+PASS actual native 1.33x glyph-line heights at standard and compact effective scale
+PASS mixed covered/partial/unknown rows align using the same axis at two viewport sizes	3	7
+PASS 50 graph-row hover cycles quiet, unrelated tooltip not altered, actual explicit preview filter tooltips still show/hide	4
+PASS stale chart press after genuine native census replacement rejected; deliberate fresh click opens correct exact detail
+actual unknown capacity hint	Check quest-log space. Confirmed plans and possible quests are labeled separately.
+PASS actual capacity-full and unknown-capacity contextual hints survive while redundant hover instruction removed

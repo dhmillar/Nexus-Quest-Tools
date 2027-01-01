@@ -1,0 +1,80 @@
+RED: frozen build has no native Nexus-specific sharing intent or acceptance
+O:294:100000.1:Player-1-BBBB:Player-1-AAAA
+PASS primary attempts=1 accepted=1
+positive lifecycle
+PASS default off
+PASS primary attempts=1 accepted=1
+PASS native-first attempts=1 accepted=1
+PASS multiple attempts=2 accepted=2
+PASS cold-ui attempts=1 accepted=1
+PASS settings-on attempts=1 accepted=1
+1 remote identity and exact recipient
+PASS message-only attempts=0 accepted=0
+PASS native-only attempts=0 accepted=0
+PASS wrong-quest attempts=0 accepted=0
+PASS wrong-guid attempts=0 accepted=0
+PASS wrong-sender attempts=0 accepted=0
+PASS wrong-channel attempts=0 accepted=0
+PASS wrong-prefix attempts=0 accepted=0
+PASS wrong-recipient attempts=0 accepted=0
+2 native invitation permission and exception gates
+PASS npc attempts=0 accepted=0
+PASS wrong-native-actor attempts=0 accepted=0
+PASS native-player-unknown attempts=0 accepted=0
+PASS group-start attempts=0 accepted=0
+PASS item-offer attempts=0 accepted=0
+PASS item-interleave attempts=0 accepted=0
+PASS opaque-item-interleave attempts=0 accepted=0
+PASS item-interleave-replay attempts=0 accepted=0
+PASS item-then-new-intent attempts=1 accepted=1
+PASS pvp attempts=0 accepted=0
+PASS escort attempts=0 accepted=0
+PASS unclassified attempts=0 accepted=0
+PASS full-log attempts=0 accepted=0
+PASS protected attempts=0 accepted=0
+PASS forbidden attempts=0 accepted=0
+PASS native-block attempts=1 accepted=0
+PASS native-auto-frame attempts=0 accepted=0
+PASS native-auto-frame-opaque attempts=0 accepted=0
+PASS native-fade attempts=1 accepted=1
+PASS native-fade-long attempts=1 accepted=1
+PASS native-fade-permanent attempts=0 accepted=0
+PASS native-disabled attempts=0 accepted=0
+3 short-lived lifecycle and replay
+PASS combat attempts=0 accepted=0
+PASS combat-transition attempts=0 accepted=0
+PASS off-transition attempts=0 accepted=0
+PASS roster-replaced attempts=0 accepted=0
+PASS cancel attempts=0 accepted=0
+PASS stale attempts=0 accepted=0
+PASS old-native attempts=0 accepted=0
+PASS closed attempts=0 accepted=0
+PASS intent-replay attempts=0 accepted=0
+PASS cancel-roster-replay attempts=0 accepted=0
+PASS cancel-toggle-replay attempts=0 accepted=0
+PASS cancel-loading-replay attempts=0 accepted=0
+PASS accepted-roster-replay attempts=1 accepted=1
+PASS temporary-no-roster-replay attempts=0 accepted=0
+PASS fresh-after-cancel attempts=1 accepted=1
+PASS replay-saturation attempts=1 accepted=1
+4 restricted or replaced native providers and timer
+PASS secret attempts=0 accepted=0
+PASS opaque-id attempts=0 accepted=0
+PASS changed-id attempts=0 accepted=0
+PASS changed-actor attempts=0 accepted=0
+PASS changed-accept attempts=0 accepted=0
+PASS reentrant-actor attempts=0 accepted=0
+PASS unavailable-timer attempts=0 accepted=0
+PASS immediate-timer attempts=0 accepted=0
+5 user sender native refusal and restriction
+O:294:100000.1:Player-1-BBBB:Player-1-AAAA
+PASS restricted sender no intent
+GREEN 70 positive/adversarial checks after baseline red; synthetic native adapter only
+Nexus Quest: Tried to share 1 quest. Party members must accept in WoW.
+PASS actual public Nexus sender UI	bulk	O:12:100120.1:Player-1-AAAA:Player-1-BBBB
+PASS actual public Nexus sender UI	menu	O:12:100120.1:Player-1-AAAA:Player-1-BBBB
+Nexus Quest: WoW blocked a share; the rest of the batch was stopped (0 attempted).
+PASS actual public Nexus sender UI	blocked	O:12:100120.1:Player-1-AAAA:Player-1-BBBB | C:12:100120.1:Player-1-AAAA:Player-1-BBBB
+PASS actual Nexus Quest settings checkbox and immediate refresh at	1920	1080
+PASS actual Nexus Quest settings checkbox and immediate refresh at	1366	768
+PASS actual Nexus Quest settings checkbox and immediate refresh at	1280	720

@@ -1,0 +1,73 @@
+panel	0	0	896	730		0.035	0.055	0.068	12
+top	0	0	896	62		0.11	0.18	0.21	12
+rule	0	60	896	2		0.7	0.52	0.26	12
+title	18	7	776	28	Desolace  •  Zone details				22
+subtitle	18	35	776	20	Level 30–40  •  Partial estimate • missing objective or reward data				13
+track	885	230	5	453		0.11	0.18	0.2	12
+thumb	885	230	5	48.002105263158		0.67	0.82	0.78	12
+foot	15	698	736	20	95 detail rows  •  Scroll 0%				12
+close	806	16	76	26					12
+closecaption	806	16	76	26	Close				13
+preview	764	694	118	26					12
+previewcaption	764	694	118	26	Quest preview				13
+jump1	15	200	105	22					12
+jump1caption	15	200	105	22	Overview				13
+jump2	127	200	105	22					12
+jump2caption	127	200	105	22	Quest list				13
+jump3	239	200	105	22					12
+jump3caption	239	200	105	22	Monster work				13
+tile1back	15	72	284	55		0.085	0.14	0.16	12
+tile1label	24	75	266	16	Current XP estimate				12
+tile1amount	24	91	266	35	92,338+				20
+tile2back	306	72	284	55		0.085	0.14	0.16	12
+tile2label	315	75	266	16	Quest reward XP				12
+tile2amount	315	91	266	35	81,440				20
+tile3back	597	72	284	55		0.085	0.14	0.16	12
+tile3label	606	75	266	16	Monster XP estimate				12
+tile3amount	606	91	266	35	10,898+				20
+tile4back	15	134	284	55		0.085	0.14	0.16	12
+tile4label	24	137	266	16	Estimated kills				12
+tile4amount	24	153	266	35	73+				20
+tile5back	306	134	284	55		0.085	0.14	0.16	12
+tile5label	315	137	266	16	XP per hour				12
+tile5amount	315	153	266	35	23,626+				20
+tile6back	597	134	284	55		0.085	0.14	0.16	12
+tile6label	606	137	266	16	Estimated time				12
+tile6amount	606	153	266	35	3h 55m				20
+row1back	15	230	857	45		0.1	0.18	0.2	12
+row1title	25	234	832	21	Coverage & assumptions				15
+row1sub	25	255	837	17					12
+row2back	15	275	857	45		0.072	0.11	0.13	12
+row2title	25	279	643	21	Current eligible quests				15
+row2sub	25	300	837	17	30 rewards covered • 0 unknown • 2 archived				12
+row2value	672	279	190	21	30				15
+row3back	15	320	857	45		0.055	0.09	0.11	12
+row3title	25	324	643	21	Monster / collection evidence				15
+row3sub	25	345	837	17	17 covered objectives • 23 unavailable				12
+row3value	672	324	190	21	Estimated				15
+row4back	15	365	857	45		0.072	0.11	0.13	12
+row4title	25	369	643	21	Work time coverage				15
+row4sub	25	390	837	17	30 of 30 quests timed • 0 outside prerequisites				12
+row4value	672	369	190	21	Modeled				15
+row5back	15	410	857	45		0.055	0.09	0.11	12
+row5title	25	414	643	21	Shared monsters counted once				15
+row5sub	25	435	837	17	Overlapping quest objectives share kills; chained repeats may require extra work.				12
+row6back	15	455	857	45		0.1	0.18	0.2	12
+row6title	25	459	832	21	Current quests (30)				15
+row6sub	25	480	837	17	Recorded objective requirements below are total quest requirements, not remaining counts.				12
+row7back	15	500	857	45		0.055	0.09	0.11	12
+row7title	25	504	643	21	The Kolkar of Desolace				15
+row7sub	25	525	837	17	Lv 32  •  In quest log  •  Est. 3m  •  Reported reward  •  Conditional				12
+row7value	672	504	190	21	4,590 XP				15
+row8back	15	545	857	45		0.072	0.11	0.13	12
+row8title	25	549	643	21	Befouled by Satyr				15
+row8sub	25	570	837	17	Lv 33  •  In quest log  •  Est. 17m  •  Reported reward				12
+row8value	672	549	190	21	5,670 XP				15
+row9back	15	590	857	45		0.055	0.09	0.11	12
+row9title	25	594	643	21	  Target: Hatefury Rogue				15
+row9sub	25	615	837	17	Recorded target requirement (action not verified)				12
+row9value	672	594	190	21	×7				15
+row10back	15	635	857	45		0.072	0.11	0.13	12
+row10title	25	639	643	21	  Target: Hatefury Felsworn				15
+row10sub	25	660	837	17	Recorded target requirement (action not verified)				12
+row10value	672	639	190	21	×7				15

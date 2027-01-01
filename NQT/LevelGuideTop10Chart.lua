@@ -30,6 +30,26 @@ function AT.Top10ChartScale(n)
     local step=(normalized<=1 and 1 or normalized<=2 and 2 or normalized<=2.5 and 2.5 or normalized<=3 and 3 or normalized<=4 and 4 or normalized<=5 and 5 or normalized<=6 and 6 or normalized<=8 and 8 or 10)*magnitude
     return math.max(4,math.ceil(step)*4)
 end
+-- Native font strings have different line metrics even at the same
+-- nominal point size. Measure a single-line ascender/descender sample
+-- after setting the existing font face. Use a conservative fallback on
+-- clients which do not return a readable height before the first paint.
+local function chartLine(w,size,text)
+    local face,_,flags=w:GetFont()
+    if face then w:SetFont(face,size,flags) end
+    w:SetWordWrap(false)
+    if w.SetJustifyV then w:SetJustifyV("MIDDLE") end
+    w:SetJustifyH("LEFT")
+    w:SetText("Ag0129")
+    local measured
+    if type(w.GetStringHeight)=="function" then
+        local ok,value=pcall(w.GetStringHeight,w)
+        if ok and (not issecretvalue or not issecretvalue(value)) and type(value)=="number"
+            and value==value and value>0 and value<100 then measured=value end
+    end
+    w:SetText(text)
+    return math.ceil(math.max(size+1,measured or size+2))
+end
 local function visible(w,v)if v then w:Show() else w:Hide() end end
 function AT.PaintTop10ChartAxis(panel,width,scale,fmt,column,theme)
     local l=AT.Top10ZoneGraphLayout(width,40,nil,scale)
@@ -85,9 +105,58 @@ function AT.PaintTop10ZoneGraph(card,row,item,ordinal,refRank,count,reported,est
     row.detail:Hide()
     for _,k in ipairs({"iconBack","icon","ratioLabel","ratioBack","ratioFill","outdoorTrack","outdoorFill",
         "dungeonTrack","dungeonFill","dungeonNames","projection","bands","fitMarker","liveBG","catalogBG","live","catalog","optimal","totalTag"}) do card[k]:Hide() end
-    -- A single shared scale and grid. Every row's bars have identical
-    -- zero and tick coordinates; stacked lengths permit total comparison.
-    local barY,barH=23,math.max(8,h-28)
+    local rx,rw=l.dataX,l.dataW
+    card.fit:SetColorTexture(.18,.29,.33,1);column(card.fit,row,rx-6,0,1,h);card.fit:Show()
+    card.totalTag:SetText("CURRENT XP EST.")
+    local rate=o and (o.arrivalRate or o.xpHour)
+    local hasCaution=h>=55 and (l.partial==true or o and (o.killConditional or 0)>0)
+    local totalText=l.known and fmt(l.total)..(l.partial and "+" or "") or "Unknown"
+    local rateText=rate and (fmt(rate).." XP/h"..(l.partial and "+" or "")) or "Rate —"
+    local questText="Quest: "..(o and zero(o.known)>0 and fmt(l.quest) or "—")
+    local mobText="Mob: "..(l.combatKnown and fmt(l.kill)..((o.killUnknown or 0)>0 and "+" or "") or "Unknown")
+    local cautionText=l.partial and "Partial estimate" or (o and (o.killConditional or 0)>0 and "Loot model" or "")
+    local primarySize=h<=44 and 13 or h<=50 and 15 or 17
+    local secondarySize=h<=44 and 10 or 11
+    local gapY=1
+    local function metrics()
+        local firstH=math.max(chartLine(card.total,primarySize,totalText),chartLine(card.timeRate,secondarySize,rateText))
+        local secondH=math.max(chartLine(card.splitOutdoor,secondarySize,questText),chartLine(card.splitDungeon,secondarySize,mobText))
+        local cautionH=chartLine(card.caution,10,cautionText)
+        return firstH,secondH,cautionH
+    end
+    local firstH,secondH,cautionH=metrics()
+    local barY=23
+    -- The right block and left bar are measured in the SAME row. Reserve
+    -- the third line where supported for equal bar thickness across zones;
+    -- center the actual visible two/three-line block around the bar.
+    local function reserved()
+        return firstH+gapY+secondH+(h>=55 and (gapY+cautionH) or 0)
+    end
+    -- The minimum viewport must still keep all ten rows. Reduce only the
+    -- right-side font sizes as needed before shortening the bar slightly.
+    while reserved()>2*(h-barY-4)+2 and (primarySize>12 or secondarySize>9) do
+        primarySize=math.max(12,primarySize-1);secondarySize=math.max(9,secondarySize-1)
+        firstH,secondH,cautionH=metrics()
+    end
+    local maxCenter=h-reserved()/2
+    -- At maximum UI scale, a tall real font may need the last few
+    -- units of the row. Keep the title/bar gap; permit a compact 4-unit
+    -- bar rather than placing text above its plot or across row borders.
+    local barH=math.max(4,math.min(h-28,math.floor(2*(maxCenter-barY))))
+    local barCenter=barY+barH/2
+    local statH=firstH+gapY+secondH+(hasCaution and (gapY+cautionH) or 0)
+    local statY=math.max(0,math.min(h-statH,math.floor(barCenter-statH/2+.5)))
+    local totalW=math.floor(rw*.45)
+    column(card.total,row,rx,statY,totalW,firstH);card.total:Show()
+    column(card.timeRate,row,rx+totalW,statY,math.max(1,rw-totalW-5),firstH);card.timeRate:Show()
+    local split=math.floor((rw-4)/2)
+    local secondY=statY+firstH+gapY
+    column(card.splitOutdoor,row,rx,secondY,split,secondH);card.splitOutdoor:Show()
+    column(card.splitDungeon,row,rx+split,secondY,math.max(1,rw-split),secondH);card.splitDungeon:Show()
+    column(card.caution,row,rx,secondY+secondH+gapY,math.max(1,rw-5),cautionH)
+    visible(card.caution,hasCaution)
+    -- Same scale, zero and grid coordinates as before, with the numeric
+    -- block vertically centered on the corresponding plot.
     column(card.xpBack,row,l.graphX,barY,l.graphW,barH);card.xpBack:Show()
     if not card.chartGrid then
         card.chartGrid={}
@@ -105,28 +174,9 @@ function AT.PaintTop10ZoneGraph(card,row,item,ordinal,refRank,count,reported,est
     column(card.xp[1],row,l.graphX,barY,math.max(1,l.questW),barH);visible(card.xp[1],l.questW>0)
     column(card.xp[2],row,l.graphX+l.questW,barY,math.max(1,l.killW),barH);visible(card.xp[2],l.killW>0)
     card.xp[3]:Hide()
-    card.totalTag:SetText("CURRENT XP EST.")
-    local rx,rw=l.dataX,l.dataW
-    card.fit:SetColorTexture(.18,.29,.33,1);column(card.fit,row,rx-6,0,1,h);card.fit:Show()
-    local totalW=math.floor(rw*.45)
-    local face,_,flags=card.total:GetFont()
-    if face then card.total:SetFont(face,17,flags) end
-    column(card.total,row,rx,2,totalW,19);card.total:SetJustifyH("LEFT")
-    card.total:SetText(l.known and fmt(l.total)..(l.partial and "+" or "") or "Unknown");card.total:Show()
-    local rate=o and (o.arrivalRate or o.xpHour)
-    column(card.timeRate,row,rx+totalW,2,math.max(1,rw-totalW-5),19)
-    card.timeRate:SetText(rate and (fmt(rate).." XP/h"..(l.partial and "+" or "")) or "Rate —");card.timeRate:Show()
-    local split=math.floor((rw-4)/2)
-    column(card.splitOutdoor,row,rx,23,split,16)
-    card.splitOutdoor:SetText("Quest: "..(o and zero(o.known)>0 and fmt(l.quest) or "—"));card.splitOutdoor:Show()
-    column(card.splitDungeon,row,rx+split,23,math.max(1,rw-split),16)
-    card.splitDungeon:SetText("Mob: "..(l.combatKnown and fmt(l.kill)..((o.killUnknown or 0)>0 and "+" or "") or "Unknown"));card.splitDungeon:Show()
-    column(card.caution,row,rx,40,math.max(1,rw-70),16);card.caution:SetJustifyH("LEFT")
-    card.caution:SetText(l.partial and "Partial estimate" or (o and (o.killConditional or 0)>0 and "Loot model" or ""))
-    visible(card.caution,h>=55 and (l.partial==true or o and (o.killConditional or 0)>0))
     for j=2,#row.comparison do row.comparison[j]:Hide() end
     row.catalogFollowups:Hide();row.catalogUnknown:Hide()
-    -- The full row remains clickable and the tooltip retains the same
-    -- detail/preview. Avoid visually adding ten separate card buttons.
+    -- The full row remains clickable for itemized details. Avoid ten
+    -- separate buttons or a hover tooltip obscuring the chart.
     row.preview:Hide()
 end

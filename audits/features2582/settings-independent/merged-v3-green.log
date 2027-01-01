@@ -1,0 +1,24 @@
+PREVIEW	Preview / Move	Classes  ›  Smart Buff  ›  Buff reminders	Show a sample Smart Buff reminder. Drag it where you want it, then click Done Moving.
+PREVIEW	Preview / Move	Classes  ›  Smart Buff  ›  Friendly dispels	Drag the dispel icon in preview, then click Done Moving. Leave combat to move or resize.
+PREVIEW	Preview / Move	Classes  ›  Hunter  ›  Hunter tools	Show a sample deadzone warning. Drag it where you want it, then click Done Moving.
+PREVIEW	Preview / Move	Classes  ›  Hunter  ›  Ammunition	Show and drag the ammo icon. Its position is saved when you release it.
+PASS	breadcrumb-distinct	1280	720	806	340
+SECTION	6	6
+PASS	section-query	1280	720	806	340
+RECYCLED	Show %	Show Weapon Skill	Show %	false
+PASS	hover-recycled	1280	720	806	340
+DYNAMIC	Smart Buff aspect	Smart Buff aspect: Beast
+DYNAMIC	Weapon stone	Weapon stone: Firestone
+PASS	dynamic-label	1280	720	806	340
+ALL-JUMPS	127
+PASS	every-control	1280	720	806	340
+PASS	bounded-query-pool	1280	720	806	340
+PASS	unrelated-hover	1280	720	806	340
+PASS	combat-readonly	1280	720	806	340
+PASS	focus-unavailable	1280	720	806	340
+PASS	stale-row-release	1280	720	806	340
+PASS	merged-innervate	1280	720	806	340
+INDEX	127	controls	128	entries	nil
+PASS	inventory	1280	720	806	340
+GEOMETRY	1280	720	806	340	752.86486486486	178.94594594595	288.04054054054	35.27027027027	623.54054054054	220.09459459459	417.36486486486	296.27027027027
+PASS	geometry	1280	720	806	340

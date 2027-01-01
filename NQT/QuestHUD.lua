@@ -8932,13 +8932,23 @@ local function liveReadyRewardXP(row)
     return xp
 end
 
-local function questXPLabel(row)
-    if row.partyOnly then return end
-    -- Keep the character's normal by-ID value except while the exact live
-    -- ready reward dialog proves a different current reward.
+-- One ordinary reward receipt per owned quest per existing paint. The
+-- same number supplies both its row label and all enclosing category
+-- totals; never infer monster XP or sum the already-rounded labels.
+function lifecycle.questRewardXP(row,cache)
+    if row.partyOnly or not id(row.id) then return end
+    local prior=cache[row.id]
+    if prior~=nil then return prior~=false and prior or nil end
     local xp=liveReadyRewardXP(row) or call(GetQuestLogRewardXP,row.id)
     if not is(xp,"number") then xp=call(Q and Q.GetQuestRewardXP,row.id) end
-    if not id(xp) then return end
+    -- Known zero differs from absent/opaque/inconsistent reward evidence.
+    if not (is(xp,"number") and xp>=0 and xp<=2147483647 and xp%1==0) then xp=nil end
+    cache[row.id]=xp~=nil and xp or false
+    return xp
+end
+
+local function questXPLabel(xp)
+    if xp==nil then return end
     if xp<1000 then return tostring(xp).." XP" end
     local scale,suffix=1000,"k"
     if xp>=999500 then scale,suffix=1000000,"m" end
@@ -8946,6 +8956,49 @@ local function questXPLabel(row)
     local precision=n<99.95 and 10 or 1
     local rounded=math.floor(n*precision+.5)/precision
     return tostring(rounded)..suffix.." XP"
+end
+
+function lifecycle.branchRewardXP(entries,cache)
+    local seen,known,unknown,sum={},0,0,0
+    for _,entry in ipairs(entries) do
+        local row=entry.row
+        -- Party-only and synthetic tracking-chain placeholders cannot
+        -- contribute a reward belonging to the current character.
+        if row and not row.partyOnly and id(row.id) and not seen[row.id] then
+            seen[row.id]=true
+            local xp=lifecycle.questRewardXP(row,cache)
+            if xp~=nil then known=known+1;sum=sum+xp
+            else unknown=unknown+1 end
+        end
+    end
+    if known==0 then return "— XP",false end
+    local text=questXPLabel(sum)
+    if unknown>0 then text=text:gsub(" XP$","+ XP") end
+    return text,true
+end
+
+-- Native font metrics, not a fixed right gutter. Keep the count legible
+-- even when a long localized zone name is clipped at minimum HUD width.
+function lifecycle.branchRewardLayout(branch,branchWidth,chain)
+    local function pixels(region)
+        local w=call(region.GetUnboundedStringWidth,region) or call(region.GetStringWidth,region)
+        if is(w,"number") and w>0 and w<math.huge then return math.ceil(w)+2 end
+        return #(call(region.GetText,region) or "")*8+2
+    end
+    if chain then
+        -- Keep the pre-existing synthetic tracking-slot layout/hint.
+        branch.countText:Hide();branch.total:SetWidth(pixels(branch.total))
+        branch.label:SetWidth(math.max(60,branchWidth-166));return
+    end
+    local rightWidth=math.max(1,math.min(branchWidth-24,pixels(branch.total)))
+    branch.total:SetWidth(rightWidth)
+    local leftBudget=math.max(1,branchWidth-9-8-rightWidth-8)
+    local countWidth=math.max(1,math.min(leftBudget-5,pixels(branch.countText)))
+    branch.countText:SetWidth(countWidth)
+    branch.label:SetWidth(math.max(1,math.min(pixels(branch.label),leftBudget-countWidth-4)))
+    branch.countText:ClearAllPoints()
+    branch.countText:SetPoint("LEFT",branch.label,"RIGHT",4,0)
+    branch.countText:Show()
 end
 
 local function displayTitle(label,row,theme)
@@ -10143,6 +10196,7 @@ local function arrange(freshZoneLog)
     local feeView={maximum=0}
     lifecycle.feeView=feeView
     lifecycle.nativeReadyRewardPainted=nil
+    local rewardCache={}
     lifecycle.standingView=AT.GetRankQuestStandingGate and {snapshot={},pointGoals={}} or nil
     lifecycle.handInGearView=type(GetInventoryItemID)=="function" and {slots={},indices={}} or nil
     if type(AT.ReadRankCampingBaseSkill)=="function" then
@@ -10180,7 +10234,9 @@ local function arrange(freshZoneLog)
                 end)
                 branch:RegisterForClicks("LeftButtonUp","RightButtonUp")
                 branch.label:ClearAllPoints();branch.label:SetPoint("LEFT",9,0);branch.label:SetWordWrap(false)
+                branch.countText=text(branch,"GameFontHighlightSmall");branch.countText:SetWordWrap(false)
                 branch.total=text(branch,"GameFontDisableSmall");branch.total:SetPoint("RIGHT",-8,0)
+                branch.total:SetWordWrap(false);branch.total:SetJustifyH("RIGHT")
                 hud.branches[shownGroups]=branch
             end
             branch.branchKey,branch.chainAnchor,branch.chainOwner,branch.chainSlot=e.stateKey,e.chainAnchor,e.chainOwner,e.chainSlot
@@ -10188,12 +10244,25 @@ local function arrange(freshZoneLog)
             local branchWidth=outerWidth-indent
             branch:ClearAllPoints();branch:SetPoint("TOPLEFT",hud.content,"TOPLEFT",indent,-yOffset)
             branch:SetSize(branchWidth,23+offset)
-            branch.label:SetWidth(math.max(60,branchWidth-(e.chainAnchor and 166 or 52)))
             branch.label:SetText((not e.stateKey and "" or e.closed and "+  " or "-  ")..e.group.name)
             branch.label:SetTextColor(unpack(a.accent))
-            branch.total:SetText(e.chainProgress and (e.chainProgress.."  |  Right-click to remove") or tostring(#e.group.entries))
+            branch.countText:SetText(tostring(#e.group.entries))
+            branch.countText:SetTextColor(unpack(a.accent))
+            if e.chainProgress then
+                -- This is a synthetic tracking-slot placeholder, not a
+                -- quest category. Keep its explicit progress/remove hint.
+                branch.total:SetText(e.chainProgress.."  |  Right-click to remove")
+                branch.total:SetTextColor(.70,.70,.70)
+            else
+                local xp,known=lifecycle.branchRewardXP(e.group.entries,rewardCache)
+                branch.total:SetText(xp)
+                if known then branch.total:SetTextColor(unpack(a.accent))
+                else branch.total:SetTextColor(.70,.70,.70) end
+            end
             applyTypography(branch.label,a,10,"GameFontHighlightSmall")
+            applyTypography(branch.countText,a,10,"GameFontHighlightSmall")
             applyTypography(branch.total,a,10,"GameFontDisableSmall")
+            lifecycle.branchRewardLayout(branch,branchWidth,e.chainProgress~=nil)
             if a.map then color(branch.fill,.30,.19,.085,.93) else color(branch.fill,.075,.10,.12,.82) end
             branch:Show()
             yOffset=yOffset+26+offset
@@ -10272,7 +10341,8 @@ local function arrange(freshZoneLog)
             applyTypography(b.title,a,10,"GameFontHighlight")
             applyTypography(b.detail,a,10,"GameFontHighlightSmall")
             displayTitle(b.title,q,a)
-            local xp=questXPLabel(q)
+            local reward=lifecycle.questRewardXP(q,rewardCache)
+            local xp=reward and reward>0 and questXPLabel(reward) or nil
             b.xp:SetText(xp or "")
             b.xp:SetShown(xp~=nil)
             local titleCap=width-left-12

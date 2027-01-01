@@ -1,6 +1,7 @@
 local _, AT = ...
 local preferredRole={}
 local panel,minimapButton,checks,status,primaryChoice,targetStatus
+local settingsSearchBuild
 local updateMinimap,minimapHiddenByUs,minimapLayoutDirty
 local deadzonePreviewButton, deadzonePreviewHint, buffPreviewButton, buffScaleText, warlockStoneButton, hunterAspectButton
 local rankUpdateButton
@@ -228,6 +229,7 @@ local function shellText(parent,caption,x,y,points,tint)
     return t
 end
 function AT.AttachSettingsTooltip(control, title, help, anchor)
+    if settingsSearchBuild and type(title)=="string" then settingsSearchBuild:Register(control,title,help) end
     if control.SetMotionScriptsWhileDisabled then control:SetMotionScriptsWhileDisabled(true) end
     local function hide(self)
         if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
@@ -279,6 +281,7 @@ local function setupButton(parent,label,w,x,y,action,rail,help,helpTitle)
     b:SetScript("OnClick",action)
     b:SetScript("OnEnter",function(self) self:SetBackdropBorderColor(.85,.66,.35,1) end)
     b:SetScript("OnLeave",function(self) self:SetNQTSelected(self.nqtSelected==true) end)
+    if settingsSearchBuild and not rail then settingsSearchBuild:Register(b,helpTitle or label,help or buttonHelp[label]) end
     AT.AttachSettingsTooltip(b, function(self) return helpTitle or self:GetText() or label end, help or buttonHelp[label])
     return b
 end
@@ -530,7 +533,22 @@ local function settingsScrollBody(container,contentHeight)
         setOffset(0);layout()
     end
     layout()
-    return body,setHeight,layout
+    local function reveal(target,region,regionPosition)
+        layout()
+        local function edge(obj,method)
+            if not obj or type(obj[method])~="function" then return end
+            local ok,v=pcall(obj[method],obj)
+            if ok and (not issecretvalue or not issecretvalue(v)) and type(v)=="number" and v==v and math.abs(v)<math.huge then return v end
+        end
+        local a,b=edge(body,"GetTop"),edge(target,"GetTop")
+        if regionPosition=="above" then
+            local v=edge(region,"GetTop");if v and b then b=math.max(b,v) end
+        end
+        if not a or not b then return false end
+        setOffset(math.max(0,a-b-34))
+        return true
+    end
+    return body,setHeight,layout,reveal
 end
 
 -- The guide is an explicit planning surface, not a Nexus Quest or GPS
@@ -566,6 +584,7 @@ local function settingsSection(page,label,x,y,width)
     line:SetColorTexture(.58,.43,.22,.72)
 end
 local function settingsCard(page,label,x,y,width,height)
+    if settingsSearchBuild then settingsSearchBuild:AddBounds(page,label,x,y,width,height) end
     local border=page:CreateTexture(nil,"BACKGROUND",nil,0)
     border:SetPoint("TOPLEFT",page,"TOPLEFT",x,y);border:SetSize(width,height)
     border:SetColorTexture(.39,.31,.20,1)
@@ -583,15 +602,17 @@ local function buildPanel()
     local railContainer=CreateFrame("Frame",nil,panel,"BackdropTemplate")
     railContainer:SetPoint("TOPLEFT",16,-86);railContainer:SetPoint("BOTTOMLEFT",16,16);railContainer:SetWidth(170)
     surface(railContainer,.063,.056,.044)
-    local rail,_,railLayout=settingsScrollBody(railContainer,535)
+    local rail,_,railLayout,railReveal=settingsScrollBody(railContainer,535)
     shellText(rail,"CATEGORIES",14,-14,12,{.82,.69,.48})
     local names={"General","Character","Auto Macro","Nexus Quest","Dungeons","Classes","Nameplates","Bags","Dungeon Finder","Gatherer"}
     local subtitles={"Core behavior and navigation.","Equipment, character stats and preferred role.","Targeting, pings, and action-bar shortcuts.",
         "Quest tracking, drops, and party progress.","Instance maps, the live minimap, and boss markers.",
         "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor and friendly player nameplates.","Item locks and gear item levels.","Find solo players in WoW Forever\'s Group Finder.","Choose nearby gathering-object markers."}
-    local pages,tabs,containers,pageLayouts,pageHeights={},{},{},{},{}
+    local pages,tabs,containers,pageLayouts,pageHeights,pageReveals={},{},{},{},{},{}
+    local search,navigateClass
     local contentHeights={850,623,355,443,416,515,511,224,308,610}
     local function showPage(which)
+        if search then search:Navigation() end
         for i,container in ipairs(containers) do
             container:SetShown(i==which)
             pages[i]:SetShown(i==which)
@@ -600,20 +621,31 @@ local function buildPanel()
         if pageLayouts[which] then pageLayouts[which]() end
         refreshPanel()
     end
+    if AT.CreateSettingsSearch then
+        search=AT.CreateSettingsSearch(panel,surface,shellText,function(which,classIndex)
+            showPage(which)
+            if tabs[which] then railReveal(tabs[which]) end
+            if classIndex and navigateClass then navigateClass(classIndex) end
+        end)
+        settingsSearchBuild=search
+        panel.settingsSearch=search
+    end
     for i,name in ipairs(names) do
         local index=i
         local container=CreateFrame("Frame",nil,panel,"BackdropTemplate")
         container:SetPoint("TOPLEFT",198,-86);container:SetPoint("BOTTOMRIGHT",-16,16)
         surface(container,.072,.064,.051)
-        local page,setHeight,layout=settingsScrollBody(container,contentHeights[i])
+        local page,setHeight,layout,reveal=settingsScrollBody(container,contentHeights[i])
         shellText(page,name,18,-15,20)
         if name~="Classes" then shellText(page,subtitles[i],19,-42,13,{.78,.72,.61}) end
-        pages[i],containers[i],pageHeights[i],pageLayouts[i]=page,container,setHeight,layout
+        pages[i],containers[i],pageHeights[i],pageLayouts[i],pageReveals[i]=page,container,setHeight,layout,reveal
+        if search then search:AddPage(page,i,name,reveal) end
         tabs[i]=setupButton(rail,name,139,12,-38-(i-1)*49,function()showPage(index)end,true,subtitles[i])
     end
     panel:HookScript("OnSizeChanged",function()
         railLayout()
         for _,layout in ipairs(pageLayouts) do layout() end
+        if search then search:Resize() end
     end)
     local general, character, macro, rank, dungeon, classes, nameplates, bags, finder, gather = unpack(pages)
     settingsCard(general,"Core & Action Bars",12,-66,550,78)
@@ -770,6 +802,7 @@ local function buildPanel()
         else
             AT.AttachSettingsTooltip(check, label, hint)
         end
+        if search then search:Register(check,label,hint,text,"right",key) end
         checks[key] = check
     end
     local function characterCard(top,bottom,label)
@@ -778,6 +811,7 @@ local function buildPanel()
         card:SetHeight(top-bottom)
         surface(card,.091,.078,.057)
         settingsSection(card,label,13,-10,495)
+        if search then search:AddSection(card,label) end
         return card
     end
     preferredRole.build(characterCard(-475,-607,"PREFERRED ROLE"))
@@ -814,8 +848,9 @@ local function buildPanel()
     }
     local classPages,classTabs={},{}
     local water=AT.HasShamanDispelControls and AT.HasShamanDispelControls()
-    local classContentHeights={water and 708 or 656,515,255,255,630}
+    local classContentHeights={water and 708 or 656,515,255,255,790}
     local function showClassPage(which)
+        if search then search:Navigation() end
         pageHeights[6](classContentHeights[which])
         for i,page in ipairs(classPages) do
             page:SetShown(i==which)
@@ -823,6 +858,7 @@ local function buildPanel()
         end
         refreshPanel()
     end
+    navigateClass=showClassPage
     for i,name in ipairs(classNames) do
         local index=i
         local page=CreateFrame("Frame",nil,classes)
@@ -830,6 +866,7 @@ local function buildPanel()
         page:SetPoint("BOTTOMRIGHT",0,0)
         page:SetShown(i==1)
         classPages[i]=page
+        if search then search:AddPage(page,6,names[6],pageReveals[6],i,name) end
         local tabX=17+(i-1)*112
         local tab=setupButton(classes,name,106,tabX,0,function()showClassPage(index)end,false,classHelp[i])
         tab:ClearAllPoints()
@@ -840,6 +877,7 @@ local function buildPanel()
     end
     local smartBuff,hunter,paladin,warlock,druid=unpack(classPages)
     local function card(owner,y,height,name)
+        if search then search:AddBounds(owner,name,12,y,550,height) end
         local bg=owner:CreateTexture(nil,"BACKGROUND")
         bg:SetPoint("TOPLEFT",12,y);bg:SetPoint("TOPRIGHT",-12,y)
         bg:SetHeight(height);bg:SetColorTexture(.11,.091,.063,.9)
@@ -899,6 +937,7 @@ local function buildPanel()
         local first=math.floor(math.min(maximum,math.max(minimum,tonumber(AT.db[key]) or default))+.5)
         slider:SetValue(first);label(first)
         AT.AttachSettingsTooltip(slider, "Pet Bar "..title:lower(), help)
+        if search then search:Register(slider,"Pet Bar "..title:lower(),help,value,"above",key) end
         slider:SetScript("OnValueChanged",function(_,n)
             n=math.floor(n+.5);label(n)
             if AT.db[key]~=n then AT.db[key]=n;if AT.RefreshPetBar then AT.RefreshPetBar() end end
@@ -945,6 +984,8 @@ local function buildPanel()
         option(smartBuff,"smartDebuffWaterTotems","Shaman cleansing totems (requires Smart Debuff)",-442,
             "Adds learned cleansing totems to the left-click choices. Selecting one keeps it on left-click even outside combat.",19,520)
         makeText(smartBuff,"GameFontHighlightSmall",-468,"A selected totem replaces your Water Totem. Named alerts are reminders.")
+    elseif search then
+        search:AddUnavailable(smartBuff,"Shaman cleansing totems","Available when learned Shaman cleansing controls are exposed. Requires Smart Debuff.","smartDebuffWaterTotems","Friendly dispels")
     end
 
     card(hunter,-43,174,"Hunter tools")
@@ -981,7 +1022,7 @@ local function buildPanel()
         else
             choose(AT.GetSmartBuffHunterAspect()=="beast" and "hawk" or "beast")
         end
-    end,false,"Choose Hawk or Beast for combat and for switching back from travel. Beast uses Hawk until learned. Shift in combat still uses Monkey. This setting is shared by your Hunters.")
+    end,false,"Choose Hawk or Beast for combat and for switching back from travel. Beast uses Hawk until learned. Shift in combat still uses Monkey. This setting is shared by your Hunters.","Smart Buff aspect")
     hunter:HookScript("OnHide",function()
         if AT.SetHunterDeadzonePreview then AT.SetHunterDeadzonePreview(false) end
         if AT.HunterAmmo then AT.HunterAmmo.SetPreview(false) end
@@ -1017,7 +1058,7 @@ local function buildPanel()
             local nextStone={off="spellstone",spellstone="firestone",firestone="off"}
             choose(nextStone[AT.GetSmartBuffWarlockStone()] or "off")
         end
-    end,false,"Choose Spellstone, Firestone, or Off for all your Warlocks. Smart Buff reminds you when the selected weapon enhancement is missing. It never uses a stone automatically.")
+    end,false,"Choose Spellstone, Firestone, or Off for all your Warlocks. Smart Buff reminds you when the selected weapon enhancement is missing. It never uses a stone automatically.","Weapon stone")
     card(druid,-43,258,"Druid Smart Buff")
     makeText(druid,"GameFontHighlightSmall",-2,"Choose which buffs to track and cast.")
     option(druid,"smartBuffDruidMark","Mark of the Wild",-31,
@@ -1051,6 +1092,19 @@ local function buildPanel()
         "Left-click to switch priority. Ctrl-left-drag to move. The Smart Shift macro still requires a separate press. Combat changes apply after combat.",19,515)
     makeText(druid,"GameFontHighlightSmall",-365,"Water: Aquatic ↔ preferred. Combat: Bear ↔ Cat.")
     makeText(druid,"GameFontHighlightSmall",-386,"Travel Priority: outdoors out of combat. Press again to return.")
+
+    card(druid,-574,140,"Smart Innervate Macro")
+    setupButton(druid,"Place Smart Innervate macro",243,19,-453,function()
+        if not AT.PickupSmartInnervateMacro then return end
+        local ok,why=AT.PickupSmartInnervateMacro()
+        if ok then panel:Hide();AT.Say("Click an empty action-bar slot for Smart Innervate.")
+        elseif why and AT.Say then AT.Say(why) end
+    end,false,"Create or pick up your character's Innervate macro. Drag it to an empty slot.")
+    setupButton(druid,"Choose Innervate target",242,291,-453,function(self)
+        if AT.OpenSmartInnervateMenu then AT.OpenSmartInnervateMenu(self) end
+    end,false,"Choose a verified party or raid teammate outside combat.")
+    makeText(druid,"GameFontHighlightSmall",-490,"Right-click the macro to choose a teammate; left-click or keybind to cast.")
+    makeText(druid,"GameFontHighlightSmall",-511,"Target selection is locked during combat. Hover to view the current target.")
 
     option(nameplates, "vendorIcons", "Vendor Icons", -36, "Show service icons for vendors and trainers with usable nameplates. Includes fixed-size NPC names and subtitles where WoW provides editable nameplates. The quest marker is untouched.")
     option(nameplates, "friendlyNames", "Friendly Names", -180,
@@ -1086,6 +1140,7 @@ local function buildPanel()
         local start=normalize and normalize(AT.db[key]) or math.min(maximum,math.max(minimum,tonumber(AT.db[key]) or fallback))
         slider:SetValue(start);formatValue(start)
         AT.AttachSettingsTooltip(slider, caption, help)
+        if search then search:Register(slider,caption,help,value,"above",key) end
         slider:SetScript("OnValueChanged",function(_,v)
             v=normalize and normalize(v) or math.floor(v+.5)
             formatValue(v)
@@ -1130,6 +1185,7 @@ local function buildPanel()
         hunter:HookScript("OnShow",load)
         hunter:HookScript("OnHide",function() if input:HasFocus() then input:ClearFocus() end end)
         AT.AttachSettingsTooltip(input,key=="hunterAmmoAlertThreshold" and "Low Ammo Icon threshold" or "Ammo Vendor threshold",help,"ANCHOR_TOP")
+        if search then search:Register(input,key=="hunterAmmoAlertThreshold" and "Low Ammo Icon threshold" or "Ammo Vendor threshold",help,nil,nil,key) end
         load()
     end
     local function refreshAmmo() if AT.HunterAmmo then AT.HunterAmmo.Refresh() end end
@@ -1168,6 +1224,8 @@ local function buildPanel()
     if AT.RefreshFlightTimer then
         option(general,"flightTimerEnabled","Enable Flight Timer",-384,
             "Show the NQT countdown on flight paths. Turn off to stop the timer and let other addons show theirs. On by default.",305,245)
+    elseif search then
+        search:AddUnavailable(general,"Enable Flight Timer","Flight timer module is unavailable.","flightTimerEnabled","Flight Timer")
     end
 
 
@@ -1395,6 +1453,7 @@ local function buildPanel()
         end
         refreshPanel()
     end)
+    settingsSearchBuild=nil
     pageHeights[6](classContentHeights[1])
     showPage(1)
 end

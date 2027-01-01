@@ -1,0 +1,134 @@
+EXPECTED RED frozen .2581 public entrypoint
+PASS	query	1920	1080	806	592
+PASS	keyboard	1920	1080	806	592
+PASS	state	1920	1080	806	592
+PASS	wheel	1920	1080	806	592
+PASS	duplicate-labels	1920	1080	806	592
+PASS	missing-flight	1920	1080	806	592
+PASS	disabled-master	1920	1080	806	592
+PASS	resize-reveal	1920	1080	806	592
+SECTION TARGETS	Experience Bar	5
+SECTION TARGETS	Friendly dispels	5
+SECTION TARGETS	Pet health	7
+SECTION TARGETS	Ammunition	6
+SECTION TARGETS	PREFERRED ROLE	3
+SECTION TARGETS	Marker Style	8
+SECTION TARGETS	Tracking & Routes	7
+PASS	section-jumps	1920	1080	806	592
+PASS	stale-pooled-press	1920	1080	806	592
+PASS	dynamic-state	1920	1080	806	592
+PASS	tooltip-ownership	1920	1080	806	592
+PASS	unavailable-section	1920	1080	806	592
+MATCH	Friendly pet names	Friendly pet names	Classes  ›  Smart Buff  ›  Pet health
+MATCH	Replace XP Bar	Replace XP Bar	General  ›  Experience Bar
+MATCH	Route Overlays	Route Overlays	Gatherer  ›  Gathering
+MATCH	Accept all Shared Quests from Nexus	Accept all Shared Quests from Nexus	Nexus Quest  ›  Tracking & Routes
+MATCH	Open Dungeon Finder Filters	Open Dungeon Finder Filters	Dungeon Finder  ›  Group Finder Filters
+MATCH	Update to Highest Rank Spells	Update to Highest Rank Spells	General  ›  Core & Action Bars
+MATCH	Bear priority	Bear priority	Classes  ›  Druid  ›  Druid Smart Shift
+MATCH	DPS	DPS	Character  ›  PREFERRED ROLE
+MATCH	Hunter Deadzone	Hunter Deadzone	Classes  ›  Hunter  ›  Hunter tools
+MATCH	XP bar width	XP bar width	General  ›  Experience Bar
+MATCH	Item level text	Item level text	Character  ›  EQUIPPED GEAR
+PASS	primary	1920	1080	806	592
+INDEX	125	controls	126	entries	false
+PASS	inventory	1920	1080	806	592
+GEOMETRY	1920	1080	806	592	1084.8	176	318.5	39	941.8	221.5	461.5	327.6
+PASS	geometry	1920	1080	806	592
+MATCH	Friendly pet names	Friendly pet names	Classes  ›  Smart Buff  ›  Pet health
+MATCH	Replace XP Bar	Replace XP Bar	General  ›  Experience Bar
+MATCH	Route Overlays	Route Overlays	Gatherer  ›  Gathering
+MATCH	Accept all Shared Quests from Nexus	Accept all Shared Quests from Nexus	Nexus Quest  ›  Tracking & Routes
+MATCH	Open Dungeon Finder Filters	Open Dungeon Finder Filters	Dungeon Finder  ›  Group Finder Filters
+MATCH	Update to Highest Rank Spells	Update to Highest Rank Spells	General  ›  Core & Action Bars
+MATCH	Bear priority	Bear priority	Classes  ›  Druid  ›  Druid Smart Shift
+MATCH	DPS	DPS	Character  ›  PREFERRED ROLE
+MATCH	Hunter Deadzone	Hunter Deadzone	Classes  ›  Hunter  ›  Hunter tools
+MATCH	XP bar width	XP bar width	General  ›  Experience Bar
+MATCH	Item level text	Item level text	Character  ›  EQUIPPED GEAR
+PASS	primary	1920	1080	806	592
+INDEX	126	controls	126	entries	true
+PASS	inventory	1920	1080	806	592
+GEOMETRY	1920	1080	806	592	1084.8	176	318.5	39	941.8	221.5	461.5	327.6
+PASS	geometry	1920	1080	806	592
+MATCH	Friendly pet names	Friendly pet names	Classes  ›  Smart Buff  ›  Pet health
+MATCH	Replace XP Bar	Replace XP Bar	General  ›  Experience Bar
+MATCH	Route Overlays	Route Overlays	Gatherer  ›  Gathering
+MATCH	Accept all Shared Quests from Nexus	Accept all Shared Quests from Nexus	Nexus Quest  ›  Tracking & Routes
+MATCH	Open Dungeon Finder Filters	Open Dungeon Finder Filters	Dungeon Finder  ›  Group Finder Filters
+MATCH	Update to Highest Rank Spells	Update to Highest Rank Spells	General  ›  Core & Action Bars
+MATCH	Bear priority	Bear priority	Classes  ›  Druid  ›  Druid Smart Shift
+MATCH	DPS	DPS	Character  ›  PREFERRED ROLE
+MATCH	Hunter Deadzone	Hunter Deadzone	Classes  ›  Hunter  ›  Hunter tools
+MATCH	XP bar width	XP bar width	General  ›  Experience Bar
+MATCH	Item level text	Item level text	Character  ›  EQUIPPED GEAR
+PASS	primary	1366	768	806	340
+INDEX	125	controls	126	entries	false
+PASS	inventory	1366	768	806	340
+GEOMETRY	1366	768	806	340	803.64864864865	190.45945945946	307.90540540541	37.702702702703	665.40540540541	234.44594594595	446.14864864865	316.7027027027
+PASS	geometry	1366	768	806	340
+MATCH	Friendly pet names	Friendly pet names	Classes  ›  Smart Buff  ›  Pet health
+MATCH	Replace XP Bar	Replace XP Bar	General  ›  Experience Bar
+MATCH	Route Overlays	Route Overlays	Gatherer  ›  Gathering
+MATCH	Accept all Shared Quests from Nexus	Accept all Shared Quests from Nexus	Nexus Quest  ›  Tracking & Routes
+MATCH	Open Dungeon Finder Filters	Open Dungeon Finder Filters	Dungeon Finder  ›  Group Finder Filters
+MATCH	Update to Highest Rank Spells	Update to Highest Rank Spells	General  ›  Core & Action Bars
+MATCH	Bear priority	Bear priority	Classes  ›  Druid  ›  Druid Smart Shift
+MATCH	DPS	DPS	Character  ›  PREFERRED ROLE
+MATCH	Hunter Deadzone	Hunter Deadzone	Classes  ›  Hunter  ›  Hunter tools
+MATCH	XP bar width	XP bar width	General  ›  Experience Bar
+MATCH	Item level text	Item level text	Character  ›  EQUIPPED GEAR
+PASS	primary	1366	768	806	340
+INDEX	126	controls	126	entries	true
+PASS	inventory	1366	768	806	340
+GEOMETRY	1366	768	806	340	803.64864864865	190.45945945946	307.90540540541	37.702702702703	665.40540540541	234.44594594595	446.14864864865	316.7027027027
+PASS	geometry	1366	768	806	340
+MATCH	Friendly pet names	Friendly pet names	Classes  ›  Smart Buff  ›  Pet health
+MATCH	Replace XP Bar	Replace XP Bar	General  ›  Experience Bar
+MATCH	Route Overlays	Route Overlays	Gatherer  ›  Gathering
+MATCH	Accept all Shared Quests from Nexus	Accept all Shared Quests from Nexus	Nexus Quest  ›  Tracking & Routes
+MATCH	Open Dungeon Finder Filters	Open Dungeon Finder Filters	Dungeon Finder  ›  Group Finder Filters
+MATCH	Update to Highest Rank Spells	Update to Highest Rank Spells	General  ›  Core & Action Bars
+MATCH	Bear priority	Bear priority	Classes  ›  Druid  ›  Druid Smart Shift
+MATCH	DPS	DPS	Character  ›  PREFERRED ROLE
+MATCH	Hunter Deadzone	Hunter Deadzone	Classes  ›  Hunter  ›  Hunter tools
+MATCH	XP bar width	XP bar width	General  ›  Experience Bar
+MATCH	Item level text	Item level text	Character  ›  EQUIPPED GEAR
+PASS	primary	1280	720	806	592
+INDEX	125	controls	126	entries	false
+PASS	inventory	1280	720	806	592
+GEOMETRY	1280	720	806	592	752.86486486486	30.810810810811	288.04054054054	35.27027027027	623.54054054054	71.959459459459	417.36486486486	296.27027027027
+PASS	geometry	1280	720	806	592
+MATCH	Friendly pet names	Friendly pet names	Classes  ›  Smart Buff  ›  Pet health
+MATCH	Replace XP Bar	Replace XP Bar	General  ›  Experience Bar
+MATCH	Route Overlays	Route Overlays	Gatherer  ›  Gathering
+MATCH	Accept all Shared Quests from Nexus	Accept all Shared Quests from Nexus	Nexus Quest  ›  Tracking & Routes
+MATCH	Open Dungeon Finder Filters	Open Dungeon Finder Filters	Dungeon Finder  ›  Group Finder Filters
+MATCH	Update to Highest Rank Spells	Update to Highest Rank Spells	General  ›  Core & Action Bars
+MATCH	Bear priority	Bear priority	Classes  ›  Druid  ›  Druid Smart Shift
+MATCH	DPS	DPS	Character  ›  PREFERRED ROLE
+MATCH	Hunter Deadzone	Hunter Deadzone	Classes  ›  Hunter  ›  Hunter tools
+MATCH	XP bar width	XP bar width	General  ›  Experience Bar
+MATCH	Item level text	Item level text	Character  ›  EQUIPPED GEAR
+PASS	primary	1280	720	806	592
+INDEX	126	controls	126	entries	true
+PASS	inventory	1280	720	806	592
+GEOMETRY	1280	720	806	592	752.86486486486	30.810810810811	288.04054054054	35.27027027027	623.54054054054	71.959459459459	417.36486486486	296.27027027027
+PASS	geometry	1280	720	806	592
+PASS	merged-innervate	1366	768	806	340
+INDEX	127	controls	128	entries	false
+PASS	inventory	1366	768	806	340
+MATCH	Friendly pet names	Friendly pet names	Classes  ›  Smart Buff  ›  Pet health
+MATCH	Replace XP Bar	Replace XP Bar	General  ›  Experience Bar
+MATCH	Route Overlays	Route Overlays	Gatherer  ›  Gathering
+MATCH	Accept all Shared Quests from Nexus	Accept all Shared Quests from Nexus	Nexus Quest  ›  Tracking & Routes
+MATCH	Open Dungeon Finder Filters	Open Dungeon Finder Filters	Dungeon Finder  ›  Group Finder Filters
+MATCH	Update to Highest Rank Spells	Update to Highest Rank Spells	General  ›  Core & Action Bars
+MATCH	Bear priority	Bear priority	Classes  ›  Druid  ›  Druid Smart Shift
+MATCH	DPS	DPS	Character  ›  PREFERRED ROLE
+MATCH	Hunter Deadzone	Hunter Deadzone	Classes  ›  Hunter  ›  Hunter tools
+MATCH	XP bar width	XP bar width	General  ›  Experience Bar
+MATCH	Item level text	Item level text	Character  ›  EQUIPPED GEAR
+PASS	primary	1366	768	806	340
+PASS	visual	1920	1080	806	592
+GREEN 35 public Options cases

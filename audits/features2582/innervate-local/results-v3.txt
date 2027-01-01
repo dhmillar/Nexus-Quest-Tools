@@ -1,0 +1,50 @@
+RED frozen baseline has no Innervate macro settings runtime
+initial actual public bootstrap and setup
+PASS primary
+PASS bootstrap
+PASS settings
+1 native right/left/keybind and tooltips
+PASS keyboard
+PASS right-release-only
+PASS precreated-tooltip
+PASS new-stock-button-tooltip
+PASS quick-keybind
+PASS quick-keybind-opaque
+PASS occupied-right-click
+PASS unrelated-action
+2 actual target roster and exact identity
+PASS raid-reorder
+PASS departed
+PASS departed-combat
+PASS stale-selection
+PASS clear
+PASS ambiguous-roster
+PASS secret-roster
+PASS unresolved-name
+PASS secret-realm
+PASS disconnect
+PASS disconnect-combat
+PASS unrelated-disconnect
+PASS stale-preference
+3 combat and native transaction scope
+PASS combat-selection
+PASS menu-macro-replaced
+PASS menu-character-replaced
+PASS macro-reentrant-combat
+4 macro ownership, bank and rename
+PASS same-name
+PASS both-names
+PASS full-bank
+PASS manual-edit
+PASS manual-retarget
+PASS duplicate-macro-label
+PASS renamed-owned
+5 native spell, class and cursor restrictions
+PASS not-learned
+PASS wrong-class
+PASS cursor
+PASS secret-cursor
+GREEN 42 offline checks after baseline red; actual addon Lua with synthetic native API, no real cast/client.
+PASS actual Druid Smart Innervate settings	1920	1080
+PASS actual Druid Smart Innervate settings	1366	768
+PASS actual Druid Smart Innervate settings	1280	720

@@ -1,0 +1,51 @@
+Exact candidate SHA256 0f8096303190409f79f020c434b1ee0f1b6df69354eedc30b3006b4c61565312
+PASS baseline and candidate ordinary refresh identical native GetInfo/redraw/reward counts (11, 1, 2) (11, 1, 2)
+GREEN 8 fresh actual event/layout cases + native workload parity; synthetic API only; no live-client claims.
+BRANCH	-  In Progress	999 XP	242
+BRANCH	-  Completed	1k XP	242
+ROW	15	No NPC metadata	999 XP	nil
+ROW	16	Only local POI	1k XP	nil
+PASS initial real categorized HUD header count and exact current reward total
+PASS zero fallback, opaque invalid and no fabricated XP
+BRANCH	-  In Progress	999 XP	242
+BRANCH	-  Completed	1k XP	242
+ROW	15	No NPC metadata	999 XP	nil
+ROW	16	Only local POI	1k XP	nil
+PASS initial real categorized HUD header count and exact current reward total
+PASS native quest-log event repaints changed reward without manual refresh
+BRANCH	-  In Progress	999 XP	242
+BRANCH	-  Completed	1k XP	242
+ROW	15	No NPC metadata	999 XP	nil
+ROW	16	Only local POI	1k XP	nil
+PASS initial real categorized HUD header count and exact current reward total
+PASS known zero plus unknown versus all unknown
+BRANCH	-  In Progress	999 XP	242
+BRANCH	-  Completed	1k XP	242
+ROW	15	No NPC metadata	999 XP	nil
+ROW	16	Only local POI	1k XP	nil
+PASS initial real categorized HUD header count and exact current reward total
+PASS exact raw reward sum, not sum of individually rounded labels
+BRANCH	-  In Progress	999 XP	242
+BRANCH	-  Completed	1k XP	242
+ROW	15	No NPC metadata	999 XP	nil
+ROW	16	Only local POI	1k XP	nil
+PASS initial real categorized HUD header count and exact current reward total
+PASS duplicate native log receipt leaves category and subtotal unique
+BRANCH	-  In Progress	999 XP	242
+BRANCH	-  Completed	1k XP	242
+ROW	15	No NPC metadata	999 XP	nil
+ROW	16	Only local POI	1k XP	nil
+PASS initial real categorized HUD header count and exact current reward total
+PASS filtered namespace only queries displayed owned row
+BRANCH	-  In Progress	999 XP	242
+BRANCH	-  Completed	1k XP	242
+ROW	15	No NPC metadata	999 XP	nil
+ROW	16	Only local POI	1k XP	nil
+PASS initial real categorized HUD header count and exact current reward total
+PASS long localized nested label, right reward and adjacent count at max font
+BRANCH	-  In Progress	999 XP	242
+BRANCH	-  Completed	1k XP	242
+ROW	15	No NPC metadata	999 XP	nil
+ROW	16	Only local POI	1k XP	nil
+PASS initial real categorized HUD header count and exact current reward total
+PASS party-only category count with no current-character reward

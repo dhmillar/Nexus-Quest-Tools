@@ -1,0 +1,2 @@
+# Smart Innervate independent review attestation
+Coordinator confirmed 15 independent offline cases passed on the exact qualified final module SmartInnervate.lua SHA256 22ebae587d41c7547afb41dd32e2ad0b62d15221fcef78d4511aeffa1bc407c9; the 42 developer native/public settings cases were rerun on merged source. Local 42-case fixtures and final merged log are included. This receipt does not present the independent 15 as an included separately reproducible fixture. Native cast requires explicit physical user click/keybind; addon does not perform a cast.

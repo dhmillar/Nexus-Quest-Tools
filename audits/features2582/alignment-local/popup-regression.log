@@ -1,0 +1,44 @@
+PASS independent real-desolace-itemization.lua
+PASS independent stale-level-click.lua
+PASS independent stale-level-open.lua
+PASS independent held-progress-popup.lua
+PASS independent partial-roster-popup.lua
+PASS independent scroll-modal-pool.lua
+PASS independent view-lifecycle.lua
+PASS independent popup-resize-layout.lua
+1|zone:1443|30|81440|10898|73|17|23|0|92338|234.5|23626|-|92,338+|Mob: 10,898+|23,626 XP/h+|740|100
+2|zone:1434|31|61590|49496|221|14|17|1|111086|342.7943534179|19444|-|111,086+|Mob: 49,496+|19,444 XP/h+|560|450
+3|zone:2548|17|35390|37741|159|10|7|0|73131|194.46355091259|22564|-|73,131+|Mob: 37,741+|22,564 XP/h+|322|343
+4|zone:1417|18|40470|23353|146|8|9|1|63823|186.10780321374|20576|-|63,823+|Mob: 23,353+|20,576 XP/h+|368|212
+5|zone:1435|9|21530|0|0|0|8|0|21530|47|27485|-|21,530+|Mob: Unknown|27,485 XP/h+|196|1
+6|zone:1441|9|15860|9944|88|8|5|0|25804|107.27198386156|14433|-|25,804+|Mob: 9,944+|14,433 XP/h+|144|91
+7|zone:1445|15|27690|1818|9|1|11|0|29508|142.27380952381|12444|-|29,508+|Mob: 1,818+|12,444 XP/h+|252|16
+8|zone:1416|5|13150|1918|14|2|5|0|15068|46.783333333333|19325|-|15,068+|Mob: 1,918+|19,325 XP/h+|120|17
+9|zone:1424|17|30485|275|55|15|21|0|30760|224.89408369408|8207|-|30,760+|Mob: 275+|8,207 XP/h+|277|3
+10|zone:1418|6|16650|0|0|0|9|0|16650|79.5|12566|-|16,650+|Mob: Unknown|12,566 XP/h+|151|1
+PASS exact frozen .2580 vs candidate all ten ranked chart snapshot/model and visible bars identical
+actual Desolace itemization	30	81440	14	10898	73	10,898+
+PASS real Desolace popup itemized rounded actor XP reconciles exact chart; noncombat typed requirement does not invent a kill
+level update	7	true	1
+stale popup	false	nil
+PASS stale native rank census rejected before actual current-level repaint
+level update	7	true	1
+after native level-up old visible popup	false	false
+stale popup	false	nil
+PASS stale native rank census rejected before actual current-level repaint
+itemized exact	3,377	1,377	27	1	0
+itemized exact	2,816	816	16	1	222
+itemized exact	2,000	0	0	0	222
+PASS itemized monster counts and total reconcile after native held progress/ready changes
+popup roster	false	false	2,160	1,160	13
+popup roster	true	false	1,580	580	13
+popup roster	true	true	1,000+	Unknown	Unknown
+popup roster	false	false	2,160	1,160	13
+PASS actual same-owner roster changes, partial and unknown coverage, location stability, zero terrain demand
+PASS actual 140 wheel callbacks, bounded virtualized row content, section jumps, modal scrim dismiss, Escape cleanup, zone selection and zero recensus
+PASS native world entry, Journey mode, guide close clean modal state without native route actions
+actual popup size	896	730	scroll	453	offset	3420
+actual popup size	812	502.2	scroll	225.2	offset	3420
+actual popup size	870	645	scroll	368	offset	3420
+actual popup size	896	730	scroll	453	offset	3420
+PASS popup size/scroll geometry across min viewport at max user scale and larger sizes, same receipt/no recensus

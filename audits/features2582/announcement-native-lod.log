@@ -1,0 +1,14 @@
+PASS all 13 announcement domain fixtures with exact native split cold Database load, zero Terrain demands
+PASS	settings-off	{rt7} [Patrol] Scouts slain: 3/3 - Quest complete!
+PASS	join	{rt7} [Patrol] Scouts slain: 3/3 - Quest complete! | {rt7} [Patrol] Scouts slain: 3/3 - Quest complete!
+PASS	cold-guid	{rt7} [Patrol] Scouts slain: 3/3 - Quest complete!
+PASS	cold-log	{rt7} [Patrol] Scouts slain: 3/3 - Quest complete!
+PASS	locked-login	{rt7} [Patrol] Scouts slain: 3/3 - Quest complete!
+PASS	locked-login-already-ready	{rt7} [Patrol] Scouts slain: 3/3 - Quest complete!
+PASS	mute-reopen	{rt7} [Patrol] Scouts slain: 3/3 - Quest complete!
+PASS 12 reconnect/roster replacement + settings off/on + world loading + repeat accept cycles; exactly 12 verified new announcements, no replay
+PASS 10 exclusive home/instance party category transitions with unknown roster and native chat closed, correct native channels, no raid or preexisting completion replay
+PASS all 24 native four-peer party slot permutations + reverse slot churn during completion; exactly 24 new notices, no duplicate rewards or restricted quest reads
+PASS 10 two-quest paced queue disruptions via actual master pause/resume lifecycle, reconnect, optional sync disabled; no old queued/paid replay
+PASS 10 nested home/instance LFG group transitions with paced notice queued at each boundary; exact channels, 20 new notices only, no cross-audience or paid replay
+PASS 20 ordinary own/peer unit-quest-log races, 200 peer events, 100 unchanged roster wakes, 100 repeated player updates; exactly 20 new notices, no premature peer credit or paid replay

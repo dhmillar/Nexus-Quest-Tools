@@ -1,0 +1,7 @@
+ACTUAL RANK MODEL	2	2000	1377	27	0	3377	7513
+actual held-only Top10 hint	
+actual chart heading	Ranked by leveling fit  •  Current quest + monster XP  •  Click a zone for itemized details
+PASS held-only chart has no stale contradictory subtitle
+actual metrics-alignment	10	58	1671
+actual metrics-alignment	9	40	842
+PASS actual native 1.33x glyph-line heights at standard and compact effective scale

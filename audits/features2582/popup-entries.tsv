@@ -1,0 +1,101 @@
+metric	Current XP estimate	92,338+
+metric	Quest reward XP	81,440
+metric	Monster XP estimate	10,898+
+metric	Estimated kills	73+
+metric	XP per hour	23,626+
+metric	Estimated time	3h 55m
+section	Coverage & assumptions		
+entry	Current eligible quests	30 rewards covered • 0 unknown • 2 archived	30
+entry	Monster / collection evidence	17 covered objectives • 23 unavailable	Estimated
+entry	Work time coverage	30 of 30 quests timed • 0 outside prerequisites	Modeled
+entry	Shared monsters counted once	Overlapping quest objectives share kills; chained repeats may require extra work.	
+section	Current quests (30)	Recorded objective requirements below are total quest requirements, not remaining counts.	
+entry	The Kolkar of Desolace	Lv 32  •  In quest log  •  Est. 3m  •  Reported reward  •  Conditional	4,590 XP
+entry	Befouled by Satyr	Lv 33  •  In quest log  •  Est. 17m  •  Reported reward	5,670 XP
+entry	  Target: Hatefury Rogue	Recorded target requirement (action not verified)	×7
+entry	  Target: Hatefury Felsworn	Recorded target requirement (action not verified)	×7
+entry	  Target: Hatefury Betrayer	Recorded target requirement (action not verified)	×7
+entry	  Target: Hatefury Hellcaller	Recorded target requirement (action not verified)	×7
+entry	Hate the Hatefury	Lv 33  •  In quest log  •  Est. 8m  •  Reported reward	5,490 XP
+entry	  Target: Hatefury Trickster	Recorded target requirement (action not verified)	×2
+entry	  Target: Hatefury Hellcaller	Recorded target requirement (action not verified)	×2
+entry	  Target: Hatefury Shadowstalker	Recorded target requirement (action not verified)	×2
+entry	  Target: Hatefury Felsworn	Recorded target requirement (action not verified)	×2
+entry	  Target: Hatefury Rogue	Recorded target requirement (action not verified)	×2
+entry	Other Fish to Fry	Lv 36  •  In quest log  •  Est. 13m  •  Reported reward	5,850 XP
+entry	  Target: Slitherblade Myrmidon	Recorded target requirement (action not verified)	×7
+entry	  Target: Slitherblade Naga	Recorded target requirement (action not verified)	×7
+entry	  Defeat Slitherblade Sorceress	Recorded monster kill requirement	×5
+entry	Centaur Bounty	Lv 31  •  Current-level plan  •  Est. 30m  •  Estimated reward  •  Conditional	3,750 XP
+entry	  Required item: Centaur Ear	Recorded item requirement	×15
+entry	Hunting in Stranglethorn	Lv 31  •  Current-level plan  •  Est. 5m  •  Estimated reward  •  Conditional	1,250 XP
+entry	  Required item: Roon's Kodo Horn	Recorded item requirement	×1
+entry	Regthar Deathgate	Lv 32  •  Current-level plan  •  Est. 3m  •  Estimated reward  •  Conditional	650 XP
+entry	Alliance Relations	Lv 33  •  Current-level plan  •  Est. 3m  •  Estimated reward  •  Conditional	270 XP
+entry	The Burning of Spirits	Lv 33  •  Quest chain  •  Est. 23m  •  Estimated reward  •  Conditional	2,650 XP
+entry	  Required item: Burning Gem	Recorded item requirement	×1
+entry	  Required item: Infused Burning Gem	Recorded item requirement	×15
+entry	Return to Vahlarriel	Lv 33  •  Current-level plan  •  Est. 3m  •  Estimated reward  •  Conditional	3,300 XP
+entry	The Corrupter	Lv 33  •  Current-level plan  •  Est. 5m  •  Estimated reward  •  Conditional	1,300 XP
+entry	  Required item: Flayed Demon Skin	Recorded item requirement	×1
+entry	The Corrupter	Lv 33  •  Quest chain  •  Est. 5m  •  Estimated reward  •  Conditional	2,650 XP
+entry	  Required item: Shadowstalker Scalp	Recorded item requirement	×1
+entry	The Corrupter	Lv 33  •  Current-level plan  •  Est. 3m  •  Estimated reward  •  Conditional	270 XP
+entry	Sceptre of Light	Lv 33  •  Current-level plan  •  Est. 5m  •  Estimated reward  •  Conditional	2,650 XP
+entry	  Required item: Sceptre of Light	Recorded item requirement	×1
+entry	Vahlarriel's Vengeance	Lv 33  •  Current-level plan  •  Est. 11m  •  Older reward estimate  •  Conditional	2,650 XP
+entry	  Target: Burning Blade Augur	Recorded target requirement (action not verified)	×4
+entry	  Target: Burning Blade Reaver	Recorded target requirement (action not verified)	×4
+entry	  Target: Burning Blade Adept	Recorded target requirement (action not verified)	×4
+entry	  Target: Burning Blade Felsworn	Recorded target requirement (action not verified)	×4
+entry	Kodo Roundup	Lv 34  •  Current-level plan  •  Est. 7m  •  Estimated reward  •  Conditional	2,000 XP
+entry	  Target: Tamed Kodo	Recorded target requirement (action not verified)	×5
+entry	  Required item: Kodo Kombobulator	Recorded item requirement	×1
+entry	Khan Dez'hepah	Lv 35  •  Current-level plan  •  Est. 5m  •  Estimated reward  •  Conditional	3,450 XP
+entry	  Required item: Khan Dez'hepah's Head	Recorded item requirement	×1
+entry	The Corrupter	Lv 35  •  Quest chain  •  Est. 5m  •  Estimated reward  •  Conditional	2,750 XP
+entry	  Required item: Oracle Crystal	Recorded item requirement	×1
+entry	Bodyguard for Hire	Lv 35  •  Current-level plan  •  Est. 3m  •  Estimated reward  •  Conditional	2,750 XP
+entry	Clam Bait	Lv 35  •  Current-level plan  •  Est. 16m  •  Estimated reward  •  Conditional	2,750 XP
+entry	  Required item: Soft-shelled Clam Meat	Recorded item requirement	×10
+entry	Claim Rackmore's Treasure!	Lv 36  •  Current-level plan  •  Est. 6m  •  Estimated reward  •  Conditional	2,800 XP
+entry	  Required item: Rackmore's Silver Key	Recorded item requirement	×1
+entry	  Required item: Rackmore's Golden Key	Recorded item requirement	×1
+entry	Catch of the Day	Lv 37  •  Current-level plan  •  Est. 6m  •  Older reward estimate  •  Conditional	2,100 XP
+entry	  Required item: Bloodbelly Fish	Recorded item requirement	×2
+entry	Hand of Iruxos	Lv 38  •  Current-level plan  •  Est. 6m  •  Estimated reward  •  Conditional	2,850 XP
+entry	  Required item: Demon Box	Recorded item requirement	×1
+entry	  Required item: Demon Pick	Recorded item requirement	×1
+entry	Portals of the Legion	Lv 38  •  Quest chain  •  Est. 8m  •  Estimated reward  •  Conditional	3,550 XP
+entry	  Target: Demon Portal Guardian	Recorded target requirement (action not verified)	×6
+entry	  Required item: Hand of Iruxos	Recorded item requirement	×1
+entry	Gizelton Caravan	Lv 38  •  Current-level plan  •  Est. 3m  •  Estimated reward  •  Conditional	2,850 XP
+entry	Book of the Ancients	Lv 38  •  Quest chain  •  Est. 6m  •  Estimated reward  •  Conditional	3,550 XP
+entry	  Required item: Book of the Ancients	Recorded item requirement	×1
+entry	  Required item: Gem of the Serpent	Recorded item requirement	×1
+entry	Bone Collector	Lv 39  •  Current-level plan  •  Est. 16m  •  Estimated reward  •  Conditional	2,250 XP
+entry	  Required item: Kodo Bone	Recorded item requirement	×10
+entry	Get Me Out of Here!	Lv 39  •  Current-level plan  •  Est. 3m  •  Estimated reward  •  Conditional	2,250 XP
+entry	Ghost-o-plasm Round Up	Lv 39  •  Current-level plan  •  Est. 15m  •  Estimated reward  •  Conditional	2,250 XP
+entry	  Required item: Crate of Ghost Magnets	Recorded item requirement	×1
+entry	  Required item: Ghost-o-plasm	Recorded item requirement	×8
+entry	Brother Anton	Lv 39  •  Current-level plan  •  Est. 3m  •  Estimated reward  •  Conditional	300 XP
+section	Estimated monster work	Shared per-creature work for the zone • overlapping quests are not summed twice.	
+entry	Demon Portal Guardian	6 estimated kills  •  248 avg XP/kill	1,488 XP
+entry	Slitherblade Myrmidon	7 estimated kills  •  191 avg XP/kill	1,333 XP
+entry	Hatefury Betrayer	7 estimated kills  •  148 avg XP/kill	1,033 XP
+entry	Hatefury Hellcaller	7 estimated kills  •  148 avg XP/kill	1,033 XP
+entry	Slitherblade Naga	7 estimated kills  •  148 avg XP/kill	1,033 XP
+entry	Hatefury Rogue	7 estimated kills  •  127 avg XP/kill	889 XP
+entry	Hatefury Felsworn	7 estimated kills  •  127 avg XP/kill	889 XP
+entry	Slitherblade Sorceress	5 estimated kills  •  148 avg XP/kill	737 XP
+entry	Burning Blade Adept	4 estimated kills  •  127 avg XP/kill	508 XP
+entry	Burning Blade Felsworn	4 estimated kills  •  127 avg XP/kill	508 XP
+entry	Burning Blade Augur	4 estimated kills  •  117 avg XP/kill	468 XP
+entry	Burning Blade Reaver	4 estimated kills  •  108 avg XP/kill	430 XP
+entry	Hatefury Shadowstalker	2 estimated kills  •  148 avg XP/kill	295 XP
+entry	Hatefury Trickster	2 estimated kills  •  127 avg XP/kill	254 XP
+entry	Missing objective estimates	23 objectives have insufficient evidence; combat total is a subtotal.	Unknown
+section	Other quest opportunities	Excluded from the current combat forecast.	
+entry	All remaining quest levels	52 quests • future combat excluded	249,280 XP
+entry	Dungeon quests	12 quests • excluded from outdoor kill estimate	139,300 XP
