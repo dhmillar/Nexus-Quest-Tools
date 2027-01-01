@@ -4240,6 +4240,26 @@ end
 -- Immutable renderer-only receipt for a positively published local dry
 -- path. Solver generations and subsequent request results are not display
 -- ownership. This closure is never used to plan, advance or commit a path.
+function explicit71427.displaySwitchPlacementCurrent(epoch,maps,has,get,s,chart)
+    if not (clean(s) and type(s)=="table" and clean(s.pinOwner)
+        and type(s.pinOwner)=="table" and finite(s.pinEpoch) and s.pinEpoch>epoch
+        and s.pinEpoch==nativePinPlacementRevision and rawequal(s.pinOwner,nativeRoutingOwner)
+        and rawequal(s.pinOwner.maps,maps) and rawequal(s.pinOwner.owner,AT.char)
+        and rawequal(s.pinOwner.has,has) and rawequal(s.pinOwner.get,get)
+        and rawequal(s.pinHas,has) and rawequal(s.pinReader,get)
+        and rawequal(s.pinNative,AT.GetNativeUserWaypoint)
+        and rawequal(s.pinEpochReader,AT.GetSignedOverviewPinEpoch)
+        and finite(s.x) and finite(s.y) and s.source=="waypoint" and s.quest==WAYPOINT_ID
+        and not nativeEventGuard and not nativePendingOwner
+        and rawequal(C_Map,maps) and rawequal(maps.GetUserWaypoint,get) and rawequal(maps.HasUserWaypoint,has)
+        and safe(has)==true) then return false end
+    local pin=rawNativeWaypoint()
+    local goal={map=chart,x=s.x,y=s.y}
+    return exactDryRetryGoal(pin,goal) and safe(has)==true and exactDryRetryGoal(rawNativeWaypoint(),goal)
+        and s.pinEpoch==nativePinPlacementRevision and rawequal(s.pinOwner,nativeRoutingOwner)
+        and rawequal(C_Map,maps) and rawequal(maps.GetUserWaypoint,get) and rawequal(maps.HasUserWaypoint,has)
+        and rawequal(s.pinOwner.owner,AT.char) and not nativeEventGuard and not nativePendingOwner
+end
 function AT.CapturePersistentDryDisplayInk(path,quest,from,goal)
     local saved=lastPublished
     local waypoint=quest==WAYPOINT_ID
@@ -4263,16 +4283,19 @@ function AT.CapturePersistentDryDisplayInk(path,quest,from,goal)
     local zoneInk=AT.CheckCommittedZoneInk
     local provider,chartProvider,xyProvider=AT.GetBundledWalkingAPI,AT.GetRetainedDryChartInkAPI,AT.GetRetainedDryWalkAPI
     local maps,atlas=C_Map,AT.NQTDB
-    return function(candidate,id,pose,target,holdPlacement)
+    return function(candidate,id,pose,target,holdPlacement,pinSwitch)
         if not (candidate==path and id==quest and goodPlace(pose) and pose.map==saved.map
             and goodPlace(target) and exactDryRetryGoal(target,goal)
             and rawequal(points,path.waypoints) and rawequal(costs,path.cumulativeYards) and yards==path.yards
             and path.navVersion==saved.nav and rawequal(AT.char,owner) and rawequal(AT.db,settings)
             and settings and settings.enabled~=false and settings.showQuestRoute~=false
-            and rawequal(C_Map,maps) and displayPlacementCurrent(epoch,waypoint,maps,has,get) and rawequal(AT.NQTDB,atlas)
+            and rawequal(C_Map,maps) and (displayPlacementCurrent(epoch,waypoint,maps,has,get)
+                or not waypoint and explicit71427.displaySwitchPlacementCurrent(epoch,maps,has,get,pinSwitch,saved.map))
+            and rawequal(AT.NQTDB,atlas)
             and rawequal(AT.GetBundledWalkingAPI,provider) and rawequal(AT.GetRetainedDryChartInkAPI,chartProvider)
             and rawequal(AT.CheckCommittedZoneInk,zoneInk)
             and rawequal(AT.GetRetainedDryWalkAPI,xyProvider) and walkingFaction(saved.api)==saved.faction) then return end
+        if pinSwitch~=nil and not (not waypoint and explicit71427.displaySwitchPlacementCurrent(epoch,maps,has,get,pinSwitch,saved.map)) then return end
         if waypoint then
             if not rawequal(saved.nativeOwner,nativeRoutingOwner) or safe(maps.HasUserWaypoint)~=true then return end
             if holdPlacement then

@@ -1,0 +1,24 @@
+BASELINE RED receipt106-move stock [string "<python>"]:510: assertion failed!
+stack traceback:
+	[string "<python>"]:510: in main chunk
+	[C]: in function 'assert'
+BASELINE RED receipt106-move openmap-own [string "<python>"]:510: assertion failed!
+stack traceback:
+	[string "<python>"]:510: in main chunk
+	[C]: in function 'assert'
+BASELINE RED receipt106-repin stock [string "<python>"]:510: assertion failed!
+stack traceback:
+	[string "<python>"]:510: in main chunk
+	[C]: in function 'assert'
+BASELINE RED receipt106-repin openmap-own [string "<python>"]:510: assertion failed!
+stack traceback:
+	[string "<python>"]:510: in main chunk
+	[C]: in function 'assert'
+initial	routed	routed	12	2
+RECEIPT106	receipt106-move	stock	6	1	12	4	4	position	-1	waypoint
+initial	routed	routed	12	2
+RECEIPT106	receipt106-move	openmap-own	6	1	12	4	4	position	-1	waypoint
+initial	routed	routed	12	2
+RECEIPT106	receipt106-repin	stock	6	1	12	4	7	position	-1	waypoint
+initial	routed	routed	12	2
+RECEIPT106	receipt106-repin	openmap-own	6	1	12	4	7	position	-1	waypoint

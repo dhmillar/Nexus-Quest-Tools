@@ -1,0 +1,331 @@
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	cpu-private-read-chart
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	cpu-private-read-chart
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	cpu-private-read-opaque
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	cpu-private-read-opaque
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	cpu-private-read-owner
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	cpu-private-read-owner
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	cpu-world-edit-read-disable
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	cpu-world-edit-read-disable
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	cpu-world-edit-read-foreign
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	cpu-world-edit-read-foreign
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	cpu-world-edit-read-map-chart-changed
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	cpu-world-edit-read-map-chart-changed
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	cpu-world-edit-read-mini-fade
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	cpu-world-edit-read-mini-fade
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	cpu-world-edit-read-opaque
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	cpu-world-edit-read-opaque
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	cpu-world-edit-read-owner
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	cpu-world-edit-read-owner
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	cpu-world-edit-read-parent-viewport-rescale
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	cpu-world-edit-read-parent-viewport-rescale
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	cpu-world-edit-read-resize
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	cpu-world-edit-read-resize
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	cpu-world-edit-read-world-native-fade
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	cpu-world-edit-read-world-native-fade
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	cpu-world-edit-read-world-root-replaced
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	cpu-world-edit-read-world-root-replaced
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	fresh63-world-last-epoch-alt
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	fresh63-world-last-epoch-alt
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	fresh63-world-last-epoch-disabled
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	fresh63-world-last-epoch-disabled
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	fresh63-world-last-epoch-same
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	fresh63-world-last-epoch-same
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	fresh63-world-width-forbidden
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	fresh63-world-width-native-overlay-hidden
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	fresh63-world-width-parent-opaque
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	fresh63-world-width-protected
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	fresh63-world-width-reparent
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	fresh63-world-width-restricted
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	owner-epoch-mini-before-ticket
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	owner-epoch-mini-before-ticket
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	cpu-private-read-chart
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	cpu-private-read-chart
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	cpu-private-read-opaque
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	cpu-private-read-opaque
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	cpu-private-read-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	cpu-private-read-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	cpu-world-edit-read-disable
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	cpu-world-edit-read-disable
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	cpu-world-edit-read-foreign
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	cpu-world-edit-read-foreign
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	cpu-world-edit-read-map-chart-changed
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	cpu-world-edit-read-map-chart-changed
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	cpu-world-edit-read-mini-fade
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	cpu-world-edit-read-mini-fade
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	cpu-world-edit-read-opaque
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	cpu-world-edit-read-opaque
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	cpu-world-edit-read-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	cpu-world-edit-read-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	cpu-world-edit-read-parent-viewport-rescale
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	cpu-world-edit-read-parent-viewport-rescale
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	cpu-world-edit-read-resize
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	cpu-world-edit-read-resize
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	cpu-world-edit-read-world-native-fade
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	cpu-world-edit-read-world-native-fade
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	cpu-world-edit-read-world-root-replaced
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	cpu-world-edit-read-world-root-replaced
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh63-world-last-epoch-alt
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh63-world-last-epoch-alt
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh63-world-last-epoch-disabled
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh63-world-last-epoch-disabled
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh63-world-last-epoch-same
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh63-world-last-epoch-same
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh63-world-width-forbidden
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh63-world-width-native-overlay-hidden
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh63-world-width-parent-opaque
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh63-world-width-protected
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh63-world-width-reparent
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh63-world-width-restricted
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	owner-epoch-mini-before-ticket
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	owner-epoch-mini-before-ticket
+initial	routed	routed	12	2
+PASS INDEPERESULT PASS	owner-prior	owner-epoch4.lua	stock	owner-epoch-private-nil-event
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	owner-epoch-private-nil-event
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	owner-epoch-world-apply-read-owner
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	owner-epoch-world-apply-read-owner
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	owner-epoch-world-native-waypoint
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	owner-epoch-world-native-waypoint
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	owner-epoch-world-nested-owner-event
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	owner-epoch-world-nested-owner-event
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	owner-epoch-world-same-owner
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	owner-epoch-world-same-owner
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	owner-epoch-world-same-quest-source
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	owner-epoch-world-same-quest-source
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	owner-epoch-world-setter-owner
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	owner-epoch-world-setter-owner
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	plan-disable-reenable-new-owner
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	plan-disable-reenable-new-owner
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	plan-disable-reenable-same-quest
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	plan-disable-reenable-same-quest
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	plan-epoch-closed-world
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	plan-epoch-closed-world
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	plan-epoch-native-getter-owner
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	plan-epoch-native-getter-owner
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	plan-epoch-nested-owner-event
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	plan-epoch-nested-owner-event
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	plan-epoch-opaque-nav
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	plan-epoch-opaque-nav
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	plan-epoch-same-owner
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	plan-epoch-same-owner
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	plan-epoch-waypoint
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	plan-epoch-waypoint
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	plan-owner-disabled-during-native-mini-setter
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	plan-owner-disabled-during-native-mini-setter
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	plan-owner-mini-native-reparent-mid-setter
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	plan-owner-mini-native-reparent-mid-setter
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	plan-ownership-access
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	plan-ownership-access
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	plan-ownership-forbidden
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	plan-ownership-forbidden
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	plan-ownership-opaque-access
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	plan-ownership-opaque-access
+NDENT NATIVE PROVIDER47	stock	owner-epoch-private-nil-event
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	owner-epoch-private-nil-event
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	owner-epoch-world-apply-read-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	owner-epoch-world-apply-read-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	owner-epoch-world-native-waypoint
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	owner-epoch-world-native-waypoint
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	owner-epoch-world-nested-owner-event
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	owner-epoch-world-nested-owner-event
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	owner-epoch-world-same-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	owner-epoch-world-same-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	owner-epoch-world-same-quest-source
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	owner-epoch-world-same-quest-source
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	owner-epoch-world-setter-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	owner-epoch-world-setter-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	plan-disable-reenable-new-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	plan-disable-reenable-new-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	plan-disable-reenable-same-quest
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	plan-disable-reenable-same-quest
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	plan-epoch-closed-world
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	plan-epoch-closed-world
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	plan-epoch-native-getter-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	plan-epoch-native-getter-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	plan-epoch-nested-owner-event
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	plan-epoch-nested-owner-event
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	plan-epoch-opaque-nav
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	plan-epoch-opaque-nav
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	plan-epoch-same-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	plan-epoch-same-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	plan-epoch-waypoint
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	plan-epoch-waypoint
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	plan-owner-disabled-during-native-mini-setter
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	plan-owner-disabled-during-native-mini-setter
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	plan-owner-mini-native-reparent-mid-setter
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	plan-owner-mini-native-reparent-mid-setter
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	plan-ownership-access
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	plan-ownership-access
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	plan-ownership-forbidden
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	plan-ownership-forbidden
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	plan-ownership-opaque-access
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	plan-ownership-opaque-access
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	planRESULT PASS	owner-prior	owner-epoch4.lua	stock	plan-ownership-opaque-parent
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	plan-ownership-opaque-parent
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	plan-ownership-opaque-protected
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	plan-ownership-opaque-protected
+RESULT PASS	owner-prior	owner-epoch4.lua	stock	plan-ownership-protected
+RESULT PASS	owner-prior	owner-epoch4.lua	openmap-own	plan-ownership-protected
+RESULT PASS	owner-prior	public-real-cpu62.lua	stock	fresh62-world-apply-read-forbidden
+RESULT PASS	owner-prior	public-real-cpu62.lua	openmap-own	fresh62-world-apply-read-forbidden
+RESULT PASS	owner-prior	public-real-cpu62.lua	stock	fresh62-world-apply-read-native-overlay-hidden
+RESULT PASS	owner-prior	public-real-cpu62.lua	openmap-own	fresh62-world-apply-read-native-overlay-hidden
+RESULT PASS	owner-prior	public-real-cpu62.lua	stock	fresh62-world-apply-read-parent-opaque
+RESULT PASS	owner-prior	public-real-cpu62.lua	openmap-own	fresh62-world-apply-read-parent-opaque
+RESULT PASS	owner-prior	public-real-cpu62.lua	stock	fresh62-world-apply-read-protected
+RESULT PASS	owner-prior	public-real-cpu62.lua	openmap-own	fresh62-world-apply-read-protected
+RESULT PASS	owner-prior	public-real-cpu62.lua	stock	fresh62-world-apply-read-reparent
+RESULT PASS	owner-prior	public-real-cpu62.lua	openmap-own	fresh62-world-apply-read-reparent
+RESULT PASS	owner-prior	public-real-cpu62.lua	stock	fresh62-world-apply-read-restricted
+RESULT PASS	owner-prior	public-real-cpu62.lua	openmap-own	fresh62-world-apply-read-restricted
+RESULT PASS	fresh64	public-real-cpu64.lua	stock	fresh64-post-native-setter-layer-reparent
+RESULT PASS	fresh64	public-real-cpu64.lua	openmap-own	fresh64-post-native-setter-layer-reparent
+RESULT PASS	fresh64	public-real-cpu64.lua	stock	fresh64-post-native-setter-native-canvas-hide
+RESULT PASS	fresh64	public-real-cpu64.lua	openmap-own	fresh64-post-native-setter-native-canvas-hide
+RESULT PASS	fresh64	public-real-cpu64.lua	stock	fresh64-post-native-setter-other-chart
+RESULT PASS	fresh64	public-real-cpu64.lua	openmap-own	fresh64-post-native-setter-other-chart
+RESULT PASS	fresh64	public-real-cpu64.lua	stock	fresh64-post-native-setter-peer-reparent
+RESULT PASS	fresh64	public-real-cpu64.lua	openmap-own	fresh64-post-native-setter-peer-reparent
+RESULT PASS	fresh64	public-real-cpu64.lua	stock	fresh64-post-native-setter-provider-replace
+RESULT PASS	fresh64	public-real-cpu64.lua	openmap-own	fresh64-post-native-setter-provider-replace
+RESULT PASS	fresh64	public-real-cpu64.lua	stock	fresh64-post-native-setter-self-reparent
+RESULT PASS	fresh64	public-real-cpu64.lua	openmap-own	fresh64-post-native-setter-self-reparent
+TOTAL exact Sweep106 extra110: 110 green 0 red
+-ownership-opaque-parent
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	plan-ownership-opaque-parent
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	plan-ownership-opaque-protected
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	plan-ownership-opaque-protected
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	plan-ownership-protected
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	plan-ownership-protected
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh62-world-apply-read-forbidden
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh62-world-apply-read-forbidden
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh62-world-apply-read-native-overlay-hidden
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh62-world-apply-read-native-overlay-hidden
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh62-world-apply-read-parent-opaque
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh62-world-apply-read-parent-opaque
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh62-world-apply-read-protected
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh62-world-apply-read-protected
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh62-world-apply-read-reparent
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh62-world-apply-read-reparent
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh62-world-apply-read-restricted
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh62-world-apply-read-restricted
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh64-post-native-setter-layer-reparent
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh64-post-native-setter-layer-reparent
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh64-post-native-setter-native-canvas-hide
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh64-post-native-setter-native-canvas-hide
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh64-post-native-setter-other-chart
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh64-post-native-setter-other-chart
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh64-post-native-setter-peer-reparent
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh64-post-native-setter-peer-reparent
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh64-post-native-setter-provider-replace
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh64-post-native-setter-provider-replace
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh64-post-native-setter-self-reparent
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh64-post-native-setter-self-reparent

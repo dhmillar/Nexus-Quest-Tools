@@ -1,5 +1,5 @@
-## Nexus Quest Tools 1.5.2594
-- Correct Gatherer native object feed census for sparse/keyed tables and bounded incomplete native enumeration; do not authorize an independent fallback marker from an incomplete or unavailable current provider census.
-- Preserve current positive direct-target behavior, identity validation and recovery when current native feed evidence becomes complete.
-- Preserve exact current route, herbalism overlays, role settings and every other prior runtime module.
-- Independent applicable188/188; raw188/189 including one explicitly retired original expectation which required an unproven fallback during unavailable provider census. Corrected recovery test passed. Offline checks do not establish actual in-game marker visibility or performance.
+## Nexus Quest Tools 1.5.2595
+- Correct native selected quest and native user waypoint pin lifecycle, including held route publication during pin move/repin, authoritative native receipt validation, pending quest-to-pin transitions, ordinary dual/triple native gaps, native chart changes and close/reopen.
+- Keep native taxi suspension and current signed route geometry authority, reject stale or contradictory native callbacks rather than fabricate a new owner or ETA.
+- Existing Gatherer V9, herbalism overlays, role preferences and all other prior .2594 runtime unchanged.
+- Exact offline route and integration fixtures verified; actual gameplay flashing and FPS remain for owner live testing.

@@ -1,92 +1,3 @@
-diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
---- a/NQT/Gatherer.lua
-+++ b/NQT/Gatherer.lua
-@@ -1657,9 +1657,23 @@
-     -- nonpositive burst; no steady-state full census or burst without
-     -- the existing cooldown.
-     local api=C_NamePlate
-+    -- An opaque whole provider invalidates its former ordinary table
-+    -- proof even if that exact provider and getter later return.
-+    if not ordinary(api) then
-+        if world.censusProvider~=nil or world.censusGetter~=nil then
-+            world.censusGenerationPending=true
-+            world.censusProvider,world.censusGetter=nil,nil
-+            world.censusDone,world.censusPositive,world.censusAttempts,world.censusRearm=nil,nil,nil,nil
-+        end
-+        return
-+    end
-     local getter=skillField(api,"GetNamePlates")
-+    local epoch=world.epoch
-     if ordinary(api) and ordinary(getter) and
-         (not rawequal(world.censusProvider,api) or not rawequal(world.censusGetter,getter)) then
-+        -- The former table proof cannot authorize a new getter while
-+        -- its bounded current census waits for the normal cooldown.
-+        if world.censusProvider~=nil or world.censusGetter~=nil then world.censusGenerationPending=true end
-         world.censusProvider,world.censusGetter=api,getter
-         world.censusDone,world.censusPositive,world.censusAttempts,world.censusRearm=nil,nil,nil,nil
-     end
-@@ -1673,10 +1687,16 @@
-     world.censusAttempts=(world.censusAttempts or 0)+1
-     if world.censusAttempts>=4 then world.censusDone=true end
-     local plates=read(getter)
--    if not ordinary(plates) or type(plates)~="table" or not rawequal(api,C_NamePlate)
--        or not rawequal(getter,skillField(api,"GetNamePlates")) then return end
--    for i=1,math.min(#plates,128) do
--        local p=plates[i]
-+    if not rawequal(api,C_NamePlate) or not rawequal(getter,skillField(api,"GetNamePlates")) then
-+        world.censusGenerationPending=true;world.censusPositive=false;world.censusRearm=true;return
-+    end
-+    if not ordinary(plates) or type(plates)~="table" then return end
-+    -- Native GetNamePlates returns a table, not a promised dense array.
-+    -- The stock driver iterates its values. Keep our bounded observation.
-+    local examined,truncated=0,false
-+    for _,p in pairs(plates) do
-+        examined=examined+1
-+        if examined>128 then truncated=true;break end
-         if world.validHost(p) and method(p,"IsVisible")==true then
-             local u=method(p,"GetUnit")
-             if type(u)=="string" and u:match("^nameplate%d+$") and SafeCall(UnitIsGameObject,u)==true
-@@ -1691,6 +1711,16 @@
-                 end
-             end
-         end
-+    end
-+    -- A partial native table cannot prove a unique independent object.
-+    -- Keep the conservative receipt until a complete current census.
-+    if truncated then
-+        world.censusTruncated=true;world.censusPositive=false
-+    elseif epoch==world.epoch and rawequal(api,C_NamePlate)
-+        and rawequal(getter,skillField(api,"GetNamePlates")) then
-+        world.censusTruncated=nil;world.censusGenerationPending=nil
-+    else
-+        world.censusGenerationPending=true;world.censusPositive=false;world.censusRearm=true
-     end
- end
- local function resolveTarget()
-@@ -1770,6 +1800,7 @@
-     -- makes a candidate eligible or proves an identity if comparison
-     -- becomes unavailable before another actual soft-target change.
-     if aliasCount==0 and count==1 and unit then
-+        if world.censusTruncated or world.censusGenerationPending then world.hostReason="fallback-census-incomplete";return nil end
-         if world.confirmedFallback~=nil and world.confirmedFallback~=unit then
-             world.hostReason="fallback-selection-pending";return nil
-         end
-@@ -1962,6 +1993,7 @@
-     world.pendingRebind=nil;world.pendingSoft=nil;world.rebindCheck=nil;world.directMismatch=nil;world.directCursorMismatch=nil;world.borrowed=nil
-     world.censusAttempts,world.censusAt=nil,nil
-     world.censusProvider,world.censusGetter,world.censusPositive,world.censusRearm,world.censusEpoch=nil,nil,nil,nil,nil
-+    if not keepConfirmedFallback then world.censusTruncated=nil;world.censusGenerationPending=nil end
- end
- function world.admitTransition(unit)
-     local admitted=world.transitionAdmitted
-@@ -1977,6 +2009,7 @@
- end
- function world.change(unit,add)
-     world.epoch=(world.epoch or 0)+1
-+    if world.censusTruncated or world.censusGenerationPending then world.censusRearm=true end
-     if world.confirmedFallback==unit then world.confirmedFallback=false end
-     if add then
-         if world.pendingDirect and world.pendingDirect[unit] then
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -94,11 +5,400 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2592
-+## Version: 1.5.2594
+-## Version: 1.5.2594
++## Version: 1.5.2595
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -8554,7 +8554,7 @@
+ -- best-map read only if the existing signed terrain provider positively
+ -- proves this exact current zone, its parent continent hit, body and
+ -- ground. This is only a display receipt, never an inferred route origin.
+-function watchedSwitch.ink.privateChartCreditPoint(r)
++function watchedSwitch.ink.privateChartCreditPoint(r,pinSwitch)
+     local ink=watchedSwitch.ink
+     local p=ink.committed
+     local t=p and p.atomicInk
+@@ -8582,13 +8582,16 @@
+     if not frac(u,v) then return end
+     local from={map=r.map,x=u,y=v}
+     if not ink.creditCorridor(p,from) then return end
+-    local saved=call(t.displayLease,r.path,r.quest,from,goal)
++    local saved=call(t.displayLease,r.path,r.quest,from,goal,nil,pinSwitch)
+     if not (ordinary(saved) and type(saved)=="table" and saved.path==r.path and saved.quest==r.quest) then return end
+     local api,version,physical=call(t.chartProvider,from,xyGap,false)
+     if ordinary(api) and api and rawequal(api,saved.api) and ordinary(version) and version==saved.nav
+-        and ordinary(physical) and type(physical)=="function" and call(physical)==true
+-        and readers() and ink.presentation==r and ink.committed==p and p.atomicInk==t
+-        and r.paint==p and r.path==p.snapshot.path then return u,v end
++        and ordinary(physical) and type(physical)=="function"
++        and (not pinSwitch or ink.switchFront==pinSwitch and pinSwitch.r==r
++            and call(ink.nativeSwitchPoint,r,pinSwitch)~=nil)
++        and call(physical)==true and readers() and ink.presentation==r and ink.committed==p and p.atomicInk==t
++        and r.paint==p and r.path==p.snapshot.path
++        and (not pinSwitch or ink.nativeSwitchEpochCurrent(r,pinSwitch)) then return u,v end
+ end
+ 
+ function watchedSwitch.ink.presentationChart(r,allowBlank)
+@@ -8783,6 +8786,51 @@
+ -- former signed route may remain only as an untouched physical buffer
+ -- while both actual native fronts and the old 10-yard corridor are valid.
+ -- This never returns the old navigation ID, path, distance or ETA.
++-- Only the actual positively placed same-chart stock native waypoint
++-- can own a new display-only switch from a previous exact quest pair.
++function watchedSwitch.ink.nativeSwitchPoint(r,s)
++    local maps=r.maps
++    local readers=AT.GetSignedOverviewPinEpoch
++    local get,has=maps.GetUserWaypoint,maps.HasUserWaypoint
++    local native=AT.GetNativeUserWaypoint
++    if not (maps==C_Map and ordinary(readers) and type(readers)=="function"
++        and ordinary(native) and type(native)=="function" and ordinary(get) and type(get)=="function"
++        and ordinary(has) and type(has)=="function") then return end
++    local owner,epoch=call(readers)
++    if not (ordinary(owner) and type(owner)=="table" and finite(epoch) and epoch>0
++        and owner.maps==maps and owner.owner==AT.char and owner.get==get and owner.has==has
++        and ordinary(owner.placement) and ordinary(owner.epoch)
++        and call(has)==true and call(AT.HasPriorityWaypoint)==true) then return end
++    if s and not (s.pinOwner==owner and s.pinEpoch==epoch and s.pinReader==get and s.pinHas==has
++        and s.pinNative==native and s.pinEpochReader==readers) then return end
++    local p=call(native)
++    if not (ordinary(p) and type(p)=="table" and p.map==r.map and frac(p.x,p.y)
++        and call(has)==true and (not s or (s.x==p.x and s.y==p.y))) then return end
++    -- A closed-map draw may consume the queued observation before the
++    -- optional signed placement record is captured. This is no planner
++    -- placement proof: actual positive raw native pin and exact current
++    -- epoch/owner are sufficient for only the old display buffer.
++    local placed=owner.placement
++    if placed~=nil and not (type(placed)=="table" and owner.epoch==epoch
++        and placed.map==p.map and placed.x==p.x and placed.y==p.y) then return end
++    local confirmed=call(native)
++    if not (ordinary(confirmed) and type(confirmed)=="table" and confirmed.map==p.map
++        and confirmed.x==p.x and confirmed.y==p.y) then return end
++    local current,revision=call(readers)
++    if current~=owner or revision~=epoch or maps~=C_Map or maps.GetUserWaypoint~=get or maps.HasUserWaypoint~=has
++        or AT.char~=r.character or AT.db~=r.settings or native~=AT.GetNativeUserWaypoint
++        or readers~=AT.GetSignedOverviewPinEpoch then return end
++    return p,owner,epoch,get,has,native,readers
++end
++function watchedSwitch.ink.nativeSwitchEpochCurrent(r,s)
++    if not (s and s.pinOwner and s.r==r and C_Map==r.maps
++        and r.character==AT.char and r.settings==AT.db and s.pinEpochReader==AT.GetSignedOverviewPinEpoch
++        and s.pinNative==AT.GetNativeUserWaypoint and s.pinReader==r.maps.GetUserWaypoint
++        and s.pinHas==r.maps.HasUserWaypoint) then return false end
++    local owner,epoch=call(s.pinEpochReader)
++    return owner==s.pinOwner and epoch==s.pinEpoch
++        and watchedSwitch.ink.switchFront==s
++end
+ function watchedSwitch.ink.switchFrontCurrent(s,initial)
+     local ink=watchedSwitch.ink
+     local r,p=s and s.r,s and s.p
+@@ -8794,14 +8842,23 @@
+         -- Positive new owner may arrive while the exact old private
+         -- chart is still independently proven but its best-map read is
+         -- ordinarily nil. Reuse only that old display-only proof.
+-        if chart==nil and r.nearbyGapHeld then return frac(call(ink.privateChartCreditPoint,r)) end
++        if chart==nil and r.nearbyGapHeld then
++            local pin=s.pinOwner and s or nil
++            if frac(call(ink.privateChartCreditPoint,r,pin)) then return true end
++            -- A positive native pin getter may see the player move during
++            -- the independent old-chart receipt. Retry the WHOLE proof
++            -- once for that exact still-current pin epoch; no saved pose.
++            return pin and ink.nativeSwitchEpochCurrent(r,s)
++                and frac(call(ink.privateChartCreditPoint,r,pin)) or false
++        end
+         return false
+     end
+     if not (s and ink.switchFront==s and r and t and ink.presentation==r and ink.committed==p
+         and ink.livePath==r.path and p.snapshot.path==r.path and p.snapshot.quest==r.quest
+         and r.bank==lines and r.frame==frame and r.host==Minimap and frame.nqtHost==Minimap
+         and AT.char==r.character and AT.db==r.settings and AT.db and AT.db.enabled~=false and AT.db.showQuestRoute~=false
+-        and not (scopeTurnIn or scopeWaypoint or scopeGuide or exteriorWake or dunemaulDisplayMuted)
++        and not (scopeTurnIn or scopeGuide or exteriorWake or dunemaulDisplayMuted)
++        and (not scopeWaypoint or s.source=="waypoint")
+         and (scopeQuest==s.quest and selectionSource==s.source
+             or initial and scopeQuest==s.from and selectionSource==s.source
+             or s.pendingScope==true and scopeQuest==s.from and selectionSource==s.fromSource)
+@@ -8812,7 +8869,9 @@
+     local function owner()
+         local ok,q,kind=pcall(r.nav)
+         if not (ok and ordinary(q) and ordinary(kind)) then return false end
+-        if q==s.quest and kind==s.source then return true end
++        if q==s.quest and kind==s.source then
++            return not s.pinOwner or call(ink.nativeSwitchPoint,r,s)~=nil
++        end
+         return s.retarget==true and r.nearbyGapHeld==true and s.source=="nearby"
+             and q==nil and kind==nil and call(t.ownerLease)==true and call(t.nearbyUnmeasuredLease)==true
+     end
+@@ -8826,10 +8885,11 @@
+     local function off(fn,...)
+         return call(fn,...)==false
+     end
+-    if not (owner() and incomplete(r.quest) and incomplete(s.quest)
++    if not (owner() and incomplete(r.quest) and (s.pinOwner or incomplete(s.quest))
+         and off(IsIndoors) and off(IsInInstance) and off(IsSwimming) and off(IsFlying)
+         and off(UnitOnTaxi,"player") and off(UnitInVehicle,"player") and off(UnitIsDeadOrGhost,"player")
+-        and call(AT.GetWalkingTravelSuspension)==nil and call(AT.HasPriorityWaypoint)==false) then return false end
++        and call(AT.GetWalkingTravelSuspension)==nil
++        and (s.pinOwner or call(AT.HasPriorityWaypoint)==false)) then return false end
+     local marker,mxMap,mx,my=ink.markerCurrent(t,p.snapshot.selected,true,true)
+     if s.retarget or s.oldRetarget then
+         local receipt=t.markerReceipt
+@@ -8840,11 +8900,13 @@
+             and (marker=="current" or marker=="gap" or marker=="credit-gap"
+                 or marker=="changed" and mxMap==r.map and frac(mx,my))) then return false end
+     elseif not (marker=="current" or marker=="gap" or marker=="credit-gap") then return false end
+-    local a,G,X,Y=pcall(t.next,s.quest)
+-    local b,U,V=pcall(t.scoped,s.quest,r.map)
+-    local ok,kind,m,x,y=pcall(AT.ClassifyRouteObjectiveMarker,r.map,s.x,s.y,a,G,X,Y,b,U,V)
+-    if not ok or not (kind=="current" or kind=="empty"
+-        or kind=="changed" and m==r.map and frac(x,y)) then return false end
++    if not s.pinOwner then
++        local a,G,X,Y=pcall(t.next,s.quest)
++        local b,U,V=pcall(t.scoped,s.quest,r.map)
++        local ok,kind,m,x,y=pcall(AT.ClassifyRouteObjectiveMarker,r.map,s.x,s.y,a,G,X,Y,b,U,V)
++        if not ok or not (kind=="current" or kind=="empty"
++            or kind=="changed" and m==r.map and frac(x,y)) then return false end
++    end
+     local got,pos=pcall(t.position,r.map,"player")
+     local u,v
+     if got and ordinary(pos) and pos then u,v=call(pos.GetXY,pos)
+@@ -8885,7 +8947,7 @@
+     end
+     return ink.switchFront==s and ink.presentation==r and ink.committed==p and ink.livePath==r.path
+         and lines==r.bank and frame==r.frame and Minimap==r.host and owner()
+-        and incomplete(r.quest) and incomplete(s.quest) and chartCurrent()
++        and incomplete(r.quest) and (s.pinOwner or incomplete(s.quest)) and chartCurrent() and (not s.pinOwner or ink.nativeSwitchEpochCurrent(r,s))
+ end
+ function watchedSwitch.ink.switchWorldNeedsPair(s)
+     local map=WorldMapFrame
+@@ -8907,17 +8969,28 @@
+     local p=prior and prior.p or ink.committed
+     if not (r and p and p.atomicInk and p.snapshot and r.path==p.snapshot.path
+         and (prior or r.quest==old and p.atomicInk.source==oldSource)
+-        and finite(new) and new>0 and (prior or new~=r.quest) and ink.questSource(source)
++        and finite(new) and (new>0 and (prior or new~=r.quest) and ink.questSource(source)
++            or new==-1 and source=="waypoint")
+         and source~="turn-in" and source~="nearby-turn-in"
+         and p.snapshot.path.current71542Graph==true and not p.snapshot.path.caveLayered) then
+         ink.switchFront=nil;return false
+     end
+     local t=p.atomicInk
+-    local a,G,X,Y=pcall(t.next,new)
+-    local b,U,V=pcall(t.scoped,new,r.map)
+-    local ok,kind,m,x,y=pcall(AT.ClassifyRouteObjectiveMarker,r.map,0,0,a,G,X,Y,b,U,V)
+-    if not (ok and kind=="changed" and m==r.map and frac(x,y)) then ink.switchFront=nil;return false end
++    local x,y,pinOwner,pinEpoch,pinReader,pinHas,pinNative,pinEpochReader
++    if new==-1 then
++        local point
++        point,pinOwner,pinEpoch,pinReader,pinHas,pinNative,pinEpochReader=ink.nativeSwitchPoint(r)
++        if not point then ink.switchFront=nil;return false end
++        x,y=point.x,point.y
++    else
++        local a,G,X,Y=pcall(t.next,new)
++        local b,U,V=pcall(t.scoped,new,r.map)
++        local ok,kind,m,u,v=pcall(AT.ClassifyRouteObjectiveMarker,r.map,0,0,a,G,X,Y,b,U,V)
++        if not (ok and kind=="changed" and m==r.map and frac(u,v)) then ink.switchFront=nil;return false end
++        x,y=u,v
++    end
+     local s={r=r,p=p,from=scopeQuest,quest=new,source=source,x=x,y=y,worldBank=prior and prior.worldBank,
++        pinOwner=pinOwner,pinEpoch=pinEpoch,pinReader=pinReader,pinHas=pinHas,pinNative=pinNative,pinEpochReader=pinEpochReader,
+         oldRetarget=prior and (prior.retarget or prior.oldRetarget),
+         closedWorld=prior and prior.closedWorld or ink.privateClosedDifferentChart(r,p)}
+     ink.switchFront=s
+@@ -8946,11 +9019,63 @@
+ -- A native selection can supersede the intermediate draft before its
+ -- scope callback is serviced. Keep the original physical buffer and bind
+ -- only the newest positively identified native quest for presentation.
++-- A second positive native placement supersedes the pending pin's
++-- epoch, but not the original quest pixels. This branch is only a
++-- display buffer; normal Walking native event retirement still owns
++-- all new solver, marker and arrival authority.
++function watchedSwitch.ink.rebindPendingNativeSwitch(s)
++    local ink=watchedSwitch.ink
++    if not (s and s.pinOwner and ink.switchFront==s and scopeWaypoint
++        and scopeQuest==-1 and selectionSource=="waypoint") then return false end
++    local q,kind=call(s.r.nav)
++    if q~=-1 or kind~="waypoint" then return false end
++    local point,owner,epoch,get,has,native,readers=ink.nativeSwitchPoint(s.r)
++    if not point or epoch==s.pinEpoch then return false end
++    local current={r=s.r,p=s.p,from=scopeQuest,quest=-1,source="waypoint",
++        x=point.x,y=point.y,pinOwner=owner,pinEpoch=epoch,pinReader=get,pinHas=has,
++        pinNative=native,pinEpochReader=readers,worldBank=s.worldBank,closedWorld=s.closedWorld,
++        oldRetarget=s.oldRetarget}
++    ink.switchFront=current
++    if ink.switchFrontCurrent(current) then
++        if refreshing then
++            -- Abort only the superseded draft. Keep its rollback authority
++            -- until the outer native callback returns; no old authority.
++            if ink.plan then ink.plan.ownerConflict=true end
++            if AT.routeInkPair then AT.routeInkPair.ownerConflict=true end
++            ink.pinSwitchWake=current
++            call(AT.CancelQuestWalking)
++            return true
++        end
++        call(AT.CancelQuestWalking)
++        painted,currentPath,cursor,projected,currentProjectionMap=nil,nil,nil,nil,nil
++        arrival,trimSegment,trimFraction,lastWalkAt,lastWalkMap=nil,nil,nil,nil,nil
++        metadata,worldRetread,travelDetail,measure,mapRoute,distanceSource=nil,nil,nil,nil,nil,nil
++        autoPaintPending,taskArrivalAt,projectionWaitAt=nil,nil,nil
++        watchedSwitch.frozenInk=true;routeStatus="loading"
++        if meter then call(meter.Hide,meter) end
++        return true
++    end
++    ink.switchFront=s
++    return false
++end
+ function watchedSwitch.ink.advanceSwitchOwner(s)
+     local ink=watchedSwitch.ink
+     local r,p=s.r,s.p
+     local t=p and p.atomicInk
+     local read,q,source=pcall(r.nav)
++    if read and q==-1 and ordinary(source) and source=="waypoint"
++        and (s.quest~=-1 or s.source~="waypoint") and t and ink.switchFront==s then
++        local point,owner,epoch,get,has,native,readers=ink.nativeSwitchPoint(r)
++        if not point then return false end
++        local current={r=r,p=p,from=scopeQuest,fromSource=selectionSource,pendingScope=true,quest=-1,source=source,
++            x=point.x,y=point.y,pinOwner=owner,pinEpoch=epoch,pinReader=get,pinHas=has,
++            pinNative=native,pinEpochReader=readers,worldBank=s.worldBank,closedWorld=s.closedWorld,
++            oldRetarget=s.retarget or s.oldRetarget}
++        ink.switchFront=current
++        if ink.switchFrontCurrent(current) then return true end
++        ink.switchFront=s
++        return false
++    end
+     if not (read and finite(q) and q>0 and ordinary(source) and (q~=s.quest or source~=s.source) and ink.questSource(source)
+         and source~="turn-in" and source~="nearby-turn-in" and call(AT.IsQuestTurnInNavigation,q)==false
+         and t and C_QuestLog==t.log and ink.switchFront==s) then return false end
+@@ -8966,6 +9091,15 @@
+     ink.switchFront=s
+     return false
+ end
++-- A native getter callback may synchronously bind a newer pin while
++-- the old switch predicate is on the stack. The new receipt still owns
++-- the exact same original signed physical buffers, not the stale target.
++function watchedSwitch.ink.switchSuccessorCurrent(prior)
++    local ink=watchedSwitch.ink
++    local s=ink.switchFront
++    return s and s~=prior and s.pinOwner and s.r==prior.r and s.p==prior.p
++        and ink.switchFrontCurrent(s)==true
++end
+ function watchedSwitch.ink.holdSwitchFront(reason,authority)
+     local ink=watchedSwitch.ink
+     local s=ink.switchFront
+@@ -8978,7 +9112,7 @@
+         or routeStatus=="not_walking" or routeStatus=="no_quest" or routeStatus=="interior"
+         or routeStatus=="unreachable" or routeStatus=="offmesh" then return false end
+     if ink.plan and not ink.abort() then return false end
+-    if not ink.switchFrontCurrent(s) and not ink.advanceSwitchOwner(s) then return false end
++    if not ink.switchFrontCurrent(s) and not ink.switchSuccessorCurrent(s) and not ink.advanceSwitchOwner(s) then return false end
+     painted,mapRoute,travelDetail,distanceSource=nil,nil,nil,nil
+     watchedSwitch.frozenInk=true;routeStatus="loading"
+     return true
+@@ -9161,7 +9295,7 @@
+     if not navOK then quest,origin=nil,nil end
+     local inkSwitch=watchedSwitch.ink
+     local priorSwitch=inkSwitch.switchFront
+-    if priorSwitch and not inkSwitch.switchFrontCurrent(priorSwitch) and not inkSwitch.advanceSwitchOwner(priorSwitch) then
++    if priorSwitch and not inkSwitch.switchFrontCurrent(priorSwitch) and not inkSwitch.switchSuccessorCurrent(priorSwitch) and not inkSwitch.advanceSwitchOwner(priorSwitch) then
+         -- The old display is now positively invalid (completed/replaced
+         -- objective, off-corridor or incompatible native geometry), or its
+         -- actual physical witness is unavailable. Do not let the older
+@@ -9245,7 +9379,7 @@
+     local turnIn=not waypoint and quest and AT.IsQuestTurnInNavigation and AT.IsQuestTurnInNavigation(quest) or false
+     local guide=origin=="guide"
+     if retireChartHold or swSwitch or quest~=scopeQuest or turnIn~=scopeTurnIn or guide~=scopeGuide or waypoint~=scopeWaypoint then
+-        if navOK and quest~=scopeQuest and not (turnIn or guide or waypoint or scopeTurnIn or scopeGuide or scopeWaypoint) then
++        if navOK and quest~=scopeQuest and not (turnIn or guide or scopeTurnIn or scopeGuide or scopeWaypoint) then
+             watchedSwitch.ink.captureSwitchFront(old,oldSource,quest,origin)
+         else watchedSwitch.ink.switchFront=nil end
+         watchedSwitch.pending,watchedSwitch.wake,watchedSwitch.list=nil,nil,nil
+@@ -10111,6 +10245,22 @@
+     -- previous draw is on the stack. Never let that old stack restore
+     -- its private path, overlay, meter, ferry card, or arrow afterward.
+     call(AT.CancelIntegratedTransit)
++    local ink=watchedSwitch.ink
++    local wake=ink.pinSwitchWake
++    ink.pinSwitchWake=nil
++    if wake and ink.switchFront==wake then
++        if AT.routeInkPair then ink.settlePair() end
++        if ink.switchFrontCurrent(wake)==true then
++            call(AT.CancelQuestWalking)
++            painted,currentPath,cursor,projected,currentProjectionMap=nil,nil,nil,nil,nil
++            mapRoute,travelDetail,distanceSource,arrival,metadata=nil,nil,nil,nil,nil
++            lastWalkAt,lastWalkMap,autoPaintPending,taskArrivalAt,projectionWaitAt=nil,nil,nil,nil,nil
++            watchedSwitch.frozenInk=true;routeStatus="loading"
++            if meter then call(meter.Hide,meter) end
++            if perf then call(AT.PerfEnd,"Quest route",perf) end
++            return true
++        end
++    end
+     stopRoute("native-pin-retired-during-refresh")
+     routeStatus="position"
+     if perf then call(AT.PerfEnd,"Quest route",perf) end
+@@ -12471,6 +12621,8 @@
+             -- Do not restore an obsolete draw on a reentrant native
+             -- callback. An ordinary same-chart placement, outside drawing,
+             -- can preserve the pixels while immediately retiring ownership.
++            local ink=watchedSwitch.ink
++            if ink.rebindPendingNativeSwitch(ink.switchFront) then return end
+             if watchedSwitch.ink.retirePinForReplacement() then return end
+             stopRoute("native-pin-retired-event")
+             routeStatus="position"
+diff --git a/NQT/Walking.lua b/NQT/Walking.lua
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -4240,6 +4240,26 @@
+ -- Immutable renderer-only receipt for a positively published local dry
+ -- path. Solver generations and subsequent request results are not display
+ -- ownership. This closure is never used to plan, advance or commit a path.
++function explicit71427.displaySwitchPlacementCurrent(epoch,maps,has,get,s,chart)
++    if not (clean(s) and type(s)=="table" and clean(s.pinOwner)
++        and type(s.pinOwner)=="table" and finite(s.pinEpoch) and s.pinEpoch>epoch
++        and s.pinEpoch==nativePinPlacementRevision and rawequal(s.pinOwner,nativeRoutingOwner)
++        and rawequal(s.pinOwner.maps,maps) and rawequal(s.pinOwner.owner,AT.char)
++        and rawequal(s.pinOwner.has,has) and rawequal(s.pinOwner.get,get)
++        and rawequal(s.pinHas,has) and rawequal(s.pinReader,get)
++        and rawequal(s.pinNative,AT.GetNativeUserWaypoint)
++        and rawequal(s.pinEpochReader,AT.GetSignedOverviewPinEpoch)
++        and finite(s.x) and finite(s.y) and s.source=="waypoint" and s.quest==WAYPOINT_ID
++        and not nativeEventGuard and not nativePendingOwner
++        and rawequal(C_Map,maps) and rawequal(maps.GetUserWaypoint,get) and rawequal(maps.HasUserWaypoint,has)
++        and safe(has)==true) then return false end
++    local pin=rawNativeWaypoint()
++    local goal={map=chart,x=s.x,y=s.y}
++    return exactDryRetryGoal(pin,goal) and safe(has)==true and exactDryRetryGoal(rawNativeWaypoint(),goal)
++        and s.pinEpoch==nativePinPlacementRevision and rawequal(s.pinOwner,nativeRoutingOwner)
++        and rawequal(C_Map,maps) and rawequal(maps.GetUserWaypoint,get) and rawequal(maps.HasUserWaypoint,has)
++        and rawequal(s.pinOwner.owner,AT.char) and not nativeEventGuard and not nativePendingOwner
++end
+ function AT.CapturePersistentDryDisplayInk(path,quest,from,goal)
+     local saved=lastPublished
+     local waypoint=quest==WAYPOINT_ID
+@@ -4263,16 +4283,19 @@
+     local zoneInk=AT.CheckCommittedZoneInk
+     local provider,chartProvider,xyProvider=AT.GetBundledWalkingAPI,AT.GetRetainedDryChartInkAPI,AT.GetRetainedDryWalkAPI
+     local maps,atlas=C_Map,AT.NQTDB
+-    return function(candidate,id,pose,target,holdPlacement)
++    return function(candidate,id,pose,target,holdPlacement,pinSwitch)
+         if not (candidate==path and id==quest and goodPlace(pose) and pose.map==saved.map
+             and goodPlace(target) and exactDryRetryGoal(target,goal)
+             and rawequal(points,path.waypoints) and rawequal(costs,path.cumulativeYards) and yards==path.yards
+             and path.navVersion==saved.nav and rawequal(AT.char,owner) and rawequal(AT.db,settings)
+             and settings and settings.enabled~=false and settings.showQuestRoute~=false
+-            and rawequal(C_Map,maps) and displayPlacementCurrent(epoch,waypoint,maps,has,get) and rawequal(AT.NQTDB,atlas)
++            and rawequal(C_Map,maps) and (displayPlacementCurrent(epoch,waypoint,maps,has,get)
++                or not waypoint and explicit71427.displaySwitchPlacementCurrent(epoch,maps,has,get,pinSwitch,saved.map))
++            and rawequal(AT.NQTDB,atlas)
+             and rawequal(AT.GetBundledWalkingAPI,provider) and rawequal(AT.GetRetainedDryChartInkAPI,chartProvider)
+             and rawequal(AT.CheckCommittedZoneInk,zoneInk)
+             and rawequal(AT.GetRetainedDryWalkAPI,xyProvider) and walkingFaction(saved.api)==saved.faction) then return end
++        if pinSwitch~=nil and not (not waypoint and explicit71427.displaySwitchPlacementCurrent(epoch,maps,has,get,pinSwitch,saved.map)) then return end
+         if waypoint then
+             if not rawequal(saved.nativeOwner,nativeRoutingOwner) or safe(maps.HasUserWaypoint)~=true then return end
+             if holdPlacement then
 diff --git a/NQT_Database/NQT_Database.toc b/NQT_Database/NQT_Database.toc
 --- a/NQT_Database/NQT_Database.toc
 +++ b/NQT_Database/NQT_Database.toc
@@ -106,8 +406,8 @@ diff --git a/NQT_Database/NQT_Database.toc b/NQT_Database/NQT_Database.toc
  ## Title: Nexus Quest Tools - Database
  ## Notes: Shared quest, item, creature and flight reference data for NQT.
  ## Author: Dennis
--## Version: 1.5.2592
-+## Version: 1.5.2594
+-## Version: 1.5.2594
++## Version: 1.5.2595
  ## DefaultState: enabled
  ## LoadOnDemand: 1
  EscortOfferData.lua
@@ -118,8 +418,8 @@ diff --git a/NQT_Terrain/NQT_Terrain.toc b/NQT_Terrain/NQT_Terrain.toc
  ## Title: Nexus Quest Tools - Terrain
  ## Notes: Native load-on-demand walking terrain and routing evidence.
  ## Author: Dennis
--## Version: 1.5.2592
-+## Version: 1.5.2594
+-## Version: 1.5.2594
++## Version: 1.5.2595
  ## RequiredDep: NQT
  ## DefaultState: enabled
  ## LoadOnDemand: 1

@@ -1,0 +1,185 @@
+RESULT PASS	combat89	physical-sweep89-dual-gap-final.lua	stock	combat89-error
+RESULT PASS	combat89	physical-sweep89-dual-gap-final.lua	openmap-own	combat89-error
+RESULT PASS	combat89	physical-sweep89-dual-gap-final.lua	stock	combat89-inverse-map
+RESULT PASS	combat89	physical-sweep89-dual-gap-final.lua	openmap-own	combat89-inverse-map
+RESULT PASS	combat89	physical-sweep89-dual-gap-final.lua	stock	combat89-inverse-nil
+RESULT PASS	combat89	physical-sweep89-dual-gap-final.lua	openmap-own	combat89-inverse-nil
+RESULT PASS	combat89	physical-sweep89-dual-gap-final.lua	stock	combat89-inverse-offset
+RESULT PASS	combat89	physical-sweep89-dual-gap-final.lua	openmap-own	combat89-inverse-offset
+RESULT PASS	combat89	physical-sweep89-dual-gap-final.lua	stock	combat89-inverse-provider-replaced
+RESULT PASS	combat89	physical-sweep89-dual-gap-final.lua	openmap-own	combat89-inverse-provider-replaced
+RESULT PASS	combat89	physical-sweep89-dual-gap-final.lua	stock	combat89-inverse-secret
+RESULT PASS	combat89	physical-sweep89-dual-gap-final.lua	openmap-own	combat89-inverse-secret
+RESULT PASS	combat89	physical-sweep89-dual-gap-final.lua	stock	combat89-inverse-secret-coordinate
+initial	routed	routed	12	2
+COMBAT89	combat89-error	stock	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-error
+initial	routed	routed	12	2
+COMBAT89	combat89-error	openmap-own	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-error
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-map	stock	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-inverse-map
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-map	openmap-own	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-inverse-map
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-nil	stock	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-inverse-nil
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-nil	openmap-own	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-inverse-nil
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-offset	stock	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-inverse-offset
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-offset	openmap-own	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-inverse-offset
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-provider-replaced	stock	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-inverse-provider-replaced
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-provider-replaced	openmap-own	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-inverse-provider-replaced
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-secret	stock	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-inverse-secret
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-secret	openmap-own	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-inverse-secret
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-secret-coordinate	stock	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-inverse-secret-coordinate
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-secret-coordinate	openmap-own	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavaRESULT PASS	combat89	physical-sweep89-dual-gap-final.lua	openmap-own	combat89-inverse-secret-coordinate
+RESULT PASS	combat89	physical-sweep89-dual-gap-final.lua	stock	combat89-inverse-zero
+RESULT PASS	combat89	physical-sweep89-dual-gap-final.lua	openmap-own	combat89-inverse-zero
+RESULT PASS	combat89	physical-sweep89-dual-gap-final.lua	stock	combat89-noncombat
+RESULT PASS	combat89	physical-sweep89-dual-gap-final.lua	openmap-own	combat89-noncombat
+RESULT PASS	combat89	physical-sweep89-dual-gap-final.lua	stock	combat89-off-corridor
+RESULT PASS	combat89	physical-sweep89-dual-gap-final.lua	openmap-own	combat89-off-corridor
+RESULT PASS	combat89	physical-sweep89-dual-gap-final.lua	stock	combat89-opaque
+RESULT PASS	combat89	physical-sweep89-dual-gap-final.lua	openmap-own	combat89-opaque
+RESULT PASS	combat89	physical-sweep89-dual-gap-final.lua	stock	combat89-positive
+RESULT PASS	combat89	physical-sweep89-dual-gap-final.lua	openmap-own	combat89-positive
+RESULT PASS	combat89	physical-sweep89-dual-gap-final.lua	stock	combat89-positive-abandon
+RESULT PASS	combat89	physical-sweep89-dual-gap-final.lua	openmap-own	combat89-positive-abandon
+ilable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-inverse-secret-coordinate
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-zero	stock	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-inverse-zero
+initial	routed	routed	12	2
+COMBAT89	combat89-inverse-zero	openmap-own	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-inverse-zero
+initial	routed	routed	12	2
+COMBAT89	combat89-noncombat	stock	0	0	3	3	0	nil	loading	999991	quest source: nearby; location: unavailable; distance: unavailable; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	nearby	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-noncombat
+initial	routed	routed	12	2
+COMBAT89	combat89-noncombat	openmap-own	0	0	3	3	0	nil	loading	999991	quest source: nearby; location: native quest coordinates; distance: unavailable; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	nearby	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-noncombat
+initial	routed	routed	12	2
+COMBAT89	combat89-off-corridor	stock	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-off-corridor
+initial	routed	routed	12	2
+COMBAT89	combat89-off-corridor	openmap-own	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-off-corridor
+initial	routed	routed	12	2
+COMBAT89	combat89-opaque	stock	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-opaque
+initial	routed	routed	12	2
+COMBAT89	combat89-opaque	openmap-own	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-opaque
+initial	routed	routed	12	2
+COMBAT89	combat89-positive	stock	0	0	3	3	0	nil	loading	999991	quest source: nearby; location: unavailable; distance: unavailable; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	nearby	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-positive
+initial	routed	routed	12	2
+COMBAT89	combat89-positive	openmap-own	0	0	3	3	0	nil	loading	999991	quest source: nearby; location: native quest coordinates; distance: unavailable; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	nearby	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-positive
+initial	routed	routed	12	2
+COMBAT89	combat89-positive-abandon	stock	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-positive-abandon
+initial	routed	routed	12	2
+COMBAT89	combat89-positive-abandon	openmap-own	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-positive-abandon
+initial	routed	routed	12	2
+COMBAT89	combat89-positive-chart	stock	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stRESULT PASS	combat89	physical-sweep89-dual-gap-final.lua	stock	combat89-positive-chart
+RESULT PASS	combat89	physical-sweep89-dual-gap-final.lua	openmap-own	combat89-positive-chart
+RESULT PASS	combat89	physical-sweep89-dual-gap-final.lua	stock	combat89-positive-complete
+RESULT PASS	combat89	physical-sweep89-dual-gap-final.lua	openmap-own	combat89-positive-complete
+RESULT PASS	combat89	physical-sweep89-dual-gap-final.lua	stock	combat89-positive-floor
+RESULT PASS	combat89	physical-sweep89-dual-gap-final.lua	openmap-own	combat89-positive-floor
+RESULT PASS	combat89	physical-sweep89-dual-gap-final.lua	stock	combat89-repeated-recover
+RESULT PASS	combat89	physical-sweep89-dual-gap-final.lua	openmap-own	combat89-repeated-recover
+RESULT PASS	fresh90	public-real-dualgap90.lua	stock	fresh90-body-nil
+RESULT PASS	fresh90	public-real-dualgap90.lua	openmap-own	fresh90-body-nil
+RESULT PASS	fresh90	public-real-dualgap90.lua	stock	fresh90-body-opaque
+RESULT PASS	fresh90	public-real-dualgap90.lua	openmap-own	fresh90-body-opaque
+RESULT PASS	fresh90	public-real-dualgap90.lua	stock	fresh90-body-world
+RESULT PASS	fresh90	public-real-dualgap90.lua	openmap-own	fresh90-body-world
+RESULT PASS	fresh90	public-real-dualgap90.lua	stock	fresh90-fading-world
+RESULT PASS	fresh90	public-real-dualgap90.lua	openmap-own	fresh90-fading-world
+RESULT PASS	fresh90	public-real-dualgap90.lua	stock	fresh90-hidden-reopen
+RESULT PASS	fresh90	public-real-dualgap90.lua	openmap-own	fresh90-hidden-reopen
+RESULT PASS	fresh90	public-real-dualgap90.lua	stock	fresh90-in-corridor-boundary
+RESULT PASS	fresh90	public-real-dualgap90.lua	openmap-own	fresh90-in-corridor-boundary
+RESULT PASS	fresh90	public-real-dualgap90.lua	stock	fresh90-positive-other-owner
+RESULT PASS	fresh90	public-real-dualgap90.lua	openmap-own	fresh90-positive-other-owner
+RESULT PASS	fresh90	public-real-dualgap90.lua	stock	fresh90-taxi
+RESULT PASS	fresh90	public-real-dualgap90.lua	openmap-own	fresh90-taxi
+TOTAL exact Sweep106 extra-gap50: 50 green 0 red
+ock	combat89-positive-chart
+initial	routed	routed	12	2
+COMBAT89	combat89-positive-chart	openmap-own	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-positive-chart
+initial	routed	routed	12	2
+COMBAT89	combat89-positive-complete	stock	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-positive-complete
+initial	routed	routed	12	2
+COMBAT89	combat89-positive-complete	openmap-own	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-positive-complete
+initial	routed	routed	12	2
+COMBAT89	combat89-positive-floor	stock	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-positive-floor
+initial	routed	routed	12	2
+COMBAT89	combat89-positive-floor	openmap-own	21	21	3	4	0	nil	no_quest	nil	quest source: none; location: unavailable; distance: unavailable; minimap: hidden; world map: inactive; pin: no active waypoint	nil	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-positive-floor
+initial	routed	routed	12	2
+COMBAT89	combat89-repeated-recover	stock	0	0	3	3	0	nil	loading	999991	quest source: nearby; location: unavailable; distance: unavailable; minimap: walking path; world map: walking path (Blizzard); pin: no active waypoint	nearby	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	combat89-repeated-recover
+initial	routed	routed	12	2
+COMBAT89	combat89-repeated-recover	openmap-own	0	0	3	3	0	nil	loading	999991	quest source: nearby; location: native quest coordinates; distance: unavailable; minimap: walking path; world map: walking path (OpenMap); pin: no active waypoint	nearby	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	combat89-repeated-recover
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh90-body-nil
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh90-body-nil
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh90-body-opaque
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh90-body-opaque
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh90-body-world
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh90-body-world
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh90-fading-world
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh90-fading-world
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh90-hidden-reopen
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh90-hidden-reopen
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh90-in-corridor-boundary
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh90-in-corridor-boundary
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh90-positive-other-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh90-positive-other-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh90-taxi
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh90-taxi

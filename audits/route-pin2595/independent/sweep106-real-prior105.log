@@ -1,0 +1,64 @@
+GREEN pin101-fresh105-boundary stock
+GREEN pin101-fresh105-boundary openmap-own
+GREEN pin101-fresh105-camera stock
+GREEN pin101-fresh105-camera openmap-own
+GREEN pin101-fresh105-clear stock
+GREEN pin101-fresh105-clear openmap-own
+GREEN pin101-fresh105-close-reopen stock
+GREEN pin101-fresh105-close-reopen openmap-own
+GREEN pin101-fresh105-old-abandon stock
+GREEN pin101-fresh105-old-abandon openmap-own
+GREEN pin101-fresh105-old-complete stock
+GREEN pin101-fresh105-old-complete openmap-own
+GREEN pin101-fresh105-repin stock
+GREEN pin101-fresh105-repin openmap-own
+GREEN pin101-fresh105-taxi stock
+GREEN pin101-fresh105-taxi openmap-own
+initial	routed	routed	12	2
+PIN101CHECK	pin101-fresh105-boundary	stock	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-fresh105-boundary
+initial	routed	routed	12	2
+PIN101CHECK	pin101-fresh105-boundary	openmap-own	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-fresh105-boundary
+initial	routed	routed	12	2
+PIN101CHECK	pin101-fresh105-camera	stock	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-fresh105-camera
+initial	routed	routed	12	2
+PIN101CHECK	pin101-fresh105-camera	openmap-own	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-fresh105-camera
+initial	routed	routed	12	2
+NEG101	pin101-fresh105-clear	stock	10	10	0	999992	routed	false	false
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-fresh105-clear
+initial	routed	routed	12	2
+NEG101	pin101-fresh105-clear	openmap-own	10	10	0	999992	routed	false	false
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-fresh105-clear
+initial	routed	routed	12	2
+PIN101CHECK	pin101-fresh105-close-reopen	stock	0	0	2	0	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-fresh105-close-reopen
+initial	routed	routed	12	2
+PIN101CHECK	pin101-fresh105-close-reopen	openmap-own	0	0	2	0	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-fresh105-close-reopen
+initial	routed	routed	12	2
+NEG101	pin101-fresh105-old-abandon	stock	8	8	1	-1	routed	false	false
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-fresh105-old-abandon
+initial	routed	routed	12	2
+NEG101	pin101-fresh105-old-abandon	openmap-own	8	8	1	-1	routed	false	false
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-fresh105-old-abandon
+initial	routed	routed	12	2
+NEG101	pin101-fresh105-old-complete	stock	8	8	1	-1	routed	false	false
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-fresh105-old-complete
+initial	routed	routed	12	2
+NEG101	pin101-fresh105-old-complete	openmap-own	8	8	1	-1	routed	false	false
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-fresh105-old-complete
+initial	routed	routed	12	2
+PIN101CHECK	pin101-fresh105-repin	stock	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-fresh105-repin
+initial	routed	routed	12	2
+PIN101CHECK	pin101-fresh105-repin	openmap-own	0	0	0	14	routed	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-fresh105-repin
+initial	routed	routed	12	2
+NEG101	pin101-fresh105-taxi	stock	0	0	0	-1	not_walking	false	true
+PASS INDEPENDENT NATIVE PROVIDER47	stock	pin101-fresh105-taxi
+initial	routed	routed	12	2
+NEG101	pin101-fresh105-taxi	openmap-own	0	0	0	-1	not_walking	false	true
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	pin101-fresh105-taxi

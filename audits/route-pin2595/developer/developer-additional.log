@@ -1,0 +1,1522 @@
+initial	routed	routed	3	3
+PASS SWEEP02	stock	chart-gap-owner-lost
+initial	routed	routed	3	3
+PASS SWEEP02	openmap-own	chart-gap-owner-lost
+initial	routed	routed	3	3
+PASS SWEEP02	stock	chart-gap-taxi
+initial	routed	routed	3	3
+PASS SWEEP02	openmap-own	chart-gap-taxi
+initial	routed	routed	3	3
+PASS SWEEP02	stock	display-positive-chart-change
+initial	routed	routed	3	3
+PASS SWEEP02	openmap-own	display-positive-chart-change
+initial	routed	routed	3	3
+PASS SWEEP02	stock	initial
+initial	routed	routed	3	3
+PASS SWEEP02	openmap-own	initial
+initial	routed	routed	3	3
+PASS SWEEP02	stock	mini-recreated-different-size
+initial	routed	routed	3	3
+PASS SWEEP02	openmap-own	mini-recreated-different-size
+initial	routed	routed	3	3
+PASS SWEEP02	stock	mini-recreated-native-refusal
+initial	routed	routed	3	3
+PASS SWEEP02	openmap-own	mini-recreated-native-refusal
+initial	routed	routed	3	3
+PASS SWEEP02	stock	mini-recreated-old-parent-hidden
+initial	routed	routed	3	3
+PASS SWEEP02	openmap-own	mini-recreated-old-parent-hidden
+initial	routed	routed	3	3
+PASS SWEEP02	stock	minimap-host-recreated
+initial	routed	routed	3	3
+PASS SWEEP02	openmap-own	minimap-host-recreated
+initial	routed	routed	3	3
+PASS SWEEP02	stock	pending-clone-60
+initial	routed	routed	3	3
+PASS SWEEP02	stock	player-chart-nil
+initial	routed	routed	3	3
+PASS SWEEP02	openmap-own	player-chart-nil
+initial	routed	routed	3	3
+PASS SWEEP02	stock	player-chart-nil-off-body
+initial	routed	routed	3	3
+PASS SWEEP02	openmap-own	player-chart-nil-off-body
+initial	routed	routed	3	3
+PASS SWEEP02	stock	player-chart-opaque
+initial	routed	routed	3	3
+PASS SWEEP02	openmap-own	player-chart-opaque
+initial	routed	routed	3	3
+PASS SWEEP02	stock	rotation-facing-gap
+initial	routed	routed	3	3
+PASS SWEEP02	openmap-own	rotation-facing-gap
+initial	routed	routed	3	3
+PASS SWEEP02	stock	world-art-opaque
+initial	routed	routed	3	3
+PASS SWEEP02	stock	world-canvas-nil
+initial	routed	routed	3	3
+PASS SWEEP02	stock	world-map-id-nil
+initial	routed	routed	3	3
+PASS SWEEP02	openmap-own	world-map-id-nil
+initial	routed	routed	3	3
+PASS SWEEP02	stock	world-map-id-opaque
+initial	routed	routed	3	3
+PASS SWEEP02	openmap-own	world-map-id-opaque
+initial	routed	routed	3	3
+PASS FRESH03	stock	host-anchor-write-refusal
+initial	routed	routed	3	3
+PASS FRESH03	openmap-own	host-anchor-write-refusal
+initial	routed	routed	3	3
+PASS FRESH03	stock	host-combat-replacement
+initial	routed	routed	3	3
+PASS FRESH03	openmap-own	host-combat-replacement
+initial	routed	routed	3	3
+PASS FRESH03	stock	host-double-recreation-mid-setparent
+initial	routed	routed	3	3
+PASS FRESH03	openmap-own	host-double-recreation-mid-setparent
+initial	routed	routed	3	3
+PASS FRESH03	stock	host-geometry-read-not-ready
+initial	routed	routed	3	3
+PASS FRESH03	openmap-own	host-geometry-read-not-ready
+initial	routed	routed	3	3
+PASS FRESH03	stock	host-opaque-chart-while-hidden
+initial	routed	routed	3	3
+PASS FRESH03	openmap-own	host-opaque-chart-while-hidden
+initial	routed	routed	3	3
+PASS FRESH03	stock	host-owner-loss-while-hidden
+initial	routed	routed	3	3
+PASS FRESH03	openmap-own	host-owner-loss-while-hidden
+initial	routed	routed	3	3
+PASS FRESH03	stock	host-scale-change
+initial	routed	routed	3	3
+PASS FRESH03	openmap-own	host-scale-change
+initial	routed	routed	3	3
+PASS FRESH03	stock	host-taxi-while-hidden
+initial	routed	routed	3	3
+PASS FRESH03	openmap-own	host-taxi-while-hidden
+initial	routed	routed	3	3
+PASS FRESH04	stock	host-anchor-ordinary-silent
+initial	routed	routed	3	3
+PASS FRESH04	openmap-own	host-anchor-ordinary-silent
+initial	routed	routed	3	3
+PASS FRESH04	stock	world-map-frame-recreated-hidden
+initial	routed	routed	3	3
+PASS FRESH04	stock	world-map-frame-recreated-ready
+initial	routed	routed	3	3
+PASS FRESH05	stock	root-double-native-swap-before-ready
+initial	routed	routed	3	3
+PASS FRESH05	stock	root-new-frame-faded
+initial	routed	routed	3	3
+PASS FRESH05	stock	root-new-frame-nil-id
+initial	routed	routed	3	3
+PASS FRESH05	stock	root-new-frame-ordinary-hidden
+initial	routed	routed	3	3
+PASS FRESH05	stock	root-new-frame-pending
+initial	routed	routed	3	3
+PASS FRESH05	stock	root-new-frame-positive-chart-contradiction
+initial	routed	routed	3	3
+PASS FRESH05	stock	root-old-frame-disappears-before-ready
+initial	routed	routed	3	3
+PASS FRESH05	stock	root-taxi-during-handoff
+initial	routed	routed	3	3
+PASS FRESH06	stock	pin-anchor-native-error
+initial	routed	routed	3	3
+PASS FRESH06	openmap-own	pin-anchor-native-error
+initial	routed	routed	3	3
+PASS FRESH06	stock	pin-hidden-show-refused
+initial	routed	routed	3	3
+PASS FRESH06	openmap-own	pin-hidden-show-refused
+initial	routed	routed	3	3
+PASS FRESH06	stock	pin-opaque-size-no-write
+initial	routed	routed	3	3
+PASS FRESH06	openmap-own	pin-opaque-size-no-write
+initial	routed	routed	3	3
+PASS FRESH06	stock	pin-own-invisible-then-owner-loss
+initial	routed	routed	3	3
+PASS FRESH06	openmap-own	pin-own-invisible-then-owner-loss
+initial	routed	routed	3	3
+PASS FRESH06	stock	pin-silent-anchor-refusal
+initial	routed	routed	3	3
+PASS FRESH06	openmap-own	pin-silent-anchor-refusal
+initial	routed	routed	3	3
+PASS FRESH06	stock	pin-silent-asset-id-replacement
+initial	routed	routed	3	3
+PASS FRESH06	openmap-own	pin-silent-asset-id-replacement
+initial	routed	routed	3	3
+PASS FRESH06	stock	pin-silent-size-refusal
+initial	routed	routed	3	3
+PASS FRESH06	openmap-own	pin-silent-size-refusal
+initial	routed	routed	3	3
+PASS FRESH06	stock	pin-wrong-color-refused
+initial	routed	routed	3	3
+PASS FRESH06	openmap-own	pin-wrong-color-refused
+initial	routed	routed	3	3
+PASS FRESH07	stock	host-pending-route-new-size
+initial	routed	routed	3	3
+PASS FRESH07	openmap-own	host-pending-route-new-size
+initial	routed	routed	3	3
+PASS FRESH07	stock	new-anchor-offset-wrong
+initial	routed	routed	3	3
+PASS FRESH07	openmap-own	new-anchor-offset-wrong
+initial	routed	routed	3	3
+PASS FRESH07	stock	new-host-parent-replaced
+initial	routed	routed	3	3
+PASS FRESH07	openmap-own	new-host-parent-replaced
+initial	routed	routed	3	3
+PASS FRESH07	stock	new-host-refused-level
+initial	routed	routed	3	3
+PASS FRESH07	openmap-own	new-host-refused-level
+initial	routed	routed	3	3
+PASS FRESH07	stock	new-host-visibility-revoked-in-setparent
+initial	routed	routed	3	3
+PASS FRESH07	openmap-own	new-host-visibility-revoked-in-setparent
+initial	routed	routed	3	3
+PASS FRESH07	stock	new-host-zero-effective-scale
+initial	routed	routed	3	3
+PASS FRESH07	openmap-own	new-host-zero-effective-scale
+initial	routed	routed	3	3
+PASS FRESH07	stock	old-anchor-error-before-handoff
+initial	routed	routed	3	3
+PASS FRESH07	openmap-own	old-anchor-error-before-handoff
+initial	routed	routed	3	3
+PASS FRESH07	stock	old-anchor-opaque-before-handoff
+initial	routed	routed	3	3
+PASS FRESH07	openmap-own	old-anchor-opaque-before-handoff
+initial	routed	routed	3	3
+PASS FRESH08	stock	root-adapter-reentrant-chart-change
+initial	routed	routed	3	3
+PASS FRESH08	stock	root-and-mini-simultaneous-new-hidden
+initial	routed	routed	3	3
+PASS FRESH08	stock	root-disabled-during-handoff
+initial	routed	routed	3	3
+PASS FRESH08	stock	root-new-chart-opaque
+initial	routed	routed	3	3
+PASS FRESH08	stock	root-new-native-canvas-unavailable
+initial	routed	routed	3	3
+PASS FRESH08	stock	root-old-bank-mutation-refusal
+initial	routed	routed	3	3
+PASS FRESH08	stock	root-old-chart-error
+initial	routed	routed	3	3
+PASS FRESH08	stock	root-old-chart-opaque
+initial	routed	routed	3	3
+CHURN	stock	moving-native-reader-churn	12300	2800	0	1400	0
+PASS FRESH09	stock	moving-native-reader-churn
+initial	routed	routed	3	3
+CHURN	openmap-own	moving-native-reader-churn	12400	2800	0	1400	0
+PASS FRESH09	openmap-own	moving-native-reader-churn
+initial	routed	routed	3	3
+CHURN	stock	stable-native-reader-churn	1300	600	0	0	0
+PASS FRESH09	stock	stable-native-reader-churn
+initial	routed	routed	3	3
+CHURN	openmap-own	stable-native-reader-churn	1400	600	0	0	0
+PASS FRESH09	openmap-own	stable-native-reader-churn
+initial	routed	routed	3	3
+PASS FRESH09	stock	world-chart-nil-after-new-reveal
+initial	routed	routed	3	3
+PASS FRESH09	openmap-own	world-chart-nil-after-new-reveal
+initial	routed	routed	3	3
+PASS FRESH09	stock	world-chart-nil-during-old-retirement
+initial	routed	routed	3	3
+PASS FRESH09	openmap-own	world-chart-nil-during-old-retirement
+initial	routed	routed	3	3
+PASS FRESH09	stock	world-chart-opaque-after-new-reveal
+initial	routed	routed	3	3
+PASS FRESH09	openmap-own	world-chart-opaque-after-new-reveal
+initial	routed	routed	3	3
+PASS FRESH09	stock	world-provider-canvas-swapped-on-new-reveal
+initial	routed	routed	3	3
+PASS FRESH09	stock	world-provider-receipt-refused-on-new-reveal
+initial	routed	routed	3	3
+PASS FRESH09	openmap-own	world-provider-receipt-refused-on-new-reveal
+initial	routed	routed	3	3
+PASS FRESH09	stock	world-root-identity-swapped-on-new-reveal
+initial	routed	routed	3	3
+PASS FRESH10	stock	native-map-event-late-old-root
+initial	routed	routed	3	3
+PASS FRESH10	stock	native-map-event-new-art-same-chart
+initial	routed	routed	3	3
+PASS FRESH10	stock	native-map-event-nil-art
+initial	routed	routed	3	3
+PASS FRESH10	stock	native-map-event-nil-chart
+initial	routed	routed	3	3
+PASS FRESH10	stock	native-map-event-opaque-art
+initial	routed	routed	3	3
+PASS FRESH10	stock	native-map-event-opaque-chart
+initial	routed	routed	3	3
+PASS FRESH10	stock	native-map-event-positive-unrelated-chart
+initial	routed	routed	3	3
+PASS FRESH10	stock	native-map-event-taxi
+initial	routed	routed	3	3
+PASS FRESH11	stock	event-chart-gap-while-minimap-ancestor-faded
+initial	routed	routed	3	3
+PASS FRESH11	stock	event-chart-gap-while-minimap-ancestor-hidden
+initial	routed	routed	3	3
+PASS FRESH11	stock	event-load-after-player-chart-changed
+initial	routed	routed	3	3
+PASS FRESH11	stock	event-load-after-quest-owner-lost
+initial	routed	routed	3	3
+PASS FRESH11	stock	event-load-after-settings-disabled
+initial	routed	routed	3	3
+PASS FRESH11	stock	event-load-while-minimap-bodies-hidden
+initial	routed	routed	3	3
+PASS FRESH11	stock	event-load-while-provider-scope-pending
+initial	routed	routed	3	3
+PASS FRESH11	stock	event-storm-ordinary-loading-100
+initial	routed	routed	3	3
+PASS FRESH12	stock	event-double-chart-gap-native-body-provider-replaced
+initial	routed	routed	3	3
+PASS FRESH12	stock	event-double-chart-gap-opaque-player
+initial	routed	routed	3	3
+PASS FRESH12	stock	event-double-chart-gap-outside-body
+initial	routed	routed	3	3
+PASS FRESH12	stock	event-double-chart-gap-prior-body
+initial	routed	routed	3	3
+PASS FRESH12	stock	event-gap-callback-while-old-body-off-floor
+initial	routed	routed	3	3
+PASS FRESH12	stock	event-gap-navigation-provider-revoked
+initial	routed	routed	3	3
+PASS FRESH12	stock	event-gap-new-minimap-host-hidden
+initial	routed	routed	3	3
+PASS FRESH12	stock	event-gap-old-mini-foreign-parent
+initial	routed	routed	3	3
+PASS FRESH13	stock	event-actual-onshow-during-chart-loading
+initial	routed	routed	3	3
+PASS FRESH13	stock	event-art-rebuild-same-chart-100
+initial	routed	routed	3	3
+PASS FRESH13	stock	event-double-gap-corridor-boundary
+initial	routed	routed	3	3
+PASS FRESH13	stock	event-double-gap-floor-boundary
+initial	routed	routed	3	3
+PASS FRESH13	stock	event-double-gap-outside-corridor-boundary
+initial	routed	routed	3	3
+PASS FRESH13	stock	event-player-chart-member-provider-replaced
+initial	routed	routed	3	3
+PASS FRESH13	stock	event-positive-player-death
+initial	routed	routed	3	3
+PASS FRESH13	stock	event-positive-travel-suspension
+initial	routed	routed	3	3
+PASS FRESH14	stock	minimap-global-disappears-after-read
+initial	routed	routed	3	3
+PASS FRESH14	openmap-own	minimap-global-disappears-after-read
+initial	routed	routed	3	3
+PASS FRESH14	stock	missing-minimap-global
+initial	routed	routed	3	3
+PASS FRESH14	openmap-own	missing-minimap-global
+initial	routed	routed	3	3
+PASS FRESH14	stock	opaque-minimap-global
+initial	routed	routed	3	3
+PASS FRESH14	openmap-own	opaque-minimap-global
+initial	routed	routed	3	3
+PASS FRESH15	stock	timer-alternating-facing-and-radius
+initial	routed	routed	3	3
+PASS FRESH15	openmap-own	timer-alternating-facing-and-radius
+initial	routed	routed	3	3
+PASS FRESH15	stock	timer-constant-radius-turn-pending
+initial	routed	routed	3	3
+PASS FRESH15	openmap-own	timer-constant-radius-turn-pending
+initial	routed	routed	3	3
+PASS FRESH15	stock	timer-global-minimap-nil-recovery
+initial	routed	routed	3	3
+PASS FRESH15	openmap-own	timer-global-minimap-nil-recovery
+initial	routed	routed	3	3
+PASS FRESH15	stock	timer-long-pending-after-clipped-trim
+initial	routed	routed	3	3
+PASS FRESH15	openmap-own	timer-long-pending-after-clipped-trim
+initial	routed	routed	3	3
+PASS FRESH15	stock	timer-long-route-corridor-motion
+initial	routed	routed	3	3
+PASS FRESH15	openmap-own	timer-long-route-corridor-motion
+initial	routed	routed	3	3
+PASS FRESH15	stock	timer-minimap-new-hidden-after-fast-trim
+initial	routed	routed	3	3
+PASS FRESH15	openmap-own	timer-minimap-new-hidden-after-fast-trim
+initial	routed	routed	3	3
+PASS FRESH15	stock	timer-native-quest-tracking-after-fast-trim
+initial	routed	routed	3	3
+PASS FRESH15	openmap-own	timer-native-quest-tracking-after-fast-trim
+initial	routed	routed	3	3
+PASS FRESH15	stock	timer-world-close-reopen-with-pending-trim
+initial	routed	routed	3	3
+PASS FRESH15	openmap-own	timer-world-close-reopen-with-pending-trim
+initial	routed	routed	12	2
+PASS ACTUAL WALK17	stock	real-terrain-native-map-nil	22	0	2	published	123
+initial	routed	routed	12	2
+PASS ACTUAL WALK17	openmap-own	real-terrain-native-map-nil	22	0	2	published	123
+initial	routed	routed	12	2
+PASS ACTUAL WALK17	stock	real-terrain-native-position-gap	22	0	2	published	123
+initial	routed	routed	12	2
+PASS ACTUAL WALK17	openmap-own	real-terrain-native-position-gap	22	0	2	published	123
+initial	routed	routed	12	2
+PASS ACTUAL WALK17	stock	real-terrain-native-target-sampler-gap	35	0	2	published	123
+initial	routed	routed	12	2
+PASS ACTUAL WALK17	openmap-own	real-terrain-native-target-sampler-gap	35	0	2	published	123
+initial	routed	routed	12	2
+PASS ACTUAL WALK17	stock	real-terrain-native-timer-corners	29	0	2	published	123
+initial	routed	routed	12	2
+PASS ACTUAL WALK17	openmap-own	real-terrain-native-timer-corners	29	0	2	published	123
+initial	routed	routed	12	2
+PASS ACTUAL WALK17	stock	real-terrain-off-corridor	6	1	4	published	123
+initial	routed	routed	12	2
+PASS ACTUAL WALK17	openmap-own	real-terrain-off-corridor	6	1	4	published	123
+initial	routed	routed	12	2
+PASS ACTUAL WALK17	stock	real-terrain-taxi-suppression	4	0	5	published	123
+initial	routed	routed	12	2
+PASS ACTUAL WALK17	openmap-own	real-terrain-taxi-suppression	4	0	5	published	123
+initial	routed	routed	12	2
+PASS REAL NATIVE18	stock	real-native-selected-watched-switch	2	published	999991
+initial	routed	routed	12	2
+PASS REAL NATIVE18	openmap-own	real-native-selected-watched-switch	2	published	999991
+initial	routed	routed	12	2
+PASS REAL NATIVE18	stock	real-native-target-sampler-gap	2	published	999991
+initial	routed	routed	12	2
+PASS REAL NATIVE18	openmap-own	real-native-target-sampler-gap	2	published	999991
+initial	routed	routed	12	2
+PASS REAL NATIVE19	stock	native-source-ambiguous-multiple-watches
+initial	routed	routed	12	2
+PASS REAL NATIVE19	openmap-own	native-source-ambiguous-multiple-watches
+initial	routed	routed	12	2
+PASS REAL NATIVE19	stock	native-source-global-marker-missing
+initial	routed	routed	12	2
+PASS REAL NATIVE19	openmap-own	native-source-global-marker-missing
+initial	routed	routed	12	2
+PASS REAL NATIVE19	stock	native-source-new-exact-target
+initial	routed	routed	12	2
+PASS REAL NATIVE19	openmap-own	native-source-new-exact-target
+initial	routed	routed	12	2
+PASS REAL NATIVE19	stock	native-source-opaque-stock-selection
+initial	routed	routed	12	2
+PASS REAL NATIVE19	openmap-own	native-source-opaque-stock-selection
+initial	routed	routed	12	2
+PASS REAL NATIVE19	stock	native-source-quest-no-longer-held
+initial	routed	routed	12	2
+PASS REAL NATIVE19	openmap-own	native-source-quest-no-longer-held
+initial	routed	routed	12	2
+PASS REAL NATIVE19	stock	native-source-quest-ready-role-change
+initial	routed	routed	12	2
+PASS REAL NATIVE19	openmap-own	native-source-quest-ready-role-change
+initial	routed	routed	12	2
+UNCHANGED COUNTS	stock	313	175	35	0
+PASS REAL NATIVE19	stock	native-source-stable-unchanged-reader-churn
+initial	routed	routed	12	2
+UNCHANGED COUNTS	openmap-own	314	175	35	0
+PASS REAL NATIVE19	openmap-own	native-source-stable-unchanged-reader-churn
+initial	routed	routed	12	2
+PASS REAL NATIVE19	stock	native-source-stock-selection-error
+initial	routed	routed	12	2
+PASS REAL NATIVE19	openmap-own	native-source-stock-selection-error
+initial	routed	routed	12	2
+PASS REAL NATIVE20	stock	native-reentrant-marker-owner	0
+initial	routed	routed	12	2
+PASS REAL NATIVE20	openmap-own	native-reentrant-marker-owner	0
+initial	routed	routed	12	2
+PASS REAL NATIVE20	stock	native-reentrant-marker-goal	0
+initial	routed	routed	12	2
+PASS REAL NATIVE20	openmap-own	native-reentrant-marker-goal	0
+initial	routed	routed	12	2
+PASS REAL NATIVE20	stock	native-reentrant-last-marker-event	0
+initial	routed	routed	12	2
+PASS REAL NATIVE20	openmap-own	native-reentrant-last-marker-event	0
+initial	routed	routed	12	2
+PASS REAL NATIVE23	stock	handoff-reentrant-duplicate-native-notice	0
+initial	routed	routed	12	2
+PASS REAL NATIVE23	openmap-own	handoff-reentrant-duplicate-native-notice	0
+initial	routed	routed	12	2
+PASS REAL NATIVE23	stock	handoff-reentrant-marker-opaque	0
+initial	routed	routed	12	2
+PASS REAL NATIVE23	openmap-own	handoff-reentrant-marker-opaque	0
+initial	routed	routed	12	2
+PASS REAL NATIVE23	stock	handoff-reentrant-marker-provider-replaced	0
+initial	routed	routed	12	2
+PASS REAL NATIVE23	openmap-own	handoff-reentrant-marker-provider-replaced	0
+initial	routed	routed	12	2
+PASS REAL NATIVE23	stock	handoff-reentrant-player-map	0
+initial	routed	routed	12	2
+PASS REAL NATIVE23	openmap-own	handoff-reentrant-player-map	0
+initial	routed	routed	12	2
+PASS REAL NATIVE23	stock	handoff-reentrant-ready-role	0
+initial	routed	routed	12	2
+PASS REAL NATIVE23	openmap-own	handoff-reentrant-ready-role	0
+initial	routed	routed	12	2
+PASS REAL NATIVE23	stock	handoff-reentrant-settings-disabled	0
+initial	routed	routed	12	2
+PASS REAL NATIVE23	openmap-own	handoff-reentrant-settings-disabled	0
+initial	routed	routed	12	2
+PASS REAL NATIVE23	stock	handoff-reentrant-taxi	0
+initial	routed	routed	12	2
+PASS REAL NATIVE23	openmap-own	handoff-reentrant-taxi	0
+initial	routed	routed	12	2
+PASS REAL NATIVE23	stock	handoff-reentrant-watch-ambiguity	0
+initial	routed	routed	12	2
+PASS REAL NATIVE23	openmap-own	handoff-reentrant-watch-ambiguity	0
+initial	routed	routed	12	2
+PASS REAL NATIVE24	stock	native-objective-marker-gap-tagged-credit	35	0	2	published	999991
+initial	routed	routed	12	2
+PASS REAL NATIVE24	openmap-own	native-objective-marker-gap-tagged-credit	35	0	2	published	999991
+initial	routed	routed	12	2
+PASS REAL NATIVE24	stock	native-objective-progress-no-target-change	28	0	2	published	999991
+initial	routed	routed	12	2
+PASS REAL NATIVE24	openmap-own	native-objective-progress-no-target-change	28	0	2	published	999991
+initial	routed	routed	12	2
+PASS REAL NATIVE24	stock	native-objective-quest-abandon-new-selection	5	0	4	published	999992
+initial	routed	routed	12	2
+PASS REAL NATIVE24	openmap-own	native-objective-quest-abandon-new-selection	5	0	4	published	999992
+initial	routed	routed	12	2
+PASS REAL NATIVE24	stock	native-objective-ready-no-old-authority	4	0	5	none	nil
+initial	routed	routed	12	2
+PASS REAL NATIVE24	openmap-own	native-objective-ready-no-old-authority	4	0	5	none	nil
+initial	routed	routed	12	2
+PASS REAL NATIVE24	stock	native-objective-typed-phase-new-target	9	0	4	published	999991
+initial	routed	routed	12	2
+PASS REAL NATIVE24	openmap-own	native-objective-typed-phase-new-target	9	0	4	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT25	stock	credit-collection-text-changes	35	0	2	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT25	openmap-own	credit-collection-text-changes	35	0	2	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT25	stock	credit-gap-new-selected-quest	10	0	6	none	nil
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT25	openmap-own	credit-gap-new-selected-quest	10	0	6	none	nil
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT25	stock	credit-gap-positive-new-target-recovery	13	0	4	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT25	openmap-own	credit-gap-positive-new-target-recovery	13	0	4	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT25	stock	credit-marker-long-ordinary-gap-recovery	136	0	2	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT25	openmap-own	credit-marker-long-ordinary-gap-recovery	136	0	2	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT25	stock	credit-objective-identity-changed	6	0	5	none	nil
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT25	openmap-own	credit-objective-identity-changed	6	0	5	none	nil
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT25	stock	credit-objective-opaque-identity	6	0	2	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT25	openmap-own	credit-objective-opaque-identity	6	0	2	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT25	stock	credit-progress-completed-count	6	0	5	none	nil
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT25	openmap-own	credit-progress-completed-count	6	0	5	none	nil
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT25	stock	credit-progress-reset-invalidates	6	0	5	none	nil
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT25	openmap-own	credit-progress-reset-invalidates	6	0	5	none	nil
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT26	stock	credit-actual-10yard-boundary	23	0	10	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT26	openmap-own	credit-actual-10yard-boundary	23	0	10	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT26	stock	credit-gap-backtracking-real-corridor	96	0	2	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT26	openmap-own	credit-gap-backtracking-real-corridor	96	0	2	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT26	stock	credit-gap-ready-during-pending	10	0	5	none	nil
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT26	openmap-own	credit-gap-ready-during-pending	10	0	5	none	nil
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT26	stock	credit-gap-unreadable-body-provider	16	0	4	none	nil
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT26	openmap-own	credit-gap-unreadable-body-provider	16	0	4	none	nil
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT26	stock	credit-native-floor-changed	16	0	10	none	nil
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT26	openmap-own	credit-native-floor-changed	16	0	10	none	nil
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT26	stock	credit-native-map-changed	8	0	2	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT26	openmap-own	credit-native-map-changed	8	0	2	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT26	stock	credit-new-objective-same-location-recovery	8	0	6	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT26	openmap-own	credit-new-objective-same-location-recovery	8	0	6	published	999991
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT26	stock	credit-reentrant-objective-owner-retired	6	0	5	none	nil
+initial	routed	routed	12	2
+PASS ACTUAL CREDIT26	openmap-own	credit-reentrant-objective-owner-retired	6	0	5	none	nil
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	auto-native-credit-progress	45	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	auto-native-credit-progress	45	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	auto-native-long-marker-gap-credit	191	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	auto-native-long-marker-gap-credit	191	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	auto-native-marker-gap-credit	74	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	auto-native-marker-gap-credit	74	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	auto-native-positive-credit-target-change	10	0	5	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	auto-native-positive-credit-target-change	10	0	5	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	auto-native-taxi-credit-events	2	0	4	none	nil
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	auto-native-taxi-credit-events	2	0	4	none	nil
+initial	routed	routed	12	2
+PASS ACTUAL REORDER28	stock	reorder-one-id-becomes-absent
+initial	routed	routed	12	2
+PASS ACTUAL REORDER28	openmap-own	reorder-one-id-becomes-absent
+initial	routed	routed	12	2
+PASS ACTUAL REORDER28	stock	reorder-opaque-id
+initial	routed	routed	12	2
+PASS ACTUAL REORDER28	openmap-own	reorder-opaque-id
+initial	routed	routed	12	2
+PASS ACTUAL REORDER28	stock	reorder-positive-duplicate-id
+initial	routed	routed	12	2
+PASS ACTUAL REORDER28	openmap-own	reorder-positive-duplicate-id
+initial	routed	routed	12	2
+PASS ACTUAL REORDER28	stock	reorder-positive-id-set-changed
+initial	routed	routed	12	2
+PASS ACTUAL REORDER28	openmap-own	reorder-positive-id-set-changed
+initial	routed	routed	12	2
+PASS ACTUAL REORDER28	stock	reorder-same-id-objective-completed
+initial	routed	routed	12	2
+PASS ACTUAL REORDER28	openmap-own	reorder-same-id-objective-completed
+initial	routed	routed	12	2
+PASS ACTUAL REORDER28	stock	reorder-same-id-type-changed
+initial	routed	routed	12	2
+PASS ACTUAL REORDER28	openmap-own	reorder-same-id-type-changed
+initial	routed	routed	12	2
+PASS ACTUAL REORDER28	stock	reorder-then-positive-new-marker
+initial	routed	routed	12	2
+PASS ACTUAL REORDER28	openmap-own	reorder-then-positive-new-marker
+initial	routed	routed	12	2
+PASS ACTUAL REORDER28	stock	reorder-three-unique-identities
+initial	routed	routed	12	2
+PASS ACTUAL REORDER28	openmap-own	reorder-three-unique-identities
+initial	routed	routed	12	2
+PASS ACTUAL REORDER28	stock	reorder-unique-no-credit-change
+initial	routed	routed	12	2
+PASS ACTUAL REORDER28	openmap-own	reorder-unique-no-credit-change
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	auto-multiple-native-marker-gap-credit	8	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	auto-multiple-native-marker-gap-credit	8	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	multi-actual-nearer-rank-switch	13	0	5	published	999992
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	multi-actual-nearer-rank-switch	13	0	5	published	999992
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	multi-explicit-native-other-selection	12	0	5	published	999992
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	multi-explicit-native-other-selection	12	0	5	published	999992
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	multi-intermittent-credit-marker-distance	42	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	multi-intermittent-credit-marker-distance	42	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	multi-native-floor-conflict	6	0	4	none	nil
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	multi-native-floor-conflict	6	0	4	none	nil
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	multi-native-map-conflict	6	0	4	none	nil
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	multi-native-map-conflict	6	0	4	none	nil
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	multi-owner-abandoned	11	0	6	published	999992
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	multi-owner-abandoned	11	0	6	published	999992
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	multi-owner-complete	11	0	6	published	999992
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	multi-owner-complete	11	0	6	published	999992
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	multi-owner-failed	10	0	6	published	999992
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	multi-owner-failed	10	0	6	published	999992
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	multi-real-corridor-boundary	6	0	4	none	nil
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	multi-real-corridor-boundary	6	0	4	none	nil
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	multi-reentrant-native-owner	11	0	6	published	999992
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	multi-reentrant-native-owner	11	0	6	published	999992
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	multi-stationary-long-distance-marker-gap	8	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	multi-stationary-long-distance-marker-gap	8	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	new-marker-opaque-during-gap	6	0	4	none	nil
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	new-marker-opaque-during-gap	6	0	4	none	nil
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	new-marker-provider-error-during-gap	6	0	4	none	nil
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	new-marker-provider-error-during-gap	6	0	4	none	nil
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	new-positive-recovery-without-event	12	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	new-positive-recovery-without-event	12	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	new-recovered-positive-different-marker	8	0	6	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	new-recovered-positive-different-marker	9	0	5	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	new-recovered-same-marker-counter-reset	8	0	6	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	new-recovered-same-marker-counter-reset	8	0	6	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	new-recovered-same-marker-identity-change	8	0	6	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	new-recovered-same-marker-identity-change	8	0	6	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	new-recovery-event-rotating-canvas	26	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	new-recovery-event-rotating-canvas	26	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	new-taxi-during-private-gap	6	0	4	none	nil
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	new-taxi-during-private-gap	6	0	4	none	nil
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	coexist-actual-herb-quest-motion	35	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	coexist-actual-herb-quest-motion	35	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	coexist-external-herb-bank-hide	4	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	coexist-external-herb-bank-hide	4	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	coexist-native-herb-only-write-refusal	5	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	coexist-native-herb-only-write-refusal	5	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	coexist-rotating-zoom-native	37	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	coexist-rotating-zoom-native	37	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	coexist-toggle-during-private-gap	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	coexist-toggle-during-private-gap	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	coexist-world-art-level-change	28	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	coexist-world-art-level-change	28	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	coexist-world-close-open	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	coexist-world-close-open	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	fresh-park-native-foreign-reparent-on-show	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	fresh-private-visible-art-switch	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	fresh-private-visible-chart-switch	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	fresh-reproject-native-canvas-faded	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	fresh-reproject-native-canvas-reveal-refusal	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	fresh-reproject-native-opaque-geometry	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	fresh-reproject-new-layer-foreign-on-reveal	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	fresh-reproject-owner-switch-on-reveal	12	0	5	published	999992
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	fresh-reproject-repeat-native-resize	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	fresh-reproject-visible-native-pan	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	park-existing-endpoint-pin	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	park-existing-endpoint-pin	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	park-herb-disabled	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	park-herb-disabled	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	park-native-anchor-mismatch	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	park-native-canvas-recreated	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	park-native-layer-foreign-parent	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	park-native-show-refusal	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	park-native-viewport-loading	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	park-native-viewport-resized	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	park-native-width-mismatch	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	park-no-openmap-addon	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	park-positive-other-chart	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	park-reentrant-other-owner-on-reveal	12	0	5	published	999992
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	view-art-conflict-reentrant-owner	11	0	5	published	999992
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	view-closed-art-conflict-on-reopen	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	view-opaque-art	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	view-ordinary-nil-art	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	view-ordinary-nil-map-id	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	view-positive-art-conflict-actual-offcorridor	6	0	4	none	nil
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	view-positive-art-conflict-newhost-return	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	view-positive-art-conflict-restored-resize	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	view-positive-art-restore-show-refusal	6	0	3	published	999991
+initial	routed	routed	12	2
+ROOT-NEW	12	2	0	loading	3	published	999991
+PASS REAL AUTO27	stock	private-world-root-recreated-actual	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	root-private-new-root-faded	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	root-private-new-root-foreign-parent	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	root-private-new-root-initial-hidden	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	root-private-new-root-native-id-nil	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	root-private-new-root-positive-art	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	root-private-new-root-positive-other-chart	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	root-private-new-root-reentrant-global-replacement	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	root-private-new-root-reentrant-other-owner	11	0	5	published	999992
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	root-private-new-root-reveal-refusal	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	root-private-prior-root-closed-parked	6	0	3	published	999991
+initial	routed	routed	12	2
+MINI NEW	0	12	2	loading	3	published	999991
+PASS REAL AUTO27	stock	private-mini-native-root-recreation	6	0	3	published	999991
+initial	routed	routed	12	2
+MINI NEW	0	12	2	loading	3	published	999991
+PASS REAL AUTO27	openmap-own	private-mini-native-root-recreation	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	mini-private-both-native-roots-interleaved	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	mini-private-both-native-roots-interleaved	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	mini-private-native-foreign-reparent	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	mini-private-native-foreign-reparent	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	mini-private-native-parent-refusal	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	mini-private-native-parent-refusal	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	mini-private-new-camera-facing-nil	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	mini-private-new-camera-facing-nil	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	mini-private-new-host-faded	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	mini-private-new-host-faded	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	mini-private-new-host-initial-hidden	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	mini-private-new-host-initial-hidden	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	mini-private-old-host-closed	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	mini-private-old-host-closed	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	mini-private-reentrant-new-owner	12	0	5	published	999992
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	mini-private-reentrant-new-owner	12	0	5	published	999992
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	mini-private-resized-camera-native	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	mini-private-resized-camera-native	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	provider-fresh-foreign-own-parent	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	provider-fresh-foreign-own-parent	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	provider-fresh-hidden-new-mini	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	provider-fresh-hidden-new-mini	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	provider-fresh-missing-art	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	provider-fresh-missing-art	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	provider-fresh-opaque-view	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	provider-fresh-opaque-view	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	provider-fresh-own-faded	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	provider-fresh-own-faded	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	provider-fresh-positive-other-chart	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	provider-fresh-positive-other-chart	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	provider-fresh-projection-failure	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	provider-fresh-projection-failure	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	provider-fresh-provider-changed-during-reveal	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	provider-fresh-provider-changed-during-reveal	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	provider-fresh-view-changed-during-reveal	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	provider-fresh-view-changed-during-reveal	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh48-both-native-ancestors-hidden
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh48-both-native-ancestors-hidden
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh48-both-own-layers-and-bodies-hidden
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh48-both-own-layers-and-bodies-hidden
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh48-foreign-world-and-mini-bodies
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh48-foreign-world-and-mini-bodies
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh48-known-native-both-body-anchor-width-vertex
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh48-known-native-both-body-anchor-width-vertex
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh48-native-shape-zoom-rotation
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh48-native-shape-zoom-rotation
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh48-original-mini-camera-motion
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh48-original-mini-camera-motion
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh48-stationary-no-native-writes
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh48-stationary-no-native-writes
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh48-subpixel-cumulative-motion
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh48-subpixel-cumulative-motion
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh48-world-closed-camera-turn
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh48-world-closed-camera-turn
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh48-world-opaque-vertex-fail-closed
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh48-world-opaque-vertex-fail-closed
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	provider-transition-stock-mini	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	provider-transition-stock-world	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	provider-transition-stock-simul	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	provider-transition-openmap-mini	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	provider-transition-openmap-world	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	stock	provider-transition-openmap-simul	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	provider-transition-stock-mini	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	provider-transition-stock-world	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	provider-transition-stock-simul	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	provider-transition-openmap-mini	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	provider-transition-openmap-world	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS REAL AUTO27	openmap-own	provider-transition-openmap-simul	6	0	3	published	999991
+initial	routed	routed	3	3
+PASS INDEPENDENT	stock	pin-own-alpha
+initial	routed	routed	3	3
+PASS INDEPENDENT	openmap-own	pin-own-alpha
+initial	routed	routed	3	3
+PASS INDEPENDENT	stock	pin-own-anchor-moved
+initial	routed	routed	3	3
+PASS INDEPENDENT	openmap-own	pin-own-anchor-moved
+initial	routed	routed	3	3
+PASS INDEPENDENT	stock	pin-native-texture-lost
+initial	routed	routed	3	3
+PASS INDEPENDENT	openmap-own	pin-native-texture-lost
+initial	routed	routed	3	3
+PASS INDEPENDENT	stock	pin-foreign-parent
+initial	routed	routed	3	3
+PASS INDEPENDENT	openmap-own	pin-foreign-parent
+initial	routed	routed	3	3
+PASS INDEPENDENT	stock	closed-mini-ancestor-rotation
+initial	routed	routed	3	3
+PASS INDEPENDENT	openmap-own	closed-mini-ancestor-rotation
+initial	routed	routed	3	3
+PASS INDEPENDENT	stock	open-mini-reparent-no-write
+initial	routed	routed	3	3
+PASS INDEPENDENT	openmap-own	open-mini-reparent-no-write
+initial	routed	routed	3	3
+PASS INDEPENDENT SWEEP02	stock	minimap-new-hidden
+initial	routed	routed	3	3
+PASS INDEPENDENT SWEEP02	openmap-own	minimap-new-hidden
+initial	routed	routed	3	3
+PASS INDEPENDENT SWEEP02	stock	minimap-new-faded
+initial	routed	routed	3	3
+PASS INDEPENDENT SWEEP02	openmap-own	minimap-new-faded
+initial	routed	routed	3	3
+PASS INDEPENDENT SWEEP02	stock	minimap-new-chart-gap
+initial	routed	routed	3	3
+PASS INDEPENDENT SWEEP02	openmap-own	minimap-new-chart-gap
+initial	routed	routed	3	3
+PASS INDEPENDENT SWEEP02	stock	minimap-new-resized
+initial	routed	routed	3	3
+PASS INDEPENDENT SWEEP02	openmap-own	minimap-new-resized
+initial	routed	routed	3	3
+PASS INDEPENDENT SWEEP02	stock	pin-known-numeric-texture-replaced
+initial	routed	routed	3	3
+PASS INDEPENDENT SWEEP02	openmap-own	pin-known-numeric-texture-replaced
+initial	routed	routed	3	3
+PASS INDEPENDENT SWEEP02	stock	pin-wrong-texture-refused
+initial	routed	routed	3	3
+PASS INDEPENDENT SWEEP02	openmap-own	pin-wrong-texture-refused
+initial	routed	routed	3	3
+PASS INDEPENDENT SWEEP02	stock	pin-opaque-texture-no-write
+initial	routed	routed	3	3
+PASS INDEPENDENT SWEEP02	openmap-own	pin-opaque-texture-no-write
+initial	routed	routed	3	3
+PASS INDEPENDENT SWEEP02	stock	pin-ordinary-width-restore
+initial	routed	routed	3	3
+PASS INDEPENDENT SWEEP02	openmap-own	pin-ordinary-width-restore
+initial	routed	routed	3	3
+PASS INDEPENDENT FRESH04	stock	pin-native-wrong-anchor-refusal
+initial	routed	routed	3	3
+PASS INDEPENDENT FRESH04	openmap-own	pin-native-wrong-anchor-refusal
+initial	routed	routed	3	3
+PASS INDEPENDENT FRESH04	stock	pin-native-wrong-size-refusal
+initial	routed	routed	3	3
+PASS INDEPENDENT FRESH04	openmap-own	pin-native-wrong-size-refusal
+initial	routed	routed	3	3
+PASS INDEPENDENT FRESH04	stock	pin-native-alpha-opaque
+initial	routed	routed	3	3
+PASS INDEPENDENT FRESH04	openmap-own	pin-native-alpha-opaque
+initial	routed	routed	3	3
+PASS INDEPENDENT FRESH04	stock	pin-opaque-foreign-anchor
+initial	routed	routed	3	3
+PASS INDEPENDENT FRESH04	openmap-own	pin-opaque-foreign-anchor
+initial	routed	routed	3	3
+PASS INDEPENDENT FRESH04	stock	stock-viewport-clipped-pan
+initial	routed	routed	3	3
+PASS INDEPENDENT FRESH04	stock	native-canvas-resize-pin
+initial	routed	routed	3	3
+PASS INDEPENDENT FRESH04	openmap-own	native-canvas-resize-pin
+initial	routed	routed	3	3
+PASS INDEPENDENT FRESH04	stock	stable-path-motion-churn
+initial	routed	routed	3	3
+PASS INDEPENDENT FRESH04	openmap-own	stable-path-motion-churn
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH10	stock	native-mapchange-pending-motion
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH10	openmap-own	native-mapchange-pending-motion
+initial	routed	routed	3	3
+ZOOM	stock	1	path	1	2	routed	3	3	table: 0x2d635770
+ZOOM	stock	2	path	2	3	routed	3	3	table: 0x2d635770
+ZOOM	stock	3	path	3	5	routed	3	3	table: 0x2d635770
+ZOOM	stock	4	pending	3	6	routed	3	3	table: 0x2d635770
+ZOOM	stock	5	path	4	7	routed	3	3	table: 0x2d635770
+ZOOM	stock	6	path	5	9	routed	3	3	table: 0x2d635770
+ZOOM	stock	7	path	5	10	routed	3	3	table: 0x2d635770
+ZOOM	stock	8	pending	7	10	loading	3	3	table: 0x2d635770
+ZOOM	stock	9	path	8	11	routed	3	3	table: 0x2d635770
+ZOOM	stock	10	path	9	13	routed	3	3	table: 0x2d635770
+ZOOM	stock	11	path	9	14	routed	3	3	table: 0x2d635770
+ZOOM	stock	12	pending	11	14	loading	3	3	table: 0x2d635770
+ZOOM	stock	13	path	12	15	routed	3	3	table: 0x2d635770
+ZOOM	stock	14	path	13	17	routed	2	3	table: 0x2d635770
+ZOOM	stock	15	path	13	18	routed	3	3	table: 0x2d635770
+ZOOM	stock	16	pending	15	18	loading	3	3	table: 0x2d635770
+ZOOM	stock	17	path	16	19	routed	3	3	table: 0x2d635770
+ZOOM	stock	18	path	17	21	routed	2	3	table: 0x2d635770
+ZOOM	stock	19	path	17	22	routed	3	3	table: 0x2d635770
+ZOOM	stock	20	pending	19	22	loading	3	3	table: 0x2d635770
+ZOOM	stock	21	path	20	23	routed	3	3	table: 0x2d635770
+ZOOM	stock	22	path	21	25	routed	2	3	table: 0x2d635770
+ZOOM	stock	23	path	21	26	routed	3	3	table: 0x2d635770
+ZOOM	stock	24	pending	23	26	loading	3	3	table: 0x2d635770
+ZOOM	stock	25	path	24	27	routed	3	3	table: 0x2d635770
+ZOOM	stock	26	path	25	29	routed	2	3	table: 0x2d635770
+ZOOM	stock	27	path	25	30	routed	3	3	table: 0x2d635770
+ZOOM	stock	28	pending	27	30	loading	3	3	table: 0x2d635770
+ZOOM	stock	29	path	28	31	routed	3	3	table: 0x2d635770
+ZOOM	stock	30	path	29	33	routed	2	3	table: 0x2d635770
+ZOOM	stock	31	path	29	34	routed	3	3	table: 0x2d635770
+ZOOM	stock	32	pending	31	34	loading	3	3	table: 0x2d635770
+ZOOM	stock	33	path	32	35	routed	3	3	table: 0x2d635770
+ZOOM	stock	34	path	33	37	routed	2	3	table: 0x2d635770
+ZOOM	stock	35	path	33	38	routed	3	3	table: 0x2d635770
+ZOOM	stock	36	pending	35	38	loading	3	3	table: 0x2d635770
+ZOOM	stock	37	path	36	39	routed	3	3	table: 0x2d635770
+ZOOM	stock	38	path	37	41	routed	3	3	table: 0x2d635770
+ZOOM	stock	39	path	37	42	routed	3	3	table: 0x2d635770
+ZOOM	stock	40	pending	39	42	loading	3	3	table: 0x2d635770
+PASS INDEPENDENT NATIVE FRESH10	stock	native-zoom-pending-motion
+initial	routed	routed	3	3
+ZOOM	openmap-own	1	path	1	2	routed	3	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	2	path	2	3	routed	3	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	3	path	3	5	routed	3	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	4	pending	3	6	routed	3	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	5	path	4	7	routed	3	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	6	path	5	9	routed	3	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	7	path	5	10	routed	3	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	8	pending	7	10	loading	3	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	9	path	8	11	routed	3	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	10	path	9	13	routed	3	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	11	path	9	14	routed	3	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	12	pending	11	14	loading	3	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	13	path	12	15	routed	3	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	14	path	13	17	routed	2	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	15	path	13	18	routed	3	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	16	pending	15	18	loading	3	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	17	path	16	19	routed	3	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	18	path	17	21	routed	2	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	19	path	17	22	routed	3	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	20	pending	19	22	loading	3	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	21	path	20	23	routed	3	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	22	path	21	25	routed	2	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	23	path	21	26	routed	3	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	24	pending	23	26	loading	3	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	25	path	24	27	routed	3	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	26	path	25	29	routed	2	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	27	path	25	30	routed	3	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	28	pending	27	30	loading	3	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	29	path	28	31	routed	3	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	30	path	29	33	routed	2	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	31	path	29	34	routed	3	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	32	pending	31	34	loading	3	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	33	path	32	35	routed	3	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	34	path	33	37	routed	2	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	35	path	33	38	routed	3	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	36	pending	35	38	loading	3	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	37	path	36	39	routed	3	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	38	path	37	41	routed	3	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	39	path	37	42	routed	3	3	table: 0x2ce5f9a0
+ZOOM	openmap-own	40	pending	39	42	loading	3	3	table: 0x2ce5f9a0
+PASS INDEPENDENT NATIVE FRESH10	openmap-own	native-zoom-pending-motion
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH10	stock	native-quest-path-events-pending
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH10	openmap-own	native-quest-path-events-pending
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH10	stock	native-map-open-cold-viewport
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH10	openmap-own	native-map-open-cold-viewport
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH10	stock	native-map-change-clipped-viewport
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH10	stock	native-map-pending-replacement-commit
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH10	openmap-own	native-map-pending-replacement-commit
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH10	stock	native-disabled-with-open-queued
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH10	openmap-own	native-disabled-with-open-queued
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	stock	credit-alt-objective-id-key
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	openmap-own	credit-alt-objective-id-key
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	stock	credit-duplicate-id-ambiguous
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	openmap-own	credit-duplicate-id-ambiguous
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	stock	credit-no-id-unique-tokens
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	openmap-own	credit-no-id-unique-tokens
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	stock	credit-one-objective-completes-other-held
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	openmap-own	credit-one-objective-completes-other-held
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	stock	credit-partial-then-required-count-changes
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	openmap-own	credit-partial-then-required-count-changes
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	stock	credit-positive-contradictory-id-alternate-key
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	openmap-own	credit-positive-contradictory-id-alternate-key
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	stock	credit-second-objective-only-partial
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	openmap-own	credit-second-objective-only-partial
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	stock	credit-simultaneous-two-partial-objectives
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	openmap-own	credit-simultaneous-two-partial-objectives
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	stock	credit-stable-objective-ids-reordered
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT27	openmap-own	credit-stable-objective-ids-reordered
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT29	stock	mixed-id-reorder-no-proof
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT29	openmap-own	mixed-id-reorder-no-proof
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT29	stock	mixed-id-stable-row-order
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT29	openmap-own	mixed-id-stable-row-order
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT29	stock	reorder-100-native-terrain-motion
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT29	openmap-own	reorder-100-native-terrain-motion
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT29	stock	reorder-native-event-during-objective-read
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT29	openmap-own	reorder-native-event-during-objective-read
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT29	stock	reorder-ordinary-alt-id-spelling
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT29	openmap-own	reorder-ordinary-alt-id-spelling
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT29	stock	reorder-partial-marker-fresh-new-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT29	openmap-own	reorder-partial-marker-fresh-new-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT29	stock	reorder-progress-reset-same-id
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT29	openmap-own	reorder-progress-reset-same-id
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT29	stock	reorder-requirement-change-same-id
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL CREDIT29	openmap-own	reorder-requirement-change-same-id
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL AUTO33	stock	auto-private-alt-nearer-before-old-measured
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL AUTO33	openmap-own	auto-private-alt-nearer-before-old-measured
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL AUTO33	stock	auto-private-alternate-abandoned
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL AUTO33	openmap-own	auto-private-alternate-abandoned
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL AUTO33	stock	auto-private-close-open-before-recovery
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL AUTO33	openmap-own	auto-private-close-open-before-recovery
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL AUTO33	stock	auto-private-distance-before-marker
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL AUTO33	openmap-own	auto-private-distance-before-marker
+initial	routed	routed	12	2
+MODE RECOVERY	999991	selected	999991	routed	12	12	2	13	0
+PASS INDEPENDENT REAL AUTO33	stock	auto-private-explicit-same-owner-mode-change
+initial	routed	routed	12	2
+MODE RECOVERY	999991	selected	999991	routed	12	12	2	13	0
+PASS INDEPENDENT REAL AUTO33	openmap-own	auto-private-explicit-same-owner-mode-change
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL AUTO33	stock	auto-private-marker-before-distance
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL AUTO33	openmap-own	auto-private-marker-before-distance
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL AUTO33	stock	auto-private-third-held-added
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL AUTO33	openmap-own	auto-private-third-held-added
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL AUTO33	stock	auto-private-world-canvas-recreated-pending
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL ROOT41	stock	private-new-root-clipped-endpoint
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL ROOT41	stock	private-new-root-mini-fades-on-reveal
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL ROOT41	stock	private-new-root-native-scale
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL ROOT41	stock	private-new-root-pin-resize
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL ROOT41	stock	private-new-root-resize-during-reveal
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL ROOT41	stock	private-new-root-then-art-conflict
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL ROOT41	stock	private-old-root-unavailable-then-native-recovery
+initial	routed	routed	12	2
+PASS INDEPENDENT REAL ROOT41	stock	private-repeat-positive-root-bounded
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	private-mini-camera-changes-on-native-parent
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	private-mini-camera-changes-on-native-parent
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	private-mini-parent-callback-world-provider-changes
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	private-mini-parent-callback-world-provider-changes
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	private-native-provider-toggle-same-root
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	private-new-mini-camera-turn-after-handoff
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	private-new-mini-camera-turn-after-handoff
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	private-new-mini-round-shape
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	private-new-mini-round-shape
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	private-openmap-pan-zoom-same-host
+initial	routed	routed	12	2
+REPEAT MINI	1
+REPEAT MINI	2
+REPEAT MINI	3
+REPEAT MINI	4
+REPEAT MINI	5
+REPEAT MINI	6
+REPEAT MINI	7
+REPEAT MINI	8
+REPEAT MINI	9
+REPEAT MINI	10
+REPEAT MINI	11
+REPEAT MINI	12
+PASS INDEPENDENT NATIVE PROVIDER47	stock	private-repeat-mini-hosts-bounded
+initial	routed	routed	12	2
+REPEAT MINI	1
+REPEAT MINI	2
+REPEAT MINI	3
+REPEAT MINI	4
+REPEAT MINI	5
+REPEAT MINI	6
+REPEAT MINI	7
+REPEAT MINI	8
+REPEAT MINI	9
+REPEAT MINI	10
+REPEAT MINI	11
+REPEAT MINI	12
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	private-repeat-mini-hosts-bounded
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	private-repeated-both-root-switches
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	private-repeated-both-root-switches
+initial	routed	routed	11	2
+PASS REAL AUTO27	stock	mini-private-projection-reveal-refusal	6	0	3	published	999991
+initial	routed	routed	11	2
+PASS REAL AUTO27	openmap-own	mini-private-projection-reveal-refusal	6	0	3	published	999991
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh49-camera-wrap-seam
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh49-camera-wrap-seam
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh49-closed-recreated-mini
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh49-closed-recreated-mini
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh49-concurrent-view-zoom-camera
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh49-concurrent-view-zoom-camera
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh49-native-hide-mini-world-resize-recover
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh49-native-hide-mini-world-resize-recover
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh49-rotation-disabled-turns-no-redraw
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh49-rotation-disabled-turns-no-redraw
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh49-zoom-churn-progress-ordinary-recovery
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh49-zoom-churn-progress-ordinary-recovery
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh50-bank-growth-stationary-old-rank
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh50-bank-growth-stationary-old-rank
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh50-new-mini-body-alpha-fault-on-reveal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh50-new-mini-body-alpha-fault-on-reveal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh50-old-mini-native-retire-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh50-old-mini-native-retire-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh50-reentrant-mini-root-during-retire
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh50-reentrant-mini-root-during-retire
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh50-reentrant-other-owner-during-mini-retirement
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh50-reentrant-other-owner-during-mini-retirement
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh50-repeated-radius-topology-cadence
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh50-repeated-radius-topology-cadence
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh50-repeated-reveal-refusal-recovery
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh50-repeated-reveal-refusal-recovery
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh50-root-and-topology-changing-across-census
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh50-root-and-topology-changing-across-census
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh50-world-own-layer-hidden-during-mini-retirement
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh50-world-own-layer-hidden-during-mini-retirement
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh51-native-world-ancestor-hidden
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh51-native-world-ancestor-hidden
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh51-repeated-own-layer-hide-during-shrink-grow
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh51-repeated-own-layer-hide-during-shrink-grow
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh51-world-layer-show-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh51-world-layer-show-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh51-world-own-body-native-faults
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh51-world-own-body-native-faults
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh51-world-own-layer-alpha
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh51-world-own-layer-alpha
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh53-fast-private-gap-after-reject
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh53-fast-private-gap-after-reject
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh53-fast-repeated-refuse-recover
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh53-fast-repeated-refuse-recover
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh53-fast-rollback-owner-event
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh53-fast-rollback-owner-event
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh53-fast-success-slide
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh53-fast-success-slide
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh53-fast-success-topology
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh53-fast-success-topology
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fast-metadata-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fast-metadata-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fast-metadata-slide-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fast-metadata-slide-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	native-credit-dynamic-display-no-id
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	native-credit-dynamic-display-no-id
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh55-changed-literal-target
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh55-changed-literal-target
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh55-counter-reset
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh55-counter-reset
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh55-duplicate-count-mismatch
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh55-duplicate-count-mismatch
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh55-duplicate-normalized-display
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh55-duplicate-normalized-display
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh55-opaque-display
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh55-opaque-display
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh55-overlapping-progress-chain
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh55-overlapping-progress-chain
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh55-required-count-changed
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh55-required-count-changed
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh55-structured-count-disagreement
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh55-structured-count-disagreement
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh55-two-progress-pairs
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh55-two-progress-pairs
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh55-unique-literal-progress-spaces
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh55-unique-literal-progress-spaces
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	different-view-positive-art-camera
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	different-view-positive-chart-camera
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	different-view-positive-chart-camera
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh57-incompatible-foreign-old-layer
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh57-incompatible-foreign-old-layer
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh57-incompatible-new-mini-root
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh57-incompatible-new-mini-root
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh57-incompatible-other-native-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh57-incompatible-other-native-owner
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh57-incompatible-stationary-no-write
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh57-incompatible-stationary-no-write
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh57-incompatible-then-opaque
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh57-incompatible-then-opaque
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh57-incompatible-then-ordinary-unknown
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh57-incompatible-then-ordinary-unknown
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh58-incompatible-layout-ordinary-unavailable
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh58-incompatible-layout-ordinary-unavailable
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh58-incompatible-ordinary-objective-credit
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh58-incompatible-ordinary-objective-credit
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh58-incompatible-rotation-and-radius
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh58-incompatible-rotation-and-radius
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh58-incompatible-world-hide-refusal-recovery
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh58-incompatible-world-hide-refusal-recovery
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh58-incompatible-world-own-layer-externally-reshown
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh58-incompatible-world-own-layer-externally-reshown
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh58-positive-art-succession
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh58-repeated-compatible-chart-returns
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh58-repeated-compatible-chart-returns
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh59-foreign-reshown-layer-no-write
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh59-foreign-reshown-layer-no-write
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh59-native-map-reopen-reshows-local-layer
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh59-native-map-reopen-reshows-local-layer
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh59-opaque-chart-reshown-layer-no-write
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh59-opaque-chart-reshown-layer-no-write
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh59-repeated-local-reshow
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh59-repeated-local-reshow
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh59-reshown-layer-hide-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATITOTAL 703 green 0 red []
+VE PROVIDER47	openmap-own	fresh59-reshown-layer-hide-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh59-reshown-layer-positive-art
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh59-world-double-phase-rollback-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	fresh59-world-double-phase-rollback-refusal

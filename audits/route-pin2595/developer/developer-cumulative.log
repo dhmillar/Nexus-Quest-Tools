@@ -1,0 +1,590 @@
+initial	routed	routed	3	3
+PASS SWEEP01	stock	all-visible-before-retire
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	all-visible-before-retire
+initial	routed	routed	3	3
+PASS SWEEP01	stock	canvas-repeated-alternation
+initial	routed	routed	3	3
+PASS SWEEP01	stock	caption-point-refusal
+initial	routed	routed	3	3
+PASS SWEEP01	stock	clone-faded-new-host
+initial	routed	routed	3	3
+PASS SWEEP01	stock	clone-failed-creation
+initial	routed	routed	3	3
+PASS SWEEP01	stock	clone-failed-viewport
+initial	routed	routed	3	3
+PASS SWEEP01	stock	clone-failed-world-reveal
+initial	routed	routed	3	3
+PASS SWEEP01	stock	clone-failure-100
+initial	routed	routed	3	3
+PASS SWEEP01	stock	clone-map-only-callback
+initial	routed	routed	3	3
+PASS SWEEP01	stock	clone-overlay-hide-refusal
+initial	routed	routed	3	3
+PASS SWEEP01	stock	closed-map-mini-width-once
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	closed-map-mini-width-once
+initial	routed	routed	3	3
+PASS SWEEP01	stock	disable-hidden-mini
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	disable-hidden-mini
+initial	routed	routed	3	3
+PASS SWEEP01	stock	explicit-owner-lost-during-fade
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	explicit-owner-lost-during-fade
+initial	routed	routed	3	3
+PASS SWEEP01	stock	failed-replacement-recovery-churn
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	failed-replacement-recovery-churn
+initial	routed	routed	3	3
+PASS SWEEP01	stock	first-open-no-route
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	first-open-no-route
+initial	routed	routed	3	3
+PASS SWEEP01	stock	incompatible-chart
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	incompatible-chart
+initial	routed	routed	3	3
+PASS SWEEP01	stock	initial
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	initial
+initial	routed	routed	3	3
+PASS SWEEP01	stock	late-native-owner-loss
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	late-native-owner-loss
+initial	routed	routed	3	3
+PASS SWEEP01	stock	mini-all-native-hidden
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	mini-all-native-hidden
+initial	routed	routed	3	3
+PASS SWEEP01	stock	mini-anchor-native-moved
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	mini-anchor-native-moved
+initial	routed	routed	3	3
+PASS SWEEP01	stock	mini-foreign-anchor
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	mini-foreign-anchor
+initial	routed	routed	3	3
+PASS SWEEP01	stock	mini-native-body-alpha
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	mini-native-body-alpha
+initial	routed	routed	3	3
+PASS SWEEP01	stock	mini-opaque-anchor
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	mini-opaque-anchor
+initial	routed	routed	3	3
+PASS SWEEP01	stock	mini-owned-overlay-fade
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	mini-owned-overlay-fade
+initial	routed	routed	3	3
+PASS SWEEP01	stock	mini-owned-overlay-hidden
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	mini-owned-overlay-hidden
+initial	routed	routed	3	3
+PASS SWEEP01	stock	mini-width-opaque
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	mini-width-opaque
+initial	routed	routed	3	3
+PASS SWEEP01	stock	minimap-parent-fade
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	minimap-parent-fade
+initial	routed	routed	3	3
+PASS SWEEP01	stock	minimap-parent-hidden
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	minimap-parent-hidden
+initial	routed	routed	3	3
+PASS SWEEP01	stock	native-world-art-change
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	native-world-art-change
+initial	routed	routed	3	3
+PASS SWEEP01	stock	negative-mini-width
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	negative-mini-width
+initial	routed	routed	3	3
+PASS SWEEP01	stock	negative-world-width
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	negative-world-width
+initial	routed	routed	3	3
+PASS SWEEP01	stock	new-layer-anchor-refusal
+initial	routed	routed	3	3
+PASS SWEEP01	stock	old-mini-hide-refused
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	old-mini-hide-refused
+initial	routed	routed	3	3
+PASS SWEEP01	stock	old-world-hide-refused
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	old-world-hide-refused
+initial	routed	routed	3	3
+PASS SWEEP01	stock	opaque-mini-vertex
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	opaque-mini-vertex
+initial	routed	routed	3	3
+PASS SWEEP01	stock	opaque-world-vertex
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	opaque-world-vertex
+initial	routed	routed	3	3
+PASS SWEEP01	stock	openmap-handoff
+initial	routed	routed	3	3
+PASS SWEEP01	stock	optional-no-vertex-read
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	optional-no-vertex-read
+initial	routed	routed	3	3
+PASS SWEEP01	stock	partial-native-allocation
+initial	routed	routed	3	3
+PASS SWEEP01	stock	partial-new-hosts-bounded
+initial	routed	routed	3	3
+PASS SWEEP01	stock	reentrant-clone-retire-world-lost
+initial	routed	routed	3	3
+PASS SWEEP01	stock	reentrant-retirement-world-lost
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	reentrant-retirement-world-lost
+initial	routed	routed	3	3
+PASS SWEEP01	stock	reentrant-world-retire-mini-lost
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	reentrant-world-retire-mini-lost
+initial	routed	routed	3	3
+PASS SWEEP01	stock	reparent-anchor-refusal
+initial	routed	routed	3	3
+PASS SWEEP01	stock	reparent-combat-bounded
+initial	routed	routed	3	3
+PASS SWEEP01	stock	reparent-refusal-bounded
+initial	routed	routed	3	3
+PASS SWEEP01	stock	replacement-mini-vertex-alpha
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	replacement-mini-vertex-alpha
+initial	routed	routed	3	3
+PASS SWEEP01	stock	replacement-mini-width-once
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	replacement-mini-width-once
+initial	routed	routed	3	3
+PASS SWEEP01	stock	replacement-new-alpha-zero
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	replacement-new-alpha-zero
+initial	routed	routed	3	3
+PASS SWEEP01	stock	replacement-world-vertex-alpha
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	replacement-world-vertex-alpha
+initial	routed	routed	3	3
+PASS SWEEP01	stock	retained-mini-vertex-alpha
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	retained-mini-vertex-alpha
+initial	routed	routed	3	3
+PASS SWEEP01	stock	retained-mini-zero-width
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	retained-mini-zero-width
+initial	routed	routed	3	3
+PASS SWEEP01	stock	retained-world-vertex-alpha
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	retained-world-vertex-alpha
+initial	routed	routed	3	3
+PASS SWEEP01	stock	retained-world-width-zoom
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	retained-world-width-zoom
+initial	routed	routed	3	3
+PASS SWEEP01	stock	retained-world-zero-width
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	retained-world-zero-width
+initial	routed	routed	3	3
+PASS SWEEP01	stock	route-end-pin-hidden
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	route-end-pin-hidden
+initial	routed	routed	3	3
+PASS SWEEP01	stock	same-path-closed-reopen
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	same-path-closed-reopen
+initial	routed	routed	3	3
+initial	routed	routed	3	3
+initial	routed	routed	3	3
+initial	routed	routed	3	3
+initial	routed	routed	3	3
+PASS SWEEP01	stock	stock-canvas-clone
+initial	routed	routed	3	3
+PASS SWEEP01	stock	taxi-visible-pair
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	taxi-visible-pair
+initial	routed	routed	3	3
+PASS SWEEP01	stock	true-map-close
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	true-map-close
+initial	routed	routed	3	3
+PASS SWEEP01	stock	unique-stock-clones
+initial	routed	routed	3	3
+world recovery after first public pulse	3	3
+PASS SWEEP01	stock	world-all-native-hidden
+initial	routed	routed	3	3
+world recovery after first public pulse	3	3
+PASS SWEEP01	openmap-own	world-all-native-hidden
+initial	routed	routed	3	3
+PASS SWEEP01	stock	world-anchor-native-moved
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	world-anchor-native-moved
+initial	routed	routed	3	3
+world recovery after first public pulse	3	3
+PASS SWEEP01	stock	world-body-native-hidden
+initial	routed	routed	3	3
+world recovery after first public pulse	3	3
+PASS SWEEP01	openmap-own	world-body-native-hidden
+initial	routed	routed	3	3
+PASS SWEEP01	stock	world-foreign-parent
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	world-foreign-parent
+initial	routed	routed	3	3
+PASS SWEEP01	stock	world-native-body-alpha
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	world-native-body-alpha
+initial	routed	routed	3	3
+PASS SWEEP01	stock	world-native-opaque-anchor
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	world-native-opaque-anchor
+initial	routed	routed	3	3
+PASS SWEEP01	stock	world-owned-overlay-fade
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	world-owned-overlay-fade
+initial	routed	routed	3	3
+PASS SWEEP01	stock	world-owned-overlay-hidden
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	world-owned-overlay-hidden
+initial	routed	routed	3	3
+PASS SWEEP01	stock	world-parent-fade
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	world-parent-fade
+initial	routed	routed	3	3
+PASS SWEEP01	stock	world-width-opaque
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	world-width-opaque
+initial	routed	routed	3	3
+PASS SWEEP01	stock	zoom-rotation
+initial	routed	routed	3	3
+PASS SWEEP01	openmap-own	zoom-rotation
+initial	routed	routed	3	3
+stable1	routed	routed	3	3
+stable2	routed	routed	3	3
+stable3	routed	routed	3	3
+provider pending	routed	loading	3	3
+replacement viewport refused	routed	loading	3	3
+replacement refused	routed	loading	3	3
+replacement accepted	routed	routed	2	3
+PASS complete replacement 2/3 new physical strokes before every old native body retirement	6
+PASS 180 actual moving refreshes including 60 planning gaps; zero blank native hide transitions
+PASS 9.9/10.1-yard corridor boundary with prior route held through new solve
+PASS closed/open map, chart change, and explicit clear withdrawal
+initial	routed	routed	3	3
+stable1	routed	routed	3	3
+stable2	routed	routed	3	3
+stable3	routed	routed	3	3
+provider pending	routed	loading	3	3
+replacement viewport refused	routed	loading	3	3
+replacement refused	routed	loading	3	3
+replacement accepted	routed	routed	2	3
+PASS complete replacement 2/3 new physical strokes before every old native body retirement	6
+PASS 180 actual moving refreshes including 60 planning gaps; zero blank native hide transitions
+PASS 9.9/10.1-yard corridor boundary with prior route held through new solve
+PASS closed/open map, chart change, and explicit clear withdrawal
+initial	routed	routed	3	3
+stable1	routed	routed	3	3
+stable2	routed	routed	3	3
+stable3	routed	routed	3	3
+provider pending	routed	loading	3	3
+adversarial canvas-rectangle	routed	loading	3	3
+actual fault invocations	canvas-rectangle	1
+replacement accepted	routed	routed	2	3
+PASS complete replacement 2/3 new physical strokes before every old native body retirement	6
+PASS 180 actual moving refreshes including 60 planning gaps; zero blank native hide transitions
+PASS 9.9/10.1-yard corridor boundary with prior route held through new solve
+PASS closed/open map, chart change, and explicit clear withdrawal
+initial	routed	routed	3	3
+stable1	routed	routed	3	3
+stable2	routed	routed	3	3
+stable3	routed	routed	3	3
+provider pending	routed	loading	3	3
+adversarial canvas-rectangle	routed	loading	3	3
+actual fault invocations	canvas-rectangle	1
+replacement accepted	routed	routed	2	3
+PASS complete replacement 2/3 new physical strokes before every old native body retirement	6
+PASS 180 actual moving refreshes including 60 planning gaps; zero blank native hide transitions
+PASS 9.9/10.1-yard corridor boundary with prior route held through new solve
+PASS closed/open map, chart change, and explicit clear withdrawal
+initial	routed	routed	3	3
+stable1	routed	routed	3	3
+stable2	routed	routed	3	3
+stable3	routed	routed	3	3
+provider pending	routed	loading	3	3
+adversarial canvas-dimensions	routed	loading	3	3
+actual fault invocations	canvas-dimensions	1
+replacement accepted	routed	routed	2	3
+PASS complete replacement 2/3 new physical strokes before every old native body retirement	6
+PASS 180 actual moving refreshes including 60 planning gaps; zero blank native hide transitions
+PASS 9.9/10.1-yard corridor boundary with prior route held through new solve
+PASS closed/open map, chart change, and explicit clear withdrawal
+initial	routed	routed	3	3
+stable1	routed	routed	3	3
+stable2	routed	routed	3	3
+stable3	routed	routed	3	3
+provider pending	routed	loading	3	3
+adversarial canvas-dimensions	routed	loading	3	3
+actual fault invocations	canvas-dimensions	1
+replacement accepted	routed	routed	2	3
+PASS complete replacement 2/3 new physical strokes before every old native body retirement	6
+PASS 180 actual moving refreshes including 60 planning gaps; zero blank native hide transitions
+PASS 9.9/10.1-yard corridor boundary with prior route held through new solve
+PASS closed/open map, chart change, and explicit clear withdrawal
+initial	routed	routed	3	3
+stable1	routed	routed	3	3
+stable2	routed	routed	3	3
+stable3	routed	routed	3	3
+provider pending	routed	loading	3	3
+adversarial world-reveal	routed	loading	3	3
+actual fault invocations	world-reveal	2
+replacement accepted	routed	routed	2	3
+PASS complete replacement 2/3 new physical strokes before every old native body retirement	6
+PASS 180 actual moving refreshes including 60 planning gaps; zero blank native hide transitions
+PASS 9.9/10.1-yard corridor boundary with prior route held through new solve
+PASS closed/open map, chart change, and explicit clear withdrawal
+initial	routed	routed	3	3
+stable1	routed	routed	3	3
+stable2	routed	routed	3	3
+stable3	routed	routed	3	3
+provider pending	routed	loading	3	3
+adversarial world-reveal	routed	loading	3	3
+actual fault invocations	world-reveal	2
+replacement accepted	routed	routed	2	3
+PASS complete replacement 2/3 new physical strokes before every old native body retirement	6
+PASS 180 actual moving refreshes including 60 planning gaps; zero blank native hide transitions
+PASS 9.9/10.1-yard corridor boundary with prior route held through new solve
+PASS closed/open map, chart change, and explicit clear withdrawal
+initial	routed	routed	3	3
+stable1	routed	routed	3	3
+stable2	routed	routed	3	3
+stable3	routed	routed	3	3
+provider pending	routed	loading	3	3
+adversarial minimap-reveal	routed	loading	3	3
+actual fault invocations	minimap-reveal	4
+replacement accepted	routed	routed	2	3
+PASS complete replacement 2/3 new physical strokes before every old native body retirement	6
+PASS 180 actual moving refreshes including 60 planning gaps; zero blank native hide transitions
+PASS 9.9/10.1-yard corridor boundary with prior route held through new solve
+PASS closed/open map, chart change, and explicit clear withdrawal
+initial	routed	routed	3	3
+stable1	routed	routed	3	3
+stable2	routed	routed	3	3
+stable3	routed	routed	3	3
+provider pending	routed	loading	3	3
+adversarial minimap-reveal	routed	loading	3	3
+actual fault invocations	minimap-reveal	4
+replacement accepted	routed	routed	2	3
+PASS complete replacement 2/3 new physical strokes before every old native body retirement	6
+PASS 180 actual moving refreshes including 60 planning gaps; zero blank native hide transitions
+PASS 9.9/10.1-yard corridor boundary with prior route held through new solve
+PASS closed/open map, chart change, and explicit clear withdrawal
+initial	routed	routed	12	2
+PASS actual 71619-compatible terrain solve 121.9 yd / 13 vertices, five moving provider gaps, replacement	65.613070646766	8
+initial	routed	routed	12	2
+PASS actual 71619-compatible terrain solve 121.9 yd / 13 vertices, five moving provider gaps, replacement	65.613070646766	8
+initial	routed	routed	3	3
+PASS taxi	primary	walk/render changes	2	2	landing
+initial	routed	routed	3	3
+PASS taxi	primary	walk/render changes	2	2	landing
+initial	routed	routed	3	3
+PASS taxi	zone	walk/render changes	2	2	landing
+initial	routed	routed	3	3
+PASS taxi	zone	walk/render changes	2	2	landing
+initial	routed	routed	3	3
+PASS taxi	native-events	walk/render changes	2	2	landing
+initial	routed	routed	3	3
+PASS taxi	native-events	walk/render changes	2	2	landing
+initial	routed	routed	3	3
+PASS taxi	queued	walk/render changes	2	2	landing
+initial	routed	routed	3	3
+PASS taxi	queued	walk/render changes	2	2	landing
+initial	routed	routed	3	3
+PASS taxi	canvas	walk/render changes	2	2	landing
+initial	routed	routed	3	3
+PASS taxi	canvas	walk/render changes	2	2	landing
+initial	routed	routed	3	3
+PASS taxi	uncertain	walk/render changes	2	2	landing
+initial	routed	routed	3	3
+PASS taxi	uncertain	walk/render changes	2	2	landing
+initiaCANDIDATE Route.lua 8626a4aafc06738cca927c3e07c71a04f111bb06aebf9781d987cf8e9a15fccb
+CANDIDATE WorldRoute.lua 23ca44222257375f108d01e377ce41cc9f8a74344f65a21c50980b7603edd8f0
+GREEN current stock all-visible-before-retire 
+GREEN current openmap-own all-visible-before-retire 
+GREEN current stock canvas-repeated-alternation 
+GREEN current stock caption-point-refusal 
+GREEN current stock clone-faded-new-host 
+GREEN current stock clone-failed-creation 
+GREEN current stock clone-failed-viewport 
+GREEN current stock clone-failed-world-reveal 
+GREEN current stock clone-failure-100 
+GREEN current stock clone-map-only-callback 
+GREEN current stock clone-overlay-hide-refusal 
+GREEN current stock closed-map-mini-width-once 
+GREEN current openmap-own closed-map-mini-width-once 
+GREEN current stock disable-hidden-mini 
+GREEN current openmap-own disable-hidden-mini 
+GREEN current stock explicit-owner-lost-during-fade 
+GREEN current openmap-own explicit-owner-lost-during-fade 
+GREEN current stock failed-replacement-recovery-churn 
+GREEN current openmap-own failed-replacement-recovery-churn 
+GREEN current stock first-open-no-route 
+GREEN current openmap-own first-open-no-route 
+GREEN current stock incompatible-chart 
+GREEN current openmap-own incompatible-chart 
+GREEN current stock initial 
+GREEN current openmap-own initial 
+GREEN current stock late-native-owner-loss 
+GREEN current openmap-own late-native-owner-loss 
+GREEN current stock mini-all-native-hidden 
+GREEN current openmap-own mini-all-native-hidden 
+GREEN current stock mini-anchor-native-moved 
+GREEN current openmap-own mini-anchor-native-moved 
+GREEN current stock mini-foreign-anchor 
+GREEN current openmap-own mini-foreign-anchor 
+GREEN current stock mini-native-body-alpha 
+GREEN current openmap-own mini-native-body-alpha 
+GREEN current stock mini-opaque-anchor 
+GREEN current openmap-own mini-opaque-anchor 
+GREEN current stock mini-owned-overlay-fade 
+GREEN current openmap-own mini-owned-overlay-fade 
+GREEN current stock mini-owned-overlay-hidden 
+GREEN current openmap-own mini-owned-overlay-hidden 
+GREEN current stock mini-width-opaque 
+GREEN current openmap-own mini-width-opaque 
+GREEN current stock minimap-parent-fade 
+GREEN current openmap-own minimap-parent-fade 
+GREEN current stock minimap-parent-hidden 
+GREEN current openmap-own minimap-parent-hidden 
+GREEN current stock native-world-art-change 
+GREEN current openmap-own native-world-art-change 
+GREEN current stock negative-mini-width 
+GREEN current openmap-own negative-mini-width 
+GREEN current stock negative-world-width 
+GREEN current openmap-own negative-world-width 
+GREEN current stock new-layer-anchor-refusal 
+GREEN current stock old-mini-hide-refused 
+GREEN current openmap-own old-mini-hide-refused 
+GREEN current stock old-world-hide-refused 
+GREEN current openmap-own old-world-hide-refused 
+GREEN current stock opaque-mini-vertex 
+GREEN current openmap-own opaque-mini-vertex 
+GREEN current stock opaque-world-vertex 
+GREEN current openmap-own opaque-world-vertex 
+GREEN current stock openmap-handoff 
+GREEN current stock optional-no-vertex-read 
+GREEN current openmap-own optional-no-vertex-read 
+GREEN current stock partial-native-allocation 
+GREEN current stock partial-new-hosts-bounded 
+GREEN current stock reentrant-clone-retire-world-lost 
+GREEN current stock reentrant-retirement-world-lost 
+GREEN current openmap-own reentrant-retirement-world-lost 
+GREEN current stock reentrant-world-retire-mini-lost 
+GREEN current openmap-own reentrant-world-retire-mini-lost 
+GREEN current stock reparent-anchor-refusal 
+GREEN current stock reparent-combat-bounded 
+GREEN current stock reparent-refusal-bounded 
+GREEN current stock replacement-mini-vertex-alpha 
+GREEN current openmap-own replacement-mini-vertex-alpha 
+GREEN current stock replacement-mini-width-once 
+GREEN current openmap-own replacement-mini-width-once 
+GREEN current stock replacement-new-alpha-zero 
+GREEN current openmap-own replacement-new-alpha-zero 
+GREEN current stock replacement-world-vertex-alpha 
+GREEN current openmap-own replacement-world-vertex-alpha 
+GREEN current stock retained-mini-vertex-alpha 
+GREEN current openmap-own retained-mini-vertex-alpha 
+GREEN current stock retained-mini-zero-width 
+GREEN current openmap-own retained-mini-zero-width 
+GREEN current stock retained-world-vertex-alpha 
+GREEN current openmap-own retained-world-vertex-alpha 
+GREEN current stock retained-world-width-zoom 
+GREEN current openmap-own retained-world-width-zoom 
+GREEN current stock retained-world-zero-width 
+GREEN current openmap-own retained-world-zero-width 
+GREEN current stock route-end-pin-hidden 
+GREEN current openmap-own route-end-pin-hidden 
+GREEN current stock same-path-closed-reopen 
+GREEN current openmap-own same-path-closed-reopen 
+GREEN current stock stationary-churn (0, 0, 0)
+GREEN current openmap-own stationary-churn (0, 0, 0)
+GREEN current stock stock-canvas-clone 
+GREEN current stock taxi-visible-pair 
+GREEN current openmap-own taxi-visible-pair 
+GREEN current stock true-map-close 
+GREEN current openmap-own true-map-close 
+GREEN current stock unique-stock-clones 
+GREEN current stock world-all-native-hidden 
+GREEN current openmap-own world-all-native-hidden 
+GREEN current stock world-anchor-native-moved 
+GREEN current openmap-own world-anchor-native-moved 
+GREEN current stock world-body-native-hidden 
+GREEN current openmap-own world-body-native-hidden 
+GREEN current stock world-foreign-parent 
+GREEN current openmap-own world-foreign-parent 
+GREEN current stock world-native-body-alpha 
+GREEN current openmap-own world-native-body-alpha 
+GREEN current stock world-native-opaque-anchor 
+GREEN current openmap-own world-native-opaque-anchor 
+GREEN current stock world-owned-overlay-fade 
+GREEN current openmap-own world-owned-overlay-fade 
+GREEN current stock world-owned-overlay-hidden 
+GREEN current openmap-own world-owned-overlay-hidden 
+GREEN current stock world-parent-fade 
+GREEN current openmap-own world-parent-fade 
+GREEN current stock world-width-opaque 
+GREEN current openmap-own world-width-opaque 
+GREEN current stock zoom-rotation 
+GREEN current openmap-own zoom-rotation 
+GREEN prior physical stock primary
+GREEN prior physical openmap-own primary
+GREEN prior physical stock canvas-rectangle
+GREEN prior physical openmap-own canvas-rectangle
+GREEN prior physical stock canvas-dimensions
+GREEN prior physical openmap-own canvas-dimensions
+GREEN prior physical stock world-reveal
+GREEN prior physical openmap-own world-reveal
+GREEN prior physical stock minimap-reveal
+GREEN prior physical openmap-own minimap-reveal
+GREEN prior physical stock terrain-viewport
+GREEN prior physical openmap-own terrain-viewport
+GREEN prior taxi stock primary
+GREEN prior taxi openmap-own primary
+GREEN prior taxi stock zone
+GREEN prior taxi openmap-own zone
+GREEN prior taxi stock native-events
+GREEN prior taxi openmap-own native-events
+GREEN prior taxi stock queued
+GREEN prior taxi openmap-own queued
+GREEN prior taxi stock canvas
+GREEN prior taxi openmap-own canvas
+GREEN prior taxi stock uncertain
+GREEN prior taxi openmap-own uncertain
+GREEN prior taxi stock cold
+GREEN prior taxi openmap-own cold
+GREEN prior taxi stock missed-control
+GREEN prior taxi openmap-own missed-control
+GREEN prior taxi stock frame-fallback
+GREEN prior taxi openmap-own frame-fallback
+GREEN prior taxi stock disabled
+GREEN prior taxi openmap-own disabled
+GREEN prior taxi stock diagnostic
+GREEN prior taxi openmap-own diagnostic
+TOTAL 161 green; 0 red
+l	nil	not_walking	0	0
+PASS taxi	cold	walk/render changes	2	2	landing
+initial	nil	not_walking	0	0
+PASS taxi	cold	walk/render changes	2	2	landing
+initial	routed	routed	3	3
+PASS taxi	missed-control	walk/render changes	1	1	landing
+initial	routed	routed	3	3
+PASS taxi	missed-control	walk/render changes	1	1	landing
+initial	routed	routed	3	3
+PASS taxi	frame-fallback	walk/render changes	1	1	landing
+initial	routed	routed	3	3
+PASS taxi	frame-fallback	walk/render changes	1	1	landing
+initial	routed	routed	3	3
+PASS taxi	disabled	walk/render changes	2	2	landing
+initial	routed	routed	3	3
+PASS taxi	disabled	walk/render changes	2	2	landing
+initial	routed	routed	3	3
+PASS taxi	diagnostic	walk/render changes	2	2	landing
+initial	routed	routed	3	3
+PASS taxi	diagnostic	walk/render changes	2	2	landing

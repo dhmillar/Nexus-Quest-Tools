@@ -1,0 +1,10 @@
+pin-supplement10	nqt-routing-10h/tests/physical-sweep107-repeat-native.lua	pin107-repeat-ordinary	stock	True	
+pin-supplement10	nqt-routing-10h/tests/physical-sweep107-repeat-native.lua	pin107-repeat-ordinary	openmap-own	True	
+pin-supplement10	nqt-routing-10h/tests/physical-sweep108-taxi-pin.lua	pin108-taxi-normal	stock	True	
+pin-supplement10	nqt-routing-10h/tests/physical-sweep108-taxi-pin.lua	pin108-taxi-normal	openmap-own	True	
+pin-supplement10	nqt-routing-10h/tests/physical-sweep108-taxi-pin.lua	pin108-taxi-triple	stock	True	
+pin-supplement10	nqt-routing-10h/tests/physical-sweep108-taxi-pin.lua	pin108-taxi-triple	openmap-own	True	
+pin-supplement10	nqt-routing-10h/tests/physical-sweep109-pin-world-herb.lua	pin107-canvas-chart-gap	stock	True	
+pin-supplement10	nqt-routing-10h/tests/physical-sweep109-pin-world-herb.lua	pin107-canvas-chart-gap	openmap-own	True	
+pin-supplement10	nqt-routing-10h/tests/physical-sweep109-pin-world-herb.lua	pin107-herb-coexist	stock	True	
+pin-supplement10	nqt-routing-10h/tests/physical-sweep109-pin-world-herb.lua	pin107-herb-coexist	openmap-own	True	

@@ -1,0 +1,40 @@
+RESULT PASS	fresh85	physical-sweep85-chart-owner.lua	stock	fresh85-other-owner-close-reopen
+RESULT PASS	fresh85	physical-sweep85-chart-owner.lua	stock	fresh85-other-owner-native-scale
+RESULT PASS	fresh85	physical-sweep85-chart-owner.lua	stock	fresh85-other-owner-other-chart
+RESULT PASS	fresh85	physical-sweep85-chart-owner.lua	stock	fresh85-other-owner-resize
+RESULT PASS	fresh85	physical-sweep85-chart-owner.lua	stock	fresh85-same-id-retarget
+RESULT PASS	fresh85	physical-sweep85-chart-owner.lua	stock	fresh85-same-id-retarget-other-chart
+RESULT PASS	fresh85	physical-sweep85-chart-owner.lua	stock	fresh85-same-owner-return
+RESULT PASS	fresh86	public-real-owner86.lua	stock	fresh86-native-root-replaced
+RESULT PASS	fresh86	public-real-owner86.lua	stock	fresh86-native-taxi-starts
+RESULT PASS	fresh86	public-real-owner86.lua	stock	fresh86-new-route-refused-motion
+RESULT PASS	fresh86	public-real-owner86.lua	stock	fresh86-new-target-changes-refusal
+RESULT PASS	fresh86	public-real-owner86.lua	stock	fresh86-old-objective-abandoned
+RESULT PASS	fresh86	public-real-owner86.lua	stock	fresh86-old-objective-completed
+TOTAL exact Sweep106 extra13: 13 green 0 red
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh85-other-owner-close-reopen
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh85-other-owner-native-scale
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh85-other-owner-other-chart
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh85-other-owner-resize
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh85-same-id-retarget
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh85-same-id-retarget-other-chart
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh85-same-owner-return
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh86-native-root-replaced
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh86-native-taxi-starts
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh86-new-route-refused-motion
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh86-new-target-changes-refusal
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh86-old-objective-abandoned
+initial	routed	routed	12	2
+PASS INDEPENDENT NATIVE PROVIDER47	stock	fresh86-old-objective-completed

@@ -1,0 +1,64 @@
+GREEN receipt106-fresh107-same-repin stock
+GREEN receipt106-fresh107-same-repin openmap-own
+GREEN receipt106-fresh107-double-repin stock
+GREEN receipt106-fresh107-double-repin openmap-own
+GREEN receipt106-fresh107-motion-repin stock
+GREEN receipt106-fresh107-motion-repin openmap-own
+GREEN receipt106-fresh107-hit-double-repin stock
+GREEN receipt106-fresh107-hit-double-repin openmap-own
+GREEN receipt106-fresh107-scoped-same-repin stock
+GREEN receipt106-fresh107-scoped-same-repin openmap-own
+GREEN receipt106-fresh107-best-double-repin stock
+GREEN receipt106-fresh107-best-double-repin openmap-own
+GREEN receipt106-fresh107-taxi stock
+GREEN receipt106-fresh107-taxi openmap-own
+GREEN receipt106-fresh107-abandon stock
+GREEN receipt106-fresh107-abandon openmap-own
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-same-repin	stock	6	1	0	4	6	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-fresh107-same-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-same-repin	openmap-own	6	1	0	4	6	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-fresh107-same-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-double-repin	stock	6	1	0	4	7	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-fresh107-double-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-double-repin	openmap-own	6	1	0	4	7	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-fresh107-double-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-motion-repin	stock	6	1	0	4	6	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-fresh107-motion-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-motion-repin	openmap-own	6	1	0	4	6	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-fresh107-motion-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-hit-double-repin	stock	2	1	0	4	7	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-fresh107-hit-double-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-hit-double-repin	openmap-own	2	1	0	4	7	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-fresh107-hit-double-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-scoped-same-repin	stock	2	1	0	4	6	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-fresh107-scoped-same-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-scoped-same-repin	openmap-own	2	1	0	4	6	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-fresh107-scoped-same-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-best-double-repin	stock	2	1	0	4	7	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-fresh107-best-double-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-best-double-repin	openmap-own	2	1	0	4	7	loading	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-fresh107-best-double-repin
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-taxi	stock	6	1	12	4	7	not_walking	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-fresh107-taxi
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-taxi	openmap-own	6	1	12	4	7	not_walking	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-fresh107-taxi
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-abandon	stock	6	1	12	4	4	position	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	stock	receipt106-fresh107-abandon
+initial	routed	routed	12	2
+RECEIPT106	receipt106-fresh107-abandon	openmap-own	6	1	12	4	4	position	-1	waypoint
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	receipt106-fresh107-abandon
