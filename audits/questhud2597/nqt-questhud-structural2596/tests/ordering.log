@@ -1,0 +1,6 @@
+nqt-release2596-cpu112-smartbuff-hold/source/NQT/QuestHUD.lua same-count-replacement (True, True, 1)
+nqt-release2596-cpu112-smartbuff-hold/source/NQT/QuestHUD.lua same-count-readiness (True, 1)
+nqt-release2596-cpu112-smartbuff-hold/source/NQT/QuestHUD.lua same-count-destination (501, 1)
+nqt-questhud-structural2596/NQT/QuestHUD.lua same-count-replacement (True, True, 1)
+nqt-questhud-structural2596/NQT/QuestHUD.lua same-count-readiness (True, 1)
+nqt-questhud-structural2596/NQT/QuestHUD.lua same-count-destination (501, 1)

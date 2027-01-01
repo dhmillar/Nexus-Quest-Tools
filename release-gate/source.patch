@@ -5,93 +5,49 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2595
-+## Version: 1.5.2596
+-## Version: 1.5.2596
++## Version: 1.5.2597
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Route.lua b/NQT/Route.lua
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -29,7 +29,7 @@
- end
- 
- local function finite(value)
--    return ordinary(value) and type(value) == "number" and value == value
-+    return (not issecretvalue or not issecretvalue(value)) and type(value) == "number" and value == value
-         and value > -math.huge and value < math.huge
- end
- 
-diff --git a/NQT/SmartBuff.lua b/NQT/SmartBuff.lua
---- a/NQT/SmartBuff.lua
-+++ b/NQT/SmartBuff.lua
-@@ -2480,6 +2480,13 @@
-             playerAura=unit=="player"
-             if not playerAura and not (unit:match("^party%d+$") or unit:match("^raid%d+$")) then return end
-         end
-+        -- These native notifications are subscribed only for the dispel
-+        -- action. Power is relevant only to the player's ordinary token;
-+        -- all three are already no-ops while combat is positively active.
-+        -- Retain the owner/orphan check above and the normal regen refresh.
-+        if event=="UNIT_POWER_UPDATE" and (not ordinary(unit) or type(unit)~="string" or unit~="player") then return end
-+        if (event=="UNIT_POWER_UPDATE" or event=="SPELL_UPDATE_COOLDOWN" or event=="SPELL_UPDATE_USABLE")
-+            and call(InCombatLockdown)==true then return end
-         local debuff=poison.enabled()
-         local enabled=AT.db.enabled~=false and (AT.db.smartBuffEnabled==true or debuff)
-         -- With reminders active, other members' auras always use the shared
-@@ -2501,9 +2508,6 @@
-         end
-         if event=="PLAYER_REGEN_ENABLED" or event=="GROUP_ROSTER_UPDATE" then AT.RefreshSmartBuff();return end
-         if debuff then
--            if (event=="UNIT_POWER_UPDATE" or event=="SPELL_UPDATE_COOLDOWN" or event=="SPELL_UPDATE_USABLE")
--                and call(InCombatLockdown)==true then return end
--            if event=="UNIT_POWER_UPDATE" and unit~="player" then return end
-             if event=="ADDON_RESTRICTION_STATE_CHANGED" then for _,slot in ipairs(channels) do slot.interruptAlert() end end
-             if event=="UNIT_AURA" and call(InCombatLockdown)==true then
-                 if affected(unit) then
-diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -21,16 +21,16 @@
-     return not issecretvalue or not issecretvalue(v)
- end
- local function finite(v)
--    return clean(v) and type(v)=="number" and v==v and math.abs(v)<math.huge
-+    return (not issecretvalue or not issecretvalue(v)) and type(v)=="number" and v==v and math.abs(v)<math.huge
- end
- local function call(fn,...)
-     if type(fn)~="function" then return end
-     local ok,a,b,c,d=pcall(fn,...)
-     if not ok then return end
--    if not clean(a) then a=nil end
--    if not clean(b) then b=nil end
--    if not clean(c) then c=nil end
--    if not clean(d) then d=nil end
-+    if issecretvalue and issecretvalue(a) then a=nil end
-+    if issecretvalue and issecretvalue(b) then b=nil end
-+    if issecretvalue and issecretvalue(c) then c=nil end
-+    if issecretvalue and issecretvalue(d) then d=nil end
-     return a,b,c,d
- end
- -- A pcall cannot prevent a protected measurement from emitting a client
-@@ -43,7 +43,7 @@
- function stockChartInk.receipt(fn,object,value)
-     if type(fn)~="function" then return false end
-     local ok,result=pcall(fn,object)
--    return ok and clean(result) and rawequal(result,value)
-+    return ok and (not issecretvalue or not issecretvalue(result)) and rawequal(result,value)
- end
- local function permitsMeasurement(frame,key,expected)
-     local ok,fn=pcall(frameMember,frame,key)
-@@ -701,7 +701,7 @@
-     if stockChartInk.providerAbsent("OpenMapAPI") and stockChartInk.providerAbsent("OpenMap") then return true end
-     local function member(obj,key)
-         local ok,value=pcall(frameMember,obj,key)
--        if ok and clean(value) then return value end
-+        if ok and (not issecretvalue or not issecretvalue(value)) then return value end
+diff --git a/NQT/QuestHUD.lua b/NQT/QuestHUD.lua
+--- a/NQT/QuestHUD.lua
++++ b/NQT/QuestHUD.lua
+@@ -766,7 +766,12 @@
+         if next(partyRetained) and AT.ClearRankQuestPartyProgress then AT.ClearRankQuestPartyProgress() end
+         partyRetained,partyTurnedIn={},{}
      end
-     local api,addon=member(_G,"OpenMapAPI"),member(_G,"OpenMap")
-     if type(api)~="table" or type(addon)~="table" or member(api,"major")~=1 or member(api,"version")~=7
+-    for key,value in pairs(nativeZoneNames()) do zonesByName[key]=value end
++    -- The native name index is immutable after publication. Keep just
++    -- this model's overrides and ambiguity markers; never clone or
++    -- mutate the full index on every quest-log rebuild. An empty index
++    -- needs no metatable or additional allocation.
++    local nativeNames=nativeZoneNames()
++    if next(nativeNames) then setmetatable(zonesByName,{__index=nativeNames}) end
+     local poi=nearbyPOIs(zoneID,legacyView)
+     local nameIndex=nativeDungeonIndex()
+     local rawMap=playerMap or call(M and M.GetBestMapForUnit,"player")
+@@ -1220,8 +1225,19 @@
+         local required=field(o,"numRequired")
+         local finished=field(o,"finished")
+         if is(description,"string") or is(count,"number") or is(finished,"boolean") then
+-            after[index]={description=description,count=count,required=required,finished=finished}
+             local old=before and before[index]
++            -- The observed objective row is internal and immutable.
++            -- Reuse it only when every ordinary field is identical;
++            -- still read the native objective and publish the full new
++            -- index so unknown/disappearing rows have the same behavior.
++            if old and type(description)=="string" and type(count)=="number"
++                and type(required)=="number" and type(finished)=="boolean"
++                and rawequal(old.description,description) and rawequal(old.count,count)
++                and rawequal(old.required,required) and rawequal(old.finished,finished) then
++                after[index]=old
++            else
++                after[index]={description=description,count=count,required=required,finished=finished}
++            end
+             if old then
+                 if finished==true and old.finished==false then changed=true
+                 elseif is(count,"number") and is(old.count,"number") and count~=old.count then changed=true
 diff --git a/NQT_Database/NQT_Database.toc b/NQT_Database/NQT_Database.toc
 --- a/NQT_Database/NQT_Database.toc
 +++ b/NQT_Database/NQT_Database.toc
@@ -99,8 +55,8 @@ diff --git a/NQT_Database/NQT_Database.toc b/NQT_Database/NQT_Database.toc
  ## Title: Nexus Quest Tools - Database
  ## Notes: Shared quest, item, creature and flight reference data for NQT.
  ## Author: Dennis
--## Version: 1.5.2595
-+## Version: 1.5.2596
+-## Version: 1.5.2596
++## Version: 1.5.2597
  ## DefaultState: enabled
  ## LoadOnDemand: 1
  EscortOfferData.lua
@@ -111,8 +67,8 @@ diff --git a/NQT_Terrain/NQT_Terrain.toc b/NQT_Terrain/NQT_Terrain.toc
  ## Title: Nexus Quest Tools - Terrain
  ## Notes: Native load-on-demand walking terrain and routing evidence.
  ## Author: Dennis
--## Version: 1.5.2595
-+## Version: 1.5.2596
+-## Version: 1.5.2596
++## Version: 1.5.2597
  ## RequiredDep: NQT
  ## DefaultState: enabled
  ## LoadOnDemand: 1

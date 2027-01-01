@@ -766,7 +766,12 @@ local function build(zoneID,zoneName,playerMap,captureZoneLog,watchOutdoorIndex,
         if next(partyRetained) and AT.ClearRankQuestPartyProgress then AT.ClearRankQuestPartyProgress() end
         partyRetained,partyTurnedIn={},{}
     end
-    for key,value in pairs(nativeZoneNames()) do zonesByName[key]=value end
+    -- The native name index is immutable after publication. Keep just
+    -- this model's overrides and ambiguity markers; never clone or
+    -- mutate the full index on every quest-log rebuild. An empty index
+    -- needs no metatable or additional allocation.
+    local nativeNames=nativeZoneNames()
+    if next(nativeNames) then setmetatable(zonesByName,{__index=nativeNames}) end
     local poi=nearbyPOIs(zoneID,legacyView)
     local nameIndex=nativeDungeonIndex()
     local rawMap=playerMap or call(M and M.GetBestMapForUnit,"player")
@@ -1220,8 +1225,19 @@ local function progressChanged(qid)
         local required=field(o,"numRequired")
         local finished=field(o,"finished")
         if is(description,"string") or is(count,"number") or is(finished,"boolean") then
-            after[index]={description=description,count=count,required=required,finished=finished}
             local old=before and before[index]
+            -- The observed objective row is internal and immutable.
+            -- Reuse it only when every ordinary field is identical;
+            -- still read the native objective and publish the full new
+            -- index so unknown/disappearing rows have the same behavior.
+            if old and type(description)=="string" and type(count)=="number"
+                and type(required)=="number" and type(finished)=="boolean"
+                and rawequal(old.description,description) and rawequal(old.count,count)
+                and rawequal(old.required,required) and rawequal(old.finished,finished) then
+                after[index]=old
+            else
+                after[index]={description=description,count=count,required=required,finished=finished}
+            end
             if old then
                 if finished==true and old.finished==false then changed=true
                 elseif is(count,"number") and is(old.count,"number") and count~=old.count then changed=true

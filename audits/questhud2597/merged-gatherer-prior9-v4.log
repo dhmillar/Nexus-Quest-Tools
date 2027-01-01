@@ -1,0 +1,11 @@
+RESULT 9 / 9
+PASS SELECTION V4	direct-quest-provider-replaced-while-positive	7
+PASS SELECTION V4	direct-quest-member-replaced-while-positive	7
+PASS SELECTION V4	borrowed-quest-provider-replaced-while-positive	7
+PASS SELECTION V4	fallback-quest-member-replaced-while-positive	7
+PASS SELECTION V4	quest-off-never-queries-native-provider	1
+PASS SELECTION V4	quest-positive-opaque-unavailable-recovery	7
+PASS SELECTION V4	quest-replaced-getter-herb-profession-priority	0
+PASS SELECTION V4	quest-ordinary-native-loot-fallback	5
+QUEST STATIONARY	100	700	800	100	4
+PASS SELECTION V4	quest-stationary-native-reads-parity	101

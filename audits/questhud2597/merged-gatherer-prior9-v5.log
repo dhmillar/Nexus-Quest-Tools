@@ -1,0 +1,11 @@
+RESULT 9 / 9
+PASS SELECTION V5	cursor-native-setter-replaced-after-success	5	4	4	4	4
+PASS SELECTION V5	cursor-primary-texture-getter-replaced	5	4	4	4	5
+PASS SELECTION V5	cursor-path-getter-replaced	5	5	4	5	5
+PASS SELECTION V5	cursor-file-id-getter-replaced	5	5	5	4	5
+PASS SELECTION V5	cursor-later-atlas-changes-prior-getter	5	5	5	5	4
+PASS SELECTION V5	cursor-later-id-appears-previously-absent-path	5	5	4	4	5
+PASS SELECTION V5	cursor-optional-refusal-positive-texture	5	5	0	5	5
+PASS SELECTION V5	cursor-opaque-result-no-classification	5	4	4	4	5
+CURSOR STATIONARY	100	100	100	100	100	4
+PASS SELECTION V5	cursor-ordinary-stationary-read-parity	101	101	101	101	101
