@@ -1,0 +1,10 @@
+PASS GATHERER V11 FRESH	loading-add-only-census-missing
+PASS GATHERER V11 FRESH	loading-add-remove-stale-census
+PASS GATHERER V11 FRESH	loading-duplicate-add-remove-add
+PASS GATHERER V11 FRESH	loading-remove-direct-then-native-readd
+PASS GATHERER V11 FRESH	loading-remove-old-token-recycled-host
+PASS GATHERER V11 FRESH	loading-disabled-before-enter
+PASS GATHERER V11 FRESH	loading-native-provider-delayed
+PASS GATHERER V11 FRESH	loading-npc-storm-then-herb
+PASS GATHERER V11 FRESH	loading-tombstone-clears-next-world
+PASS GATHERER V11 FRESH	loading-two-objects-one-removed

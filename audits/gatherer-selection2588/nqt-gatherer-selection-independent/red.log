@@ -1,0 +1,10 @@
+FAIL selection-unlearned-ore-locally-herb-only [string "<python>"]:325: unselected/ineligible object drew marker
+FAIL selection-hidden-native-host [string "<python>"]:325: unselected/ineligible object drew marker
+FAIL selection-forbidden-native-host [string "<python>"]:325: unselected/ineligible object drew marker
+FAIL selection-unavailable-native-host [string "<python>"]:325: unselected/ineligible object drew marker
+FAIL selection-recycled-native-token [string "<python>"]:325: unselected/ineligible object drew marker
+FAIL selection-same-world-pause [string "<python>"]:325: unselected/ineligible object drew marker
+FAIL selection-gamepad-pause [string "<python>"]:325: unselected/ineligible object drew marker
+FAIL selection-world-reset-clears-suppression [string "<python>"]:325: unselected/ineligible object drew marker
+FAIL selection-opaque-recovery-positive-other [string "<python>"]:325: unselected/ineligible object drew marker
+RESULT 0 / 9

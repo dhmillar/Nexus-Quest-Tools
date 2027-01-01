@@ -1,0 +1,10 @@
+RESULT 9 / 9
+PASS SELECTION	selection-unlearned-ore-locally-herb-only
+PASS SELECTION	selection-hidden-native-host
+PASS SELECTION	selection-forbidden-native-host
+PASS SELECTION	selection-unavailable-native-host
+PASS SELECTION	selection-recycled-native-token
+PASS SELECTION	selection-same-world-pause
+PASS SELECTION	selection-gamepad-pause
+PASS SELECTION	selection-world-reset-clears-suppression
+PASS SELECTION	selection-opaque-recovery-positive-other

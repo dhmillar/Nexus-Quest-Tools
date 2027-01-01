@@ -1,0 +1,11 @@
+FAIL cursor-native-setter-replaced-after-success [string "<python>"]:276: removed/unadmitted object visible
+FAIL cursor-primary-texture-getter-replaced [string "<python>"]:276: removed/unadmitted object visible
+FAIL cursor-path-getter-replaced [string "<python>"]:276: removed/unadmitted object visible
+FAIL cursor-file-id-getter-replaced [string "<python>"]:276: removed/unadmitted object visible
+FAIL cursor-later-atlas-changes-prior-getter [string "<python>"]:276: removed/unadmitted object visible
+FAIL cursor-later-id-appears-previously-absent-path [string "<python>"]:276: removed/unadmitted object visible
+RESULT 3 / 9
+PASS SELECTION V5	cursor-optional-refusal-positive-texture	5	5	0	5	5
+PASS SELECTION V5	cursor-opaque-result-no-classification	5	4	4	4	5
+CURSOR STATIONARY	100	100	100	100	100	4
+PASS SELECTION V5	cursor-ordinary-stationary-read-parity	101	101	101	101	101

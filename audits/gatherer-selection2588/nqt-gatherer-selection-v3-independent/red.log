@@ -1,0 +1,9 @@
+FAIL fallback-permission-provider-swap [string "<python>"]:362: comparison used expired native permission provider
+FAIL fallback-permission-member-swap [string "<python>"]:365: comparison used replaced native permission member
+FAIL fallback-permission-comparator-swap [string "<python>"]:368: comparison used replaced native comparator
+FAIL direct-permission-provider-swap [string "<python>"]:372: direct native host compared using expired provider
+FAIL direct-permission-member-swap [string "<python>"]:376: direct native host compared using replaced permission member
+FAIL result-provider-swap-discards-positive [string "<python>"]:327: new selection native host not exactly marked
+FAIL result-comparator-swap-discards-positive [string "<python>"]:327: new selection native host not exactly marked
+RESULT 1 / 8
+PASS SELECTION V3	ordinary-positive-negative-unknown-native-result	0	11

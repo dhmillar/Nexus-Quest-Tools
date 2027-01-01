@@ -1,0 +1,20 @@
+COUNTS	foreign-ready-event-storm	0	0	0	0	0	0	0	0	0	0	4
+PASS GATHERER IDLE CPU	foreign-ready-event-storm
+COUNTS	idle-explicit-off-stationary	0	0	5400	600	0	4200	600	4800	600	0	4
+PASS GATHERER IDLE CPU	idle-explicit-off-stationary
+COUNTS	explicit-off-empty-ledger-stationary	0	0	900	100	0	700	100	800	100	0	4
+PASS GATHERER IDLE CPU	explicit-off-empty-ledger-stationary
+COUNTS	enabled-owned-rollback-ready-on-foreign-wake	16	10	191	26	4	120	17	137	17	1	4
+PASS GATHERER IDLE CPU	enabled-owned-rollback-ready-on-foreign-wake
+COUNTS	disabled-owned-rollback-foreign-event	14	2	46	3	3	8	1	9	1	1	4
+PASS GATHERER IDLE CPU	disabled-owned-rollback-foreign-event
+COUNTS	ordinary-managed-key-mixed-case	76	21	371	54	84	220	31	251	31	9	4
+PASS GATHERER IDLE CPU	ordinary-managed-key-mixed-case
+COUNTS	unknown-and-opaque-notice-owned-lease	77	22	371	54	90	220	31	251	31	9	4
+PASS GATHERER IDLE CPU	unknown-and-opaque-notice-owned-lease
+COUNTS	explicit-enable-after-idle	201	114	3280	433	110	2432	347	2779	347	10	4
+PASS GATHERER IDLE CPU	explicit-enable-after-idle
+COUNTS	lueur-ownership-with-old-disabled-receipt	8	0	224	21	0	148	21	169	21	0	4
+PASS GATHERER IDLE CPU	lueur-ownership-with-old-disabled-receipt
+COUNTS	enabled-cold-native-recovery-foreign-then-ready	57	15	358	52	34	232	33	265	33	5	4
+PASS GATHERER IDLE CPU	enabled-cold-native-recovery-foreign-then-ready

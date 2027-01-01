@@ -1,0 +1,8 @@
+PASS GATHERER V8 FRESH	off-old-retired-npc-lease
+PASS GATHERER V8 FRESH	repeated-explicit-on-off-with-existing-plate
+PASS GATHERER V8 FRESH	off-cold-cvar-readiness-existing-host
+PASS GATHERER V8 FRESH	off-gamepad-and-mouse
+PASS GATHERER V8 FRESH	off-user-native-edits-rearm
+PASS GATHERER V8 FRESH	off-existing-native-status
+PASS GATHERER V8 FRESH	off-old-owner-with-lueur
+PASS GATHERER V8 FRESH	off-cancelled-enable-from-combat

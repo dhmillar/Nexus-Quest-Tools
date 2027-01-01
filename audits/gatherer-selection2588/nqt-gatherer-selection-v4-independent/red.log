@@ -1,0 +1,11 @@
+FAIL direct-quest-provider-replaced-while-positive [string "<python>"]:276: removed/unadmitted object visible
+FAIL direct-quest-member-replaced-while-positive [string "<python>"]:276: removed/unadmitted object visible
+FAIL borrowed-quest-provider-replaced-while-positive [string "<python>"]:276: removed/unadmitted object visible
+FAIL fallback-quest-member-replaced-while-positive [string "<python>"]:276: removed/unadmitted object visible
+RESULT 5 / 9
+PASS SELECTION V4	quest-off-never-queries-native-provider	1
+PASS SELECTION V4	quest-positive-opaque-unavailable-recovery	7
+PASS SELECTION V4	quest-replaced-getter-herb-profession-priority	0
+PASS SELECTION V4	quest-ordinary-native-loot-fallback	5
+QUEST STATIONARY	100	700	800	100	4
+PASS SELECTION V4	quest-stationary-native-reads-parity	101

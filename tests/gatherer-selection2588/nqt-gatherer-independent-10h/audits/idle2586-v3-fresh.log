@@ -1,0 +1,8 @@
+PASS INDEPENDENT10H V3 FRESH	direct-known-mismatch-then-unavailable
+PASS INDEPENDENT10H V3 FRESH	retarget-sticky-duplicate-roster
+PASS INDEPENDENT10H V3 FRESH	path-refusal-primary
+PASS INDEPENDENT10H V3 FRESH	id-refusal-primary
+PASS INDEPENDENT10H V3 FRESH	opaque-optional-native-return
+PASS INDEPENDENT10H V3 FRESH	ordinary-conflicting-secondary
+PASS INDEPENDENT10H V3 FRESH	optional-refusal-nonordinary-probe-context
+PASS INDEPENDENT10H V3 FRESH	direct-rebind-forbidden-before-census

@@ -909,36 +909,45 @@ local function ReadCursor(unit)
 	if not PrepareCursors() then return false end
     -- Lueur uses the successful native cursor assignment itself as the
     -- receipt. On a refusal do not inspect the old texture at all.
-    if SafeCall(SetUnitCursorTexture, probe, unit, nil, true, false)~=true then return false end
+    local currentProbe,setter=probe,SetUnitCursorTexture
+    if not ordinary(setter) or type(setter)~="function" or not ordinary(currentProbe)
+        or SafeCall(setter,currentProbe,unit,nil,true,false)~=true
+        or not rawequal(probe,currentProbe) or not rawequal(SetUnitCursorTexture,setter) then return false end
     -- The 71619 native texture contract exposes the assigned cursor via
     -- independent getters. Read only this ordinary addon-owned probe
     -- after the positive native assignment above; opaque/refused reads
     -- cannot qualify an object using a stale or ambient cursor.
+    local function sameGetter(key,fn)
+        local got,actual=pcall(member,currentProbe,key)
+        return got and ordinary(actual) and rawequal(actual,fn)
+    end
     local function cursorField(key,optional,allowOrdinaryRefusal)
-        local got,fn=pcall(member,probe,key)
+        local got,fn=pcall(member,currentProbe,key)
         if not got or not ordinary(fn) then return nil,false end
         if fn==nil and optional then return nil,true end
         if type(fn)~="function" then return nil,false end
-        local ok,value=pcall(fn,probe)
+        local ok,value=pcall(fn,currentProbe)
+        if not sameGetter(key,fn) or not rawequal(probe,currentProbe)
+            or not rawequal(SetUnitCursorTexture,setter) then return nil,false end
         if not ok then
-            if allowOrdinaryRefusal and ordinary(probe) and method(probe,"IsForbidden")==false
-                and method(probe,"CanBeAccessedInContext")==true then
-                local gotProtect,protect=pcall(member,probe,"IsProtected")
-                if gotProtect and ordinary(protect) and (protect==nil or type(protect)=="function" and read(protect,probe)==false) then
-                    return nil,true,true
+            if allowOrdinaryRefusal and ordinary(currentProbe) and method(currentProbe,"IsForbidden")==false
+                and method(currentProbe,"CanBeAccessedInContext")==true then
+                local gotProtect,protect=pcall(member,currentProbe,"IsProtected")
+                if gotProtect and ordinary(protect) and (protect==nil or type(protect)=="function" and read(protect,currentProbe)==false) then
+                    return nil,true,true,fn
                 end
             end
             return nil,false
         end
         if not ordinary(value) then return nil,false end
-        return value,true
+        return value,true,nil,fn
     end
-    local texture,textureKnown=cursorField("GetTexture")
-    local atlas,atlasKnown=cursorField("GetAtlas",true)
+    local texture,textureKnown,_,textureGetter=cursorField("GetTexture")
+    local atlas,atlasKnown,_,atlasGetter=cursorField("GetAtlas",true)
     if not textureKnown or not atlasKnown then return false end
 
-    local path,pathKnown,pathRefused=cursorField("GetTextureFilePath",true,true)
-    local fileID,idKnown,idRefused=cursorField("GetTextureFileID",true,true)
+    local path,pathKnown,pathRefused,pathGetter=cursorField("GetTextureFilePath",true,true)
+    local fileID,idKnown,idRefused,idGetter=cursorField("GetTextureFileID",true,true)
     if not pathKnown or not idKnown then return false end
     local category,blocked,kind
     local function accept(c,b,k)
@@ -967,6 +976,11 @@ local function ReadCursor(unit)
     if not accept(ReadCursorName(texture)) or not acceptID(texture) or not accept(ReadCursorName(atlas)) then return false end
     if (pathRefused or idRefused) and not category then return false end
     if not accept(ReadCursorName(path)) or not acceptID(fileID) then return false end
+    -- A positive cursor receipt must still belong to this exact own
+    -- probe, native assignment function, and all native result getters.
+    if not sameGetter("GetTexture",textureGetter) or not sameGetter("GetAtlas",atlasGetter)
+        or not sameGetter("GetTextureFilePath",pathGetter) or not sameGetter("GetTextureFileID",idGetter)
+        or not rawequal(probe,currentProbe) or not rawequal(SetUnitCursorTexture,setter) then return false end
 	return true, category, blocked or false, atlas or texture, kind
 end
 
@@ -1591,12 +1605,25 @@ local function sameOrdinaryObject(a,b)
         or not rawequal(UnitGUID,guid) or read(secret,a)~=false or read(secret,b)~=false then return nil end
     return first==second
 end
+-- The native comparator is permission-scoped. An ordinary positive
+-- result only authorizes the exact current provider and comparator.
+local function compareOrdinaryUnits(a,b)
+    local provider=C_Secrets
+    local permission=skillField(provider,"CanCompareUnitTokens")
+    local comparator=UnitIsUnit
+    if not ordinary(provider) or not ordinary(comparator) or type(comparator)~="function"
+        or type(permission)~="function" or not rawequal(C_Secrets,provider)
+        or not rawequal(skillField(provider,"CanCompareUnitTokens"),permission) or not rawequal(UnitIsUnit,comparator)
+        or read(permission,a,b)~=true or not rawequal(C_Secrets,provider)
+        or not rawequal(skillField(provider,"CanCompareUnitTokens"),permission) or not rawequal(UnitIsUnit,comparator) then return nil end
+    local result=read(comparator,a,b)
+    if type(result)=="boolean" and rawequal(C_Secrets,provider)
+        and rawequal(skillField(provider,"CanCompareUnitTokens"),permission) and rawequal(UnitIsUnit,comparator) then return result end
+end
 local function sameSoftUnit(unit)
-    if read(skillField(C_Secrets,"CanCompareUnitTokens"),unit,SOFT)==true then
-        local result=read(UnitIsUnit,unit,SOFT)
-        if result==false then return sameOrdinaryObject(unit,SOFT),true end
-        if result==true then return true end
-    end
+    local result=compareOrdinaryUnits(unit,SOFT)
+    if result==false then return sameOrdinaryObject(unit,SOFT),true end
+    if result==true then return true end
 end
 -- Keep the bounded observational roster for positive game objects and
 -- not-yet-ready tokens, never confirmed ordinary NPCs. A positively
@@ -1840,7 +1867,7 @@ local function current(u,p)
     -- Only a concrete, readable contradiction is a reason to reject it.
     if token and token~=u and GetNamePlate(token)==p and SafeCall(UnitIsGameObject,token)==false then return false end
     local comparison,identity
-    if token and token~=u and read(skillField(C_Secrets,"CanCompareUnitTokens"),u,token)==true then comparison=read(UnitIsUnit,u,token) end
+    if token and token~=u then comparison=compareOrdinaryUnits(u,token) end
     if comparison==false then
         if u~=SOFT or GetNamePlate(token)~=p or SafeCall(UnitIsGameObject,token)~=true
             or plateToken(p)~=token or GetNamePlate(u)~=p or GetNamePlate(token)~=p then return false end
@@ -2012,12 +2039,22 @@ function world.change(unit,add)
         end
     end
 end
+-- Optional quest objects need a positive current native relation;
+-- never retain a stale receipt from a replaced provider or getter.
+local function hasActiveQuestRelation(u)
+    local provider=C_QuestLog
+    local getter=skillField(provider,"UnitIsRelatedToActiveQuest")
+    return type(getter)=="function" and rawequal(C_QuestLog,provider)
+        and rawequal(skillField(provider,"UnitIsRelatedToActiveQuest"),getter)
+        and read(getter,u)==true and rawequal(C_QuestLog,provider)
+        and rawequal(skillField(provider,"UnitIsRelatedToActiveQuest"),getter)
+end
 function world.classify(u)
     local has,kind,blocked=ReadCursor(u)
     if has and (kind=="herb" or kind=="ore") then
         return eligibleKind(kind) and kind or nil,blocked
     end
-    if AT.db.gathererQuestObjects==true and read(skillField(C_QuestLog,"UnitIsRelatedToActiveQuest"),u)==true then
+    if AT.db.gathererQuestObjects==true and hasActiveQuestRelation(u) then
         return "quest",blocked
     end
     if has and kind=="chest" and AT.db.gathererLootables==true then return "loot",blocked end
@@ -2033,7 +2070,7 @@ local function independentDirectCategory(u,p,category)
     if typed and typed.plate==p and not token then return false end
     if not token or token==u then return not witnessed end
     local comparison
-    if read(skillField(C_Secrets,"CanCompareUnitTokens"),u,token)==true then comparison=read(UnitIsUnit,u,token) end
+    comparison=compareOrdinaryUnits(u,token)
     if not witnessed and comparison~=false then return true end
     if not world.validHost(p,token) or GetNamePlate(token)~=p or SafeCall(UnitIsGameObject,token)~=true then return false end
     local identity
@@ -2048,7 +2085,7 @@ local function independentDirectCategory(u,p,category)
         world.directCursorMismatch={plate=p,token=token};return false
     end
     if witnessed then
-        if category=="quest" then return AT.db.gathererQuestObjects==true and read(skillField(C_QuestLog,"UnitIsRelatedToActiveQuest"),token)==true end
+        if category=="quest" then return AT.db.gathererQuestObjects==true and hasActiveQuestRelation(token) end
         return has==true and kind==expected
     end
     return true
