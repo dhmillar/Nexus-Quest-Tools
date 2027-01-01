@@ -1,0 +1,10 @@
+PASS GATHERER V5 FRESH	deferred-disable-before-regen
+PASS GATHERER V5 FRESH	deferred-profile-switch
+PASS GATHERER V5 FRESH	old-saved-feed-lease-restore
+PASS GATHERER V5 FRESH	accepted-clamp-no-background-retry
+PASS GATHERER V5 FRESH	manual-change-during-deferred-rearm
+PASS GATHERER V5 FRESH	manual-change-during-deferred-restore
+PASS GATHERER V5 FRESH	deferred-opaque-original
+PASS GATHERER V5 FRESH	deferred-lueur-ownership
+PASS GATHERER V5 FRESH	deferred-getter-generation-swap
+PASS GATHERER V5 FRESH	deferred-provider-generation-swap

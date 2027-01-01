@@ -1,0 +1,352 @@
+initial	routed	routed	3	3
+PASS SWEEP02	stock	chart-gap-owner-lost
+initial	routed	routed	3	3
+PASS SWEEP02	openmap-own	chart-gap-owner-lost
+initial	routed	routed	3	3
+PASS SWEEP02	stock	chart-gap-taxi
+initial	routed	routed	3	3
+PASS SWEEP02	openmap-own	chart-gap-taxi
+initial	routed	routed	3	3
+PASS SWEEP02	stock	display-positive-chart-change
+initial	routed	routed	3	3
+PASS SWEEP02	openmap-own	display-positive-chart-change
+initial	routed	routed	3	3
+PASS SWEEP02	stock	initial
+initial	routed	routed	3	3
+PASS SWEEP02	openmap-own	initial
+initial	routed	routed	3	3
+PASS SWEEP02	stock	mini-recreated-different-size
+initial	routed	routed	3	3
+PASS SWEEP02	openmap-own	mini-recreated-different-size
+initial	routed	routed	3	3
+PASS SWEEP02	stock	mini-recreated-native-refusal
+initial	routed	routed	3	3
+PASS SWEEP02	openmap-own	mini-recreated-native-refusal
+initial	routed	routed	3	3
+PASS SWEEP02	stock	mini-recreated-old-parent-hidden
+initial	routed	routed	3	3
+PASS SWEEP02	openmap-own	mini-recreated-old-parent-hidden
+initial	routed	routed	3	3
+PASS SWEEP02	stock	minimap-host-recreated
+initial	routed	routed	3	3
+PASS SWEEP02	openmap-own	minimap-host-recreated
+initial	routed	routed	3	3
+PASS SWEEP02	stock	pending-clone-60
+initial	routed	routed	3	3
+PASS SWEEP02	stock	player-chart-nil
+initial	routed	routed	3	3
+PASS SWEEP02	openmap-own	player-chart-nil
+initial	routed	routed	3	3
+PASS SWEEP02	stock	player-chart-nil-off-body
+initial	routed	routed	3	3
+PASS SWEEP02	openmap-own	player-chart-nil-off-body
+initial	routed	routed	3	3
+PASS SWEEP02	stock	player-chart-opaque
+initial	routed	routed	3	3
+PASS SWEEP02	openmap-own	player-chart-opaque
+initial	routed	routed	3	3
+PASS SWEEP02	stock	rotation-facing-gap
+initial	routed	routed	3	3
+PASS SWEEP02	openmap-own	rotation-facing-gap
+initial	routed	routed	3	3
+PASS SWEEP02	stock	world-art-opaque
+initial	routed	routed	3	3
+PASS SWEEP02	stock	world-canvas-nil
+initial	routed	routed	3	3
+PASS SWEEP02	stock	world-map-id-nil
+initial	routed	routed	3	3
+PASS SWEEP02	openmap-own	world-map-id-nil
+initial	routed	routed	3	3
+PASS SWEEP02	stock	world-map-id-opaque
+initial	routed	routed	3	3
+PASS SWEEP02	openmap-own	world-map-id-opaque
+initial	routed	routed	3	3
+PASS FRESH03	stock	host-anchor-write-refusal
+initial	routed	routed	3	3
+PASS FRESH03	openmap-own	host-anchor-write-refusal
+initial	routed	routed	3	3
+PASS FRESH03	stock	host-combat-replacement
+initial	routed	routed	3	3
+PASS FRESH03	openmap-own	host-combat-replacement
+initial	routed	routed	3	3
+PASS FRESH03	stock	host-double-recreation-mid-setparent
+initial	routed	routed	3	3
+PASS FRESH03	openmap-own	host-double-recreation-mid-setparent
+initial	routed	routed	3	3
+PASS FRESH03	stock	host-geometry-read-not-ready
+initial	routed	routed	3	3
+PASS FRESH03	openmap-own	host-geometry-read-not-ready
+initial	routed	routed	3	3
+PASS FRESH03	stock	host-opaque-chart-while-hidden
+initial	routed	routed	3	3
+PASS FRESH03	openmap-own	host-opaque-chart-while-hidden
+initial	routed	routed	3	3
+PASS FRESH03	stock	host-owner-loss-while-hidden
+initial	routed	routed	3	3
+PASS FRESH03	openmap-own	host-owner-loss-while-hidden
+initial	routed	routed	3	3
+PASS FRESH03	stock	host-scale-change
+initial	routed	routed	3	3
+PASS FRESH03	openmap-own	host-scale-change
+initial	routed	routed	3	3
+PASS FRESH03	stock	host-taxi-while-hidden
+initial	routed	routed	3	3
+PASS FRESH03	openmap-own	host-taxi-while-hidden
+initial	routed	routed	3	3
+PASS FRESH04	stock	host-anchor-ordinary-silent
+initial	routed	routed	3	3
+PASS FRESH04	openmap-own	host-anchor-ordinary-silent
+initial	routed	routed	3	3
+PASS FRESH04	stock	world-map-frame-recreated-hidden
+initial	routed	routed	3	3
+PASS FRESH04	stock	world-map-frame-recreated-ready
+initial	routed	routed	3	3
+PASS FRESH05	stock	root-double-native-swap-before-ready
+initial	routed	routed	3	3
+PASS FRESH05	stock	root-new-frame-faded
+initial	routed	routed	3	3
+PASS FRESH05	stock	root-new-frame-nil-id
+initial	routed	routed	3	3
+PASS FRESH05	stock	root-new-frame-ordinary-hidden
+initial	routed	routed	3	3
+PASS FRESH05	stock	root-new-frame-pending
+initial	routed	routed	3	3
+PASS FRESH05	stock	root-new-frame-positive-chart-contradiction
+initial	routed	routed	3	3
+PASS FRESH05	stock	root-old-frame-disappears-before-ready
+initial	routed	routed	3	3
+PASS FRESH05	stock	root-taxi-during-handoff
+initial	routed	routed	3	3
+PASS FRESH06	stock	pin-anchor-native-error
+initial	routed	routed	3	3
+PASS FRESH06	openmap-own	pin-anchor-native-error
+initial	routed	routed	3	3
+PASS FRESH06	stock	pin-hidden-show-refused
+initial	routed	routed	3	3
+PASS FRESH06	openmap-own	pin-hidden-show-refused
+initial	routed	routed	3	3
+PASS FRESH06	stock	pin-opaque-size-no-write
+initial	routed	routed	3	3
+PASS FRESH06	openmap-own	pin-opaque-size-no-write
+initial	routed	routed	3	3
+PASS FRESH06	stock	pin-own-invisible-then-owner-loss
+initial	routed	routed	3	3
+PASS FRESH06	openmap-own	pin-own-invisible-then-owner-loss
+initial	routed	routed	3	3
+PASS FRESH06	stock	pin-silent-anchor-refusal
+initial	routed	routed	3	3
+PASS FRESH06	openmap-own	pin-silent-anchor-refusal
+initial	routed	routed	3	3
+PASS FRESH06	stock	pin-silent-asset-id-replacement
+initial	routed	routed	3	3
+PASS FRESH06	openmap-own	pin-silent-asset-id-replacement
+initial	routed	routed	3	3
+PASS FRESH06	stock	pin-silent-size-refusal
+initial	routed	routed	3	3
+PASS FRESH06	openmap-own	pin-silent-size-refusal
+initial	routed	routed	3	3
+PASS FRESH06	stock	pin-wrong-color-refused
+initial	routed	routed	3	3
+PASS FRESH06	openmap-own	pin-wrong-color-refused
+initial	routed	routed	3	3
+PASS FRESH07	stock	host-pending-route-new-size
+initial	routed	routed	3	3
+PASS FRESH07	openmap-own	host-pending-route-new-size
+initial	routed	routed	3	3
+PASS FRESH07	stock	new-anchor-offset-wrong
+initial	routed	routed	3	3
+PASS FRESH07	openmap-own	new-anchor-offset-wrong
+initial	routed	routed	3	3
+PASS FRESH07	stock	new-host-parent-replaced
+initial	routed	routed	3	3
+PASS FRESH07	openmap-own	new-host-parent-replaced
+initial	routed	routed	3	3
+PASS FRESH07	stock	new-host-refused-level
+initial	routed	routed	3	3
+PASS FRESH07	openmap-own	new-host-refused-level
+initial	routed	routed	3	3
+PASS FRESH07	stock	new-host-visibility-revoked-in-setparent
+initial	routed	routed	3	3
+PASS FRESH07	openmap-own	new-host-visibility-revoked-in-setparent
+initial	routed	routed	3	3
+PASS FRESH07	stock	new-host-zero-effective-scale
+initial	routed	routed	3	3
+PASS FRESH07	openmap-own	new-host-zero-effective-scale
+initial	routed	routed	3	3
+PASS FRESH07	stock	old-anchor-error-before-handoff
+initial	routed	routed	3	3
+PASS FRESH07	openmap-own	old-anchor-error-before-handoff
+initial	routed	routed	3	3
+PASS FRESH07	stock	old-anchor-opaque-before-handoff
+initial	routed	routed	3	3
+PASS FRESH07	openmap-own	old-anchor-opaque-before-handoff
+initial	routed	routed	3	3
+PASS FRESH08	stock	root-adapter-reentrant-chart-change
+initial	routed	routed	3	3
+PASS FRESH08	stock	root-and-mini-simultaneous-new-hidden
+initial	routed	routed	3	3
+PASS FRESH08	stock	root-disabled-during-handoff
+initial	routed	routed	3	3
+PASS FRESH08	stock	root-new-chart-opaque
+initial	routed	routed	3	3
+PASS FRESH08	stock	root-new-native-canvas-unavailable
+initial	routed	routed	3	3
+PASS FRESH08	stock	root-old-bank-mutation-refusal
+initial	routed	routed	3	3
+PASS FRESH08	stock	root-old-chart-error
+initial	routed	routed	3	3
+PASS FRESH08	stock	root-old-chart-opaque
+initial	routed	routed	3	3
+CHURN	stock	moving-native-reader-churn	1100	600	0	1400	0
+PASS FRESH09	stock	moving-native-reader-churn
+initial	routed	routed	3	3
+CHURN	openmap-own	moving-native-reader-churn	1200	600	0	1400	0
+PASS FRESH09	openmap-own	moving-native-reader-churn
+initial	routed	routed	3	3
+CHURN	stock	stable-native-reader-churn	1100	600	0	0	0
+PASS FRESH09	stock	stable-native-reader-churn
+initial	routed	routed	3	3
+CHURN	openmap-own	stable-native-reader-churn	1200	600	0	0	0
+PASS FRESH09	openmap-own	stable-native-reader-churn
+initial	routed	routed	3	3
+PASS FRESH09	stock	world-chart-nil-after-new-reveal
+initial	routed	routed	3	3
+PASS FRESH09	openmap-own	world-chart-nil-after-new-reveal
+initial	routed	routed	3	3
+PASS FRESH09	stock	world-chart-nil-during-old-retirement
+initial	routed	routed	3	3
+PASS FRESH09	openmap-own	world-chart-nil-during-old-retirement
+initial	routed	routed	3	3
+PASS FRESH09	stock	world-chart-opaque-after-new-reveal
+initial	routed	routed	3	3
+PASS FRESH09	openmap-own	world-chart-opaque-after-new-reveal
+initial	routed	routed	3	3
+PASS FRESH09	stock	world-provider-canvas-swapped-on-new-reveal
+initial	routed	routed	3	3
+PASS FRESH09	stock	world-provider-receipt-refused-on-new-reveal
+initial	routed	routed	3	3
+PASS FRESH09	openmap-own	world-provider-receipt-refused-on-new-reveal
+initial	routed	routed	3	3
+PASS FRESH09	stock	world-root-identity-swapped-on-new-reveal
+initial	routed	routed	3	3
+PASS FRESH10	stock	native-map-event-late-old-root
+initial	routed	routed	3	3
+PASS FRESH10	stock	native-map-event-new-art-same-chart
+initial	routed	routed	3	3
+PASS FRESH10	stock	native-map-event-nil-art
+initial	routed	routed	3	3
+PASS FRESH10	stock	native-map-event-nil-chart
+initial	routed	routed	3	3
+PASS FRESH10	stock	native-map-event-opaque-art
+initial	routed	routed	3	3
+PASS FRESH10	stock	native-map-event-opaque-chart
+initial	routed	routed	3	3
+PASS FRESH10	stock	native-map-event-positive-unrelated-chart
+initial	routed	routed	3	3
+PASS FRESH10	stock	native-map-event-taxi
+initial	routed	routed	3	3
+PASS FRESH11	stock	event-chart-gap-while-minimap-ancestor-faded
+initial	routed	routed	3	3
+PASS FRESH11	stock	event-chart-gap-while-minimap-ancestor-hidden
+initial	routed	routed	3	3
+PASS FRESH11	stock	event-load-after-player-chart-changed
+initial	routed	routed	3	3
+PASS FRESH11	stock	event-load-after-quest-owner-lost
+initial	routed	routed	3	3
+PASS FRESH11	stock	event-load-after-settings-disabled
+initial	routed	routed	3	3
+PASS FRESH11	stock	event-load-while-minimap-bodies-hidden
+initial	routed	routed	3	3
+PASS FRESH11	stock	event-load-while-provider-scope-pending
+initial	routed	routed	3	3
+PASS FRESH11	stock	event-storm-ordinary-loading-100
+initial	routed	routed	3	3
+PASS FRESH12	stock	event-double-chart-gap-native-body-provider-replaced
+initial	routed	routed	3	3
+PASS FRESH12	stock	event-double-chart-gap-opaque-player
+initial	routed	routed	3	3
+PASS FRESH12	stock	event-double-chart-gap-outside-body
+initial	routed	routed	3	3
+PASS FRESH12	stock	event-double-chart-gap-prior-body
+initial	routed	routed	3	3
+PASS FRESH12	stock	event-gap-callback-while-old-body-off-floor
+initial	routed	routed	3	3
+PASS FRESH12	stock	event-gap-navigation-provider-revoked
+initial	routed	routed	3	3
+PASS FRESH12	stock	event-gap-new-minimap-host-hidden
+initial	routed	routed	3	3
+PASS FRESH12	stock	event-gap-old-mini-foreign-parent
+initial	routed	routed	3	3
+PASS FRESH13	stock	event-actual-onshow-during-chart-loading
+initial	routed	routed	3	3
+PASS FRESH13	stock	event-art-rebuild-same-chart-100
+initial	routed	routed	3	3
+PASS FRESH13	stock	event-double-gap-corridor-boundary
+initial	routed	routed	3	3
+PASS FRESH13	stock	event-double-gap-floor-boundary
+initial	routed	routed	3	3
+PASS FRESH13	stock	event-double-gap-outside-corridor-boundary
+initial	routed	routed	3	3
+PASS FRESH13	stock	event-player-chart-member-provider-replaced
+initial	routed	routed	3	3
+PASS FRESH13	stock	event-positive-player-death
+initial	routed	routed	3	3
+PASS FRESH13	stock	event-positive-travel-suspension
+initial	routed	routed	3	3
+PASS FRESH14	stock	minimap-global-disappears-after-read
+initial	routed	routed	3	3
+PASS FRESH14	openmap-own	minimap-global-disappears-after-read
+initial	routed	routed	3	3
+PASS FRESH14	stock	missing-minimap-global
+initial	routed	routed	3	3
+PASS FRESH14	openmap-own	missing-minimap-global
+initial	routed	routed	3	3
+PASS FRESH14	stock	opaque-minimap-global
+initial	routed	routed	3	3
+PASS FRESH14	openmap-own	opaque-minimap-global
+initial	routed	routed	3	3
+PASS FRESH15	stock	timer-alternating-facing-and-radius
+initial	routed	routed	3	3
+PASS FRESH15	openmap-own	timer-alternating-facing-and-radius
+initial	routed	routed	3	3
+PASS FRESH15	stock	timer-constant-radius-turn-pending
+initial	routed	routed	3	3
+PASS FRESH15	openmap-own	timer-constant-radius-turn-pending
+initial	routed	routed	3	3
+PASS FRESH15	stock	timer-global-minimap-nil-recovery
+initial	routed	routed	3	3
+PASS FRESH15	openmap-own	timer-global-minimap-nil-recovery
+initial	routed	routed	3	3
+PASS FRESH15	stock	timer-long-pendiTOTAL physical-sweep02.lua 31 []
+TOTAL physical-sweep03.lua 16 []
+TOTAL physical-sweep04.lua 4 []
+TOTAL physical-sweep05.lua 8 []
+TOTAL physical-sweep06.lua 16 []
+TOTAL physical-sweep07.lua 16 []
+TOTAL physical-sweep08.lua 8 []
+TOTAL physical-sweep09.lua 14 []
+TOTAL physical-sweep10.lua 8 []
+TOTAL physical-sweep11.lua 8 []
+TOTAL physical-sweep12.lua 8 []
+TOTAL physical-sweep13.lua 8 []
+TOTAL physical-sweep14.lua 6 []
+TOTAL physical-sweep15.lua 16 []
+ng-after-clipped-trim
+initial	routed	routed	3	3
+PASS FRESH15	openmap-own	timer-long-pending-after-clipped-trim
+initial	routed	routed	3	3
+PASS FRESH15	stock	timer-long-route-corridor-motion
+initial	routed	routed	3	3
+PASS FRESH15	openmap-own	timer-long-route-corridor-motion
+initial	routed	routed	3	3
+PASS FRESH15	stock	timer-minimap-new-hidden-after-fast-trim
+initial	routed	routed	3	3
+PASS FRESH15	openmap-own	timer-minimap-new-hidden-after-fast-trim
+initial	routed	routed	3	3
+PASS FRESH15	stock	timer-native-quest-tracking-after-fast-trim
+initial	routed	routed	3	3
+PASS FRESH15	openmap-own	timer-native-quest-tracking-after-fast-trim
+initial	routed	routed	3	3
+PASS FRESH15	stock	timer-world-close-reopen-with-pending-trim
+initial	routed	routed	3	3
+PASS FRESH15	openmap-own	timer-world-close-reopen-with-pending-trim

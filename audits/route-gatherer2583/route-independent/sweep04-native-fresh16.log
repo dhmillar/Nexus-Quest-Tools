@@ -1,0 +1,31 @@
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH16	stock	timer-traverse-two-segment-corners
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH16	openmap-own	timer-traverse-two-segment-corners
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH16	stock	timer-backtrack-same-native-line
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH16	openmap-own	timer-backtrack-same-native-line
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH16	stock	timer-real-jitter-step-pattern
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH16	openmap-own	timer-real-jitter-step-pattern
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH16	stock	timer-native-minimap-shape-switch
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH16	openmap-own	timer-native-minimap-shape-switch
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH16	stock	timer-player-normalized-position-gap
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH16	openmap-own	timer-player-normalized-position-gap
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH16	stock	timer-native-zoom-radius-gap
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH16	openmap-own	timer-native-zoom-radius-gap
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH16	stock	timer-map-pan-with-turn-pending
+initial	routed	routed	3	3
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH16	stock	timer-offcorridor-during-fast-trim-pending
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH16	openmap-own	timer-offcorridor-during-fast-trim-pending

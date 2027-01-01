@@ -1,0 +1,24 @@
+initial	routed	routed	3	3
+PASS INDEPENDENT	stock	pin-own-alpha
+initial	routed	routed	3	3
+PASS INDEPENDENT	openmap-own	pin-own-alpha
+initial	routed	routed	3	3
+PASS INDEPENDENT	stock	pin-own-anchor-moved
+initial	routed	routed	3	3
+PASS INDEPENDENT	openmap-own	pin-own-anchor-moved
+initial	routed	routed	3	3
+PASS INDEPENDENT	stock	pin-native-texture-lost
+initial	routed	routed	3	3
+PASS INDEPENDENT	openmap-own	pin-native-texture-lost
+initial	routed	routed	3	3
+PASS INDEPENDENT	stock	pin-foreign-parent
+initial	routed	routed	3	3
+PASS INDEPENDENT	openmap-own	pin-foreign-parent
+initial	routed	routed	3	3
+PASS INDEPENDENT	stock	closed-mini-ancestor-rotation
+initial	routed	routed	3	3
+PASS INDEPENDENT	openmap-own	closed-mini-ancestor-rotation
+initial	routed	routed	3	3
+PASS INDEPENDENT	stock	open-mini-reparent-no-write
+initial	routed	routed	3	3
+PASS INDEPENDENT	openmap-own	open-mini-reparent-no-write

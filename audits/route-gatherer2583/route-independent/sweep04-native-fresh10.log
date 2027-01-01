@@ -1,0 +1,107 @@
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH10	stock	native-mapchange-pending-motion
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH10	openmap-own	native-mapchange-pending-motion
+initial	routed	routed	3	3
+ZOOM	stock	1	path	1	2	routed	3	3	table: 0x21cbddf0
+ZOOM	stock	2	path	2	3	routed	3	3	table: 0x21cbddf0
+ZOOM	stock	3	path	3	5	routed	3	3	table: 0x21cbddf0
+ZOOM	stock	4	pending	3	6	routed	3	3	table: 0x21cbddf0
+ZOOM	stock	5	path	4	7	routed	3	3	table: 0x21cbddf0
+ZOOM	stock	6	path	5	9	routed	3	3	table: 0x21cbddf0
+ZOOM	stock	7	path	5	10	routed	3	3	table: 0x21cbddf0
+ZOOM	stock	8	pending	7	10	loading	3	3	table: 0x21cbddf0
+ZOOM	stock	9	path	8	11	routed	3	3	table: 0x21cbddf0
+ZOOM	stock	10	path	9	13	routed	3	3	table: 0x21cbddf0
+ZOOM	stock	11	path	9	14	routed	3	3	table: 0x21cbddf0
+ZOOM	stock	12	pending	11	14	loading	3	3	table: 0x21cbddf0
+ZOOM	stock	13	path	12	15	routed	3	3	table: 0x21cbddf0
+ZOOM	stock	14	path	13	17	routed	2	3	table: 0x21cbddf0
+ZOOM	stock	15	path	13	18	routed	3	3	table: 0x21cbddf0
+ZOOM	stock	16	pending	15	18	loading	3	3	table: 0x21cbddf0
+ZOOM	stock	17	path	16	19	routed	3	3	table: 0x21cbddf0
+ZOOM	stock	18	path	17	21	routed	2	3	table: 0x21cbddf0
+ZOOM	stock	19	path	17	22	routed	3	3	table: 0x21cbddf0
+ZOOM	stock	20	pending	19	22	loading	3	3	table: 0x21cbddf0
+ZOOM	stock	21	path	20	23	routed	3	3	table: 0x21cbddf0
+ZOOM	stock	22	path	21	25	routed	2	3	table: 0x21cbddf0
+ZOOM	stock	23	path	21	26	routed	3	3	table: 0x21cbddf0
+ZOOM	stock	24	pending	23	26	loading	3	3	table: 0x21cbddf0
+ZOOM	stock	25	path	24	27	routed	3	3	table: 0x21cbddf0
+ZOOM	stock	26	path	25	29	routed	2	3	table: 0x21cbddf0
+ZOOM	stock	27	path	25	30	routed	3	3	table: 0x21cbddf0
+ZOOM	stock	28	pending	27	30	loading	3	3	table: 0x21cbddf0
+ZOOM	stock	29	path	28	31	routed	3	3	table: 0x21cbddf0
+ZOOM	stock	30	path	29	33	routed	2	3	table: 0x21cbddf0
+ZOOM	stock	31	path	29	34	routed	3	3	table: 0x21cbddf0
+ZOOM	stock	32	pending	31	34	loading	3	3	table: 0x21cbddf0
+ZOOM	stock	33	path	32	35	routed	3	3	table: 0x21cbddf0
+ZOOM	stock	34	path	33	37	routed	2	3	table: 0x21cbddf0
+ZOOM	stock	35	path	33	38	routed	3	3	table: 0x21cbddf0
+ZOOM	stock	36	pending	35	38	loading	3	3	table: 0x21cbddf0
+ZOOM	stock	37	path	36	39	routed	3	3	table: 0x21cbddf0
+ZOOM	stock	38	path	37	41	routed	3	3	table: 0x21cbddf0
+ZOOM	stock	39	path	37	42	routed	3	3	table: 0x21cbddf0
+ZOOM	stock	40	pending	39	42	loading	3	3	table: 0x21cbddf0
+PASS INDEPENDENT NATIVE FRESH10	stock	native-zoom-pending-motion
+initial	routed	routed	3	3
+ZOOM	openmap-own	1	path	1	2	routed	3	3	table: 0x21c45660
+ZOOM	openmap-own	2	path	2	3	routed	3	3	table: 0x21c45660
+ZOOM	openmap-own	3	path	3	5	routed	3	3	table: 0x21c45660
+ZOOM	openmap-own	4	pending	3	6	routed	3	3	table: 0x21c45660
+ZOOM	openmap-own	5	path	4	7	routed	3	3	table: 0x21c45660
+ZOOM	openmap-own	6	path	5	9	routed	3	3	table: 0x21c45660
+ZOOM	openmap-own	7	path	5	10	routed	3	3	table: 0x21c45660
+ZOOM	openmap-own	8	pending	7	10	loading	3	3	table: 0x21c45660
+ZOOM	openmap-own	9	path	8	11	routed	3	3	table: 0x21c45660
+ZOOM	openmap-own	10	path	9	13	routed	3	3	table: 0x21c45660
+ZOOM	openmap-own	11	path	9	14	routed	3	3	table: 0x21c45660
+ZOOM	openmap-own	12	pending	11	14	loading	3	3	table: 0x21c45660
+ZOOM	openmap-own	13	path	12	15	routed	3	3	table: 0x21c45660
+ZOOM	openmap-own	14	path	13	17	routed	2	3	table: 0x21c45660
+ZOOM	openmap-own	15	path	13	18	routed	3	3	table: 0x21c45660
+ZOOM	openmap-own	16	pending	15	18	loading	3	3	table: 0x21c45660
+ZOOM	openmap-own	17	path	16	19	routed	3	3	table: 0x21c45660
+ZOOM	openmap-own	18	path	17	21	routed	2	3	table: 0x21c45660
+ZOOM	openmap-own	19	path	17	22	routed	3	3	table: 0x21c45660
+ZOOM	openmap-own	20	pending	19	22	loading	3	3	table: 0x21c45660
+ZOOM	openmap-own	21	path	20	23	routed	3	3	table: 0x21c45660
+ZOOM	openmap-own	22	path	21	25	routed	2	3	table: 0x21c45660
+ZOOM	openmap-own	23	path	21	26	routed	3	3	table: 0x21c45660
+ZOOM	openmap-own	24	pending	23	26	loading	3	3	table: 0x21c45660
+ZOOM	openmap-own	25	path	24	27	routed	3	3	table: 0x21c45660
+ZOOM	openmap-own	26	path	25	29	routed	2	3	table: 0x21c45660
+ZOOM	openmap-own	27	path	25	30	routed	3	3	table: 0x21c45660
+ZOOM	openmap-own	28	pending	27	30	loading	3	3	table: 0x21c45660
+ZOOM	openmap-own	29	path	28	31	routed	3	3	table: 0x21c45660
+ZOOM	openmap-own	30	path	29	33	routed	2	3	table: 0x21c45660
+ZOOM	openmap-own	31	path	29	34	routed	3	3	table: 0x21c45660
+ZOOM	openmap-own	32	pending	31	34	loading	3	3	table: 0x21c45660
+ZOOM	openmap-own	33	path	32	35	routed	3	3	table: 0x21c45660
+ZOOM	openmap-own	34	path	33	37	routed	2	3	table: 0x21c45660
+ZOOM	openmap-own	35	path	33	38	routed	3	3	table: 0x21c45660
+ZOOM	openmap-own	36	pending	35	38	loading	3	3	table: 0x21c45660
+ZOOM	openmap-own	37	path	36	39	routed	3	3	table: 0x21c45660
+ZOOM	openmap-own	38	path	37	41	routed	3	3	table: 0x21c45660
+ZOOM	openmap-own	39	path	37	42	routed	3	3	table: 0x21c45660
+ZOOM	openmap-own	40	pending	39	42	loading	3	3	table: 0x21c45660
+PASS INDEPENDENT NATIVE FRESH10	openmap-own	native-zoom-pending-motion
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH10	stock	native-quest-path-events-pending
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH10	openmap-own	native-quest-path-events-pending
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH10	stock	native-map-open-cold-viewport
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH10	openmap-own	native-map-open-cold-viewport
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH10	stock	native-map-change-clipped-viewport
+initial	routed	routed	3	3
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH10	stock	native-map-pending-replacement-commit
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH10	openmap-own	native-map-pending-replacement-commit
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH10	stock	native-disabled-with-open-queued
+initial	routed	routed	3	3
+PASS INDEPENDENT NATIVE FRESH10	openmap-own	native-disabled-with-open-queued

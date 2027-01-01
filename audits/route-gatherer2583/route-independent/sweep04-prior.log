@@ -1,0 +1,18 @@
+initial	routed	routed	3	3
+PASS INDEPENDENT	stock	retained-world-width
+initial	routed	routed	3	3
+PASS INDEPENDENT	openmap-own	retained-world-width
+initial	routed	routed	3	3
+PASS INDEPENDENT	stock	retained-mini-width
+initial	routed	routed	3	3
+PASS INDEPENDENT	openmap-own	retained-mini-width
+initial	routed	routed	3	3
+PASS INDEPENDENT	stock	clone-refused-body-width
+initial	routed	routed	3	3
+PASS INDEPENDENT	stock	two-surface-swap-return
+initial	routed	routed	3	3
+PASS INDEPENDENT	stock	pending-during-clone
+initial	routed	routed	3	3
+PASS INDEPENDENT	stock	scale-parent-zero
+initial	routed	routed	3	3
+PASS INDEPENDENT	openmap-own	scale-parent-zero

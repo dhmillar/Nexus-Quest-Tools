@@ -182,10 +182,38 @@ end
 local function sameValue(a,b)
     return a==b or a~=nil and b~=nil and tonumber(a)~=nil and tonumber(a)==tonumber(b)
 end
-local function cset(k,v,gate)
+local function cvarGetter(provider)
+ if not ordinary(provider) then return nil end
+ local getter
+ if provider~=nil then
+    if type(provider)~="table" then return nil end
+    local ok,value=pcall(member,provider,"GetCVar")
+    if not ok or not ordinary(value) or value~=nil and type(value)~="function" then return nil end
+    getter=value
+ end
+ getter=getter or GetCVar
+ if ordinary(getter) and type(getter)=="function" then return getter end
+end
+local function cvarGetterCurrent(provider,getter)
+    return ordinary(C_CVar) and rawequal(provider,C_CVar) and type(getter)=="function" and rawequal(cvarGetter(provider),getter)
+end
+local function sameCvarReceipt(a,b)
+    return a and b and rawequal(a.provider,b.provider) and rawequal(a.getter,b.getter)
+end
+local function cgetReceipt(k)
+    local provider=C_CVar;local getter=cvarGetter(provider)
+    if not cvarGetterCurrent(provider,getter) then return nil end
+    local value=read(getter,k)
+    if not cvarGetterCurrent(provider,getter) then return nil end
+    local current=type(value)=="string" and value or type(value)=="number" and tostring(value) or nil
+    if current then return current,{provider=provider,getter=getter} end
+end
+local function cset(k,v,gate,receipt)
     if not outOfCombat() or type(v)~="string" then return false end
     local native
     local provider=C_CVar
+    local getter=cvarGetter(provider)
+    if not cvarGetterCurrent(provider,getter) or receipt and (not rawequal(provider,receipt.provider) or not rawequal(getter,receipt.getter)) then return false,false end
     if not ordinary(provider) then return false,false end
     if provider~=nil then
         if type(provider)~="table" then return false,false end
@@ -201,9 +229,10 @@ local function cset(k,v,gate)
     if current then nowSetter=skillField(provider,"SetCVar") else nowSetter=SetCVar end
     if not ordinary(nowSetter) or not rawequal(nowSetter,f) then return false,false end
     if gate and not gate() then return false,false end
+    if not cvarGetterCurrent(provider,getter) then return false,false end
     if lueurConflict() or not ordinary(C_CVar) or not rawequal(C_CVar,provider) or not outOfCombat() then return false,false end
     if current then nowSetter=skillField(provider,"SetCVar") else nowSetter=SetCVar end
-    if not ordinary(nowSetter) or not rawequal(nowSetter,f) then return false,false end
+    if not ordinary(nowSetter) or not rawequal(nowSetter,f) or not cvarGetterCurrent(provider,getter) then return false,false end
     changing=true
     local ok,result=pcall(f,k,v)
     changing=false
@@ -211,7 +240,11 @@ local function cset(k,v,gate)
     -- boolean. A legacy global setter can legitimately be void. Readback
     -- alone is not authority to own an explicitly rejected change.
     local accepted=ok and ordinary(result) and (current and result==true or not current and result~=false)
-    local actual=accepted and cget(k) or nil
+    local actual
+    if accepted and cvarGetterCurrent(provider,getter) then
+        local value=read(getter,k)
+        if cvarGetterCurrent(provider,getter) then actual=type(value)=="string" and value or type(value)=="number" and tostring(value) or nil end
+    end
     return accepted and sameValue(actual,v),accepted,actual
 end
 -- CVar changes are opt-in and transactional. Restore only a value this
@@ -219,7 +252,7 @@ end
 -- A saved ledger permits repair after a crash without forcing stale values.
 local cvars = {
     {"SoftTargetInteract","3"},
-    {"SoftTargetInteractRange","15",optional=true,clamp=true},
+    {"SoftTargetInteractRange","15",true,optional=true,clamp=true},
     {"SoftTargetInteractArc","2",optional=true,clamp=true},
     {"SoftTargetInteractOnlyInRange","0",optional=true},
     {"SoftTargetInteractRangeIsHard","0",optional=true},
@@ -267,11 +300,12 @@ function cvars.objectOpted()
     return AT.db and (AT.db.gathererObjectFeed==nil or AT.db.gathererObjectFeed==true)
 end
 function cvars.objectFeed()
+    if cvars.objectOpted() then cvars.rearmFeedOptions() else cvars.restoreFeedOptions() end
     local spec=cvars.objectFeedSpec
     local k=spec[1]
     local ledger=AT.db and AT.db.gathererCVarRestore
     local row=type(ledger)=="table" and ledger[k]
-    if not cvars.objectOpted() and not row then return end
+    if not cvars.objectOpted() and not row and not cvars.hasFeedOptionLease() then return end
     if changing or not outOfCombat() or not hasInputStyle(0) then return end
     local addons=C_AddOns
     if not ordinary(addons) or type(addons)~="table" then return end
@@ -291,7 +325,8 @@ function cvars.objectFeed()
     end
     if not wanted then
         if type(row)=="table" and row.original=="0" and row.applied=="1" then
-            local current=cget(k)
+            local current,receipt=cgetReceipt(k)
+            if not sameCvarReceipt(receipt,{provider=provider,getter=getter}) then return end
             if current=="0" then ledger[k]=nil
             elseif current=="1" and not cvars.objectRestoreAttempted then
                 cvars.objectRestoreAttempted=true
@@ -306,7 +341,7 @@ function cvars.objectFeed()
                             and rawequal(C_CVar,provider) and ordinary(C_AddOns) and rawequal(C_AddOns,addons)
                             and AT.db.gathererCVarRestore==ledger and ledger[k]==row
                             and not nativePreference(spec)
-                    end) then ledger[k]=nil end
+                    end,receipt) then ledger[k]=nil end
             end
             if not ledger[k] then
                 cvars.objectAttempted=false;cvars.objectRestoreAttempted=false
@@ -316,7 +351,8 @@ function cvars.objectFeed()
         return
     end
     local profile=AT.db
-    local current=cget(k)
+    local current,receipt=cgetReceipt(k)
+    if not sameCvarReceipt(receipt,{provider=provider,getter=getter}) then return end
     -- Initialize the feed option once without discarding an existing
     -- native-off preference. Only an explicit Enable may release it.
     if profile.gathererObjectFeed==nil and (current=="0" or current=="1")
@@ -377,7 +413,7 @@ function cvars.objectFeed()
             and ordinary(C_CVar) and rawequal(C_CVar,provider)
             and ordinary(C_AddOns) and rawequal(C_AddOns,addons)
             and not nativePreference(spec)
-    end)
+    end,receipt)
     if applied and accepted and actual=="1" then
         profile.gathererCVarRestore=type(profile.gathererCVarRestore)=="table" and profile.gathererCVarRestore or {}
         profile.gathererCVarRestore[k]={original="0",applied="1"}
@@ -388,23 +424,105 @@ local function cvarClamp(spec,actual)
     local n=tonumber(actual)
     return spec.clamp and n and n>0 and n<math.huge and n<=tonumber(spec[2])
 end
+function cvars.feedLimits()
+ local limits,actionable={},{};local provider=C_CVar
+ if not ordinary(provider) or type(provider)~="table" then return limits,actionable,true end
+ local getter=skillField(provider,"GetCVar");if type(getter)~="function" or read(skillField(provider,"AreCVarsLoaded"))~=true then return limits,actionable,true end
+ local unknown=false;local ledger=AT.db and AT.db.gathererCVarRestore
+ for _,spec in ipairs(cvars) do local k=spec[1]
+  if k=="SoftTargetInteractRange" or k=="SoftTargetInteractArc" or k=="SoftTargetInteractOnlyInRange" or k=="nameplateGameObjectMaxDistance" then
+   local v=read(getter,k);local current=type(v)=="string" and v or type(v)=="number" and tostring(v) or nil;local n=tonumber(current)
+   if not n or n~=n or n<0 or n>=math.huge then unknown=true else
+    local limited=k=="SoftTargetInteractRange" and n<15 or k=="SoftTargetInteractArc" and n<2 or k=="SoftTargetInteractOnlyInRange" and n==1 or k=="nameplateGameObjectMaxDistance" and n<15
+    if limited then local row=type(ledger)=="table" and ledger[k];local note=cvarNotes[k]
+     local clamped=spec.clamp and ((type(row)=="table" and sameValue(row.applied,current) and cvarClamp(spec,current)) or note and note.state=="native-clamped" and sameValue(note.value,current))
+     local r={spec=spec,value=current};limits[k]=r;if not clamped then actionable[k]=r end
+    end
+   end
+  end
+ end
+ if not ordinary(C_CVar) or not rawequal(C_CVar,provider) or not rawequal(skillField(provider,"GetCVar"),getter) then return {},{},true end
+ return limits,actionable,unknown
+end
+-- Migration only: older NQT versions acquired this native NPC setting.
+-- Never acquire it again; exact recorded 0->1 receipt may be rolled back.
+function cvars.ownedRetiredNpcLease(spec,row)
+    return spec[1]=="SoftTargetNameplateInteract" and spec.retired==true and type(row)=="table" and row.original=="0" and row.applied=="1"
+end
+function cvars.hasFeedOptionLease()
+ local ledger=AT.db and AT.db.gathererCVarRestore
+ for _,spec in ipairs(cvars) do
+  local row=type(ledger)=="table" and ledger[spec[1]]
+  if type(row)=="table" and type(row.original)=="string" and type(row.applied)=="string" and (not spec.retired or spec==cvars.objectFeedSpec or cvars.ownedRetiredNpcLease(spec,row)) then return true end
+ end
+ return false
+end
+function cvars.rearmFeedOptions()
+ local req=cvars.feedOptionRequest;if not req then return end
+ if req.profile~=AT.db or not enabled() or not inWorld or not cvars.objectOpted() or lueurConflict() then cvars.feedOptionRequest=nil;return end
+ if not started or not outOfCombat() or not hasInputStyle(0) or read(skillField(C_CVar,"AreCVarsLoaded"))~=true then return end
+ cvars.feedOptionRequest=nil
+ for k,r in pairs(req.rows) do
+  if req.profile~=AT.db or lueurConflict() or not enabled() or not inWorld or not cvars.objectOpted() then return end
+  local spec=r.spec;local current,receipt=cgetReceipt(k)
+  local ledger=req.profile.gathererCVarRestore
+  local acquired=type(ledger)=="table" and ledger[k]
+  if current and type(acquired)=="table" and type(acquired.original)=="string" and type(acquired.applied)=="string"
+      and sameValue(acquired.original,r.value) and sameValue(acquired.applied,current) and not nativePreference(spec) then
+   -- Startup apply completed this exact requested key; preserve its reversible receipt.
+  elseif current and sameValue(current,r.value) then
+   local previousPreference=nativePreference(spec)
+   local applied,accepted,actual=cset(k,spec[2],function()return req.profile==AT.db and enabled() and inWorld and cvars.objectOpted() and not lueurConflict() and sameValue(cget(k),current) end,receipt)
+   if accepted and (applied or cvarClamp(spec,actual)) then
+    local profile=req.profile;local choices=profile.gathererNativePreferences;if type(choices)=="table" then choices[k]=nil end
+    if not sameValue(current,actual) then profile.gathererCVarRestore=type(profile.gathererCVarRestore)=="table" and profile.gathererCVarRestore or {};profile.gathererCVarRestore[k]={original=current,applied=actual,feedLease=true,feedLeaseOriginalPreference=previousPreference} end
+    if profile==AT.db then cvarNote(spec,applied and "owned" or "native-clamped",actual,false) end
+   elseif req.profile==AT.db then
+    if actual and not sameValue(actual,current) and not cvarDesired(spec,actual) then preservePreference(spec,actual) else cvarNote(spec,"optional-refused",current,true) end
+   end
+  elseif current then preservePreference(spec,current) end
+ end
+end
+function cvars.restoreFeedOptions()
+ local profile=AT.db;local ledger=profile and profile.gathererCVarRestore
+ if type(ledger)~="table" or not outOfCombat() or not hasInputStyle(0) or lueurConflict() or read(skillField(C_CVar,"AreCVarsLoaded"))~=true then return end
+ cvars.feedRestoreAttempted=cvars.feedRestoreAttempted or {}
+ for _,spec in ipairs(cvars) do local k=spec[1];local row=ledger[k]
+  if type(row)=="table" and (not spec.retired or cvars.ownedRetiredNpcLease(spec,row)) and type(row.original)=="string" and type(row.applied)=="string" then
+   if nativePreference(spec) or not (sameValue(row.applied,spec[2]) or cvarClamp(spec,row.applied)) then ledger[k]=nil
+   else
+    local current,receipt=cgetReceipt(k)
+    if profile~=AT.db or profile.gathererCVarRestore~=ledger or ledger[k]~=row then return end
+    if current and not sameValue(current,row.applied) then preservePreference(spec,current)
+    elseif current and not cvars.feedRestoreAttempted[k] then
+     cvars.feedRestoreAttempted[k]=true
+     if cset(k,row.original,function()return profile==AT.db and not cvars.objectOpted() and ledger==AT.db.gathererCVarRestore and ledger[k]==row and sameValue(cget(k),row.applied) and not nativePreference(spec) end,receipt) and profile==AT.db then preservePreference(spec,row.original) end
+    end
+   end
+  end
+ end
+end
 local function restore()
     if not AT.db or type(AT.db.gathererCVarRestore)~="table" then started=false;observingNative=false;return true end
     if not outOfCombat() or lueurConflict() or not hasInputStyle(0) then return false end
     if C_CVar and C_CVar.AreCVarsLoaded and read(C_CVar.AreCVarsLoaded)~=true then return false end
-    local ledger=AT.db.gathererCVarRestore
+    local profile=AT.db;local ledger=profile.gathererCVarRestore
     for _,spec in ipairs(cvars) do
-        if lueurConflict() then return false end
+        if lueurConflict() or AT.db~=profile or profile.gathererCVarRestore~=ledger then return false end
         local k=spec[1]; local row=ledger[k]
         if type(row)=="table" and type(row.original)=="string" and type(row.applied)=="string" then
-            local curr=cget(k)
-            if lueurConflict() then return false end
-            if nativePreference(spec) or not (sameValue(row.applied,spec[2]) or not spec.retired and cvarClamp(spec,row.applied)) then ledger[k]=nil
+            local curr,receipt=cgetReceipt(k)
+            if lueurConflict() or AT.db~=profile or profile.gathererCVarRestore~=ledger or ledger[k]~=row then return false end
+            if nativePreference(spec) or spec[1]=="SoftTargetNameplateInteract" and not cvars.ownedRetiredNpcLease(spec,row) or not (sameValue(row.applied,spec[2]) or not spec.retired and cvarClamp(spec,row.applied)) then ledger[k]=nil
             elseif curr and not sameValue(curr,row.applied) then
                 -- An original-value reversion is indistinguishable from a
                 -- deliberate user toggle. Never reacquire that key.
                 preservePreference(spec,curr)
-            elseif curr and (sameValue(curr,row.original) or cset(k,row.original)) then ledger[k]=nil end
+            elseif curr and (sameValue(curr,row.original) or cset(k,row.original,function()
+                return AT.db==profile and profile.gathererCVarRestore==ledger and ledger[k]==row and not nativePreference(spec) and sameValue(cget(k),curr)
+            end,receipt)) then
+                if row.feedLease==true and row.feedLeaseOriginalPreference==true then preservePreference(spec,row.original) else ledger[k]=nil end
+            end
         else ledger[k]=nil end
     end
     if next(ledger)==nil then AT.db.gathererCVarRestore=nil;started=false;observingNative=false;return true end
@@ -418,7 +536,12 @@ local startupLeaseAt
 local startupRestores, startupRetried = {}, {}
 local function apply()
     if started then return true end
-    if not enabled() or not inWorld or not outOfCombat() or lueurConflict() or hasInputStyle(1) then return false end
+    if not enabled() or not inWorld or lueurConflict() then return false end
+    if not cvars.objectOpted() then
+        started=true;initialRetry=false;pendingRestore=false;observingNative=true
+        retryDormant,retryHadUnready,retryBaseline=false,false,nil;return true
+    end
+    if not outOfCombat() or hasInputStyle(1) then return false end
     if C_CVar and C_CVar.AreCVarsLoaded and read(C_CVar.AreCVarsLoaded)~=true then return false end
     if not nativeAvailable() then
         sessionPaused=true
@@ -452,6 +575,7 @@ local function apply()
     end
     restorePendingNotice=false;pendingRestore=false
     local plan={}
+    local profile=AT.db
     retryBaseline=retryBaseline or {}
     for _,spec in ipairs(cvars) do
         if lueurConflict() then return false end
@@ -461,8 +585,8 @@ local function apply()
         elseif nativePreference(spec) then
             cvarNote(spec,"native-choice",cget(k),true)
         elseif not cvars.skipped(spec) then
-            local current=cget(k)
-            if lueurConflict() then return false end
+            local current,receipt=cgetReceipt(k)
+            if lueurConflict() or AT.db~=profile then return false end
             -- Lueur enables the game's own Interact input on an explicit
             -- object-feed opt-in. Do not confuse a cold/default zero with
             -- a later user change; an existing nativePreference still wins.
@@ -479,27 +603,31 @@ local function apply()
                     and not cvarDesired(spec,current) then preservePreference(spec,current)
                 else
                     if retryBaseline[k]==nil then retryBaseline[k]=current end
-                    if not cvarDesired(spec,current) then plan[#plan+1]={spec,current}
+                    if not cvarDesired(spec,current) then plan[#plan+1]={spec,current,receipt}
                     else cvarNote(spec,"native-ready",current) end
                 end
             end
         end
     end
-    AT.db.gathererCVarRestore=type(ledger)=="table" and ledger or {}
+    if AT.db~=profile then return false end
+    profile.gathererCVarRestore=type(ledger)=="table" and ledger or {}
+    local ownedLedger=profile.gathererCVarRestore
     for _,row in ipairs(plan) do
-        if lueurConflict() then return false end
-        local spec,original=row[1],row[2]
+        if lueurConflict() or AT.db~=profile or profile.gathererCVarRestore~=ownedLedger then return false end
+        local spec,original,plannedReceipt=row[1],row[2],row[3]
         local k,desired=spec[1],spec[2]
         -- A setter can synchronously deliver another addon's CVar change.
         -- Re-read the actual ordinary baseline before acquiring this key.
-        local current=cget(k)
-        if lueurConflict() then return false end
+        local current,receipt=cgetReceipt(k)
+        if lueurConflict() or AT.db~=profile or profile.gathererCVarRestore~=ownedLedger then return false end
         local applied,accepted,actual
         if nativePreference(spec) then
             cvarNote(spec,"native-choice",current,true)
             applied=true
-        elseif sameValue(current,original) then
-            applied,accepted,actual=cset(k,desired)
+        elseif sameValue(current,original) and sameCvarReceipt(receipt,plannedReceipt) then
+            applied,accepted,actual=cset(k,desired,function()
+                return AT.db==profile and profile.gathererCVarRestore==ownedLedger and not nativePreference(spec) and sameValue(cget(k),current)
+            end,receipt)
         elseif cvarDesired(spec,current) then
             cvarNote(spec,"native-ready",current)
             applied=true -- another owner already supplied the value; no lease
@@ -508,12 +636,13 @@ local function apply()
             else cvarNote(spec,spec.optional and "optional-changed" or "essential-changed",current,spec.optional) end
         end
         local externalConflict=lueurConflict()
+        if AT.db~=profile or profile.gathererCVarRestore~=ownedLedger then return false end
         if accepted and (applied or cvarClamp(spec,actual)) and not nativePreference(spec) then
             -- Exact accepted ordinary readback is the lease, including
             -- a lower engine-bounded numeric range. A native no-op never
             -- earns ownership of the user's pre-existing value.
             if not sameValue(original,actual) then
-                AT.db.gathererCVarRestore[k]={original=original,applied=actual}
+                ownedLedger[k]={original=original,applied=actual}
             end
             cvarNote(spec,applied and "owned" or "native-clamped",actual,not applied and sameValue(original,actual))
         elseif externalConflict then return false
@@ -561,15 +690,15 @@ local function settleStartupRestores()
     for k,pending in pairs(todo) do
         local spec,row,baseline=pending.spec,pending.row,pending.value
         local ledger=AT.db and AT.db.gathererCVarRestore
-        local current=cget(k)
+        local current,receipt=cgetReceipt(k)
         if type(ledger)=="table" and ledger[k]==row and current==baseline then
             if enabled() and inWorld and AT.db.gathererObjectFeed==true and not lueurConflict()
-                and not nativePreference(spec) and outOfCombat() and hasInputStyle(0) and not startupRetried[k] then
+                and not nativePreference(spec) and outOfCombat() and hasInputStyle(0) and not startupRetried[k] and sameCvarReceipt(receipt,pending.receipt) then
                 startupRetried[k]=true
                 local ok=cset(k,row.applied,function()
                     return ledger==AT.db.gathererCVarRestore and ledger[k]==row
                         and not nativePreference(spec) and cget(k)==baseline
-                end)
+                end,receipt)
                 if not ok then
                     local v=cget(k)
                     if v and not sameValue(v,row.applied) then preservePreference(spec,v) end
@@ -591,14 +720,14 @@ local function observeNativeChoices(eventName)
         local note=cvarNotes[k]
         local retired=spec.retired and not (spec==cvars.objectFeedSpec and cvars.objectOpted() and note and (note.state=="owned" or note.state=="native-ready"))
         if event or not key and (row or note and not retired and not nativePreference(spec)) then
-            local current=cget(k)
+            local current,receipt=cgetReceipt(k)
             if current then
                 local eligible = AT.db.gathererObjectFeed==true and type(row)=="table"
                     and (spec==cvars[1] or spec==cvars.objectFeedSpec)
                     and not nativePreference(spec) and not startupRetried[k]
                     and not sameValue(current,row.applied)
                 if event and eligible and not startupRestores[k] and platerStartupEcho() then
-                    startupRestores[k]={spec=spec,row=row,value=current}
+                    startupRestores[k]={spec=spec,row=row,value=current,receipt=receipt}
                 elseif not event and startupRestores[k] and eligible and startupRestores[k].value==current then
                     -- Wait for next normal update, outside the setter/event.
                 else
@@ -656,6 +785,7 @@ local function recoverNative()
     if not outOfCombat() or changing or lueurConflict() or not hasInputStyle(0) then return end
     if C_CVar and C_CVar.AreCVarsLoaded and read(C_CVar.AreCVarsLoaded)~=true then return end
     observeNativeChoices()
+    if not cvars.objectOpted() then initialRetry=false;return end
     if not initialRetry or activePlate then return end
     -- Only bounded initialization of still-unowned, unoverridden settings.
     -- The provider can settle, but a changed known preference never retries.
@@ -782,21 +912,31 @@ local function ReadCursor(unit)
     -- independent getters. Read only this ordinary addon-owned probe
     -- after the positive native assignment above; opaque/refused reads
     -- cannot qualify an object using a stale or ambient cursor.
-    local function cursorField(key,optional)
+    local function cursorField(key,optional,allowOrdinaryRefusal)
         local got,fn=pcall(member,probe,key)
         if not got or not ordinary(fn) then return nil,false end
         if fn==nil and optional then return nil,true end
         if type(fn)~="function" then return nil,false end
         local ok,value=pcall(fn,probe)
-        if not ok or not ordinary(value) then return nil,false end
+        if not ok then
+            if allowOrdinaryRefusal and ordinary(probe) and method(probe,"IsForbidden")==false
+                and method(probe,"CanBeAccessedInContext")==true then
+                local gotProtect,protect=pcall(member,probe,"IsProtected")
+                if gotProtect and ordinary(protect) and (protect==nil or type(protect)=="function" and read(protect,probe)==false) then
+                    return nil,true,true
+                end
+            end
+            return nil,false
+        end
+        if not ordinary(value) then return nil,false end
         return value,true
     end
     local texture,textureKnown=cursorField("GetTexture")
     local atlas,atlasKnown=cursorField("GetAtlas",true)
     if not textureKnown or not atlasKnown then return false end
 
-    local path,pathKnown=cursorField("GetTextureFilePath",true)
-    local fileID,idKnown=cursorField("GetTextureFileID",true)
+    local path,pathKnown,pathRefused=cursorField("GetTextureFilePath",true,true)
+    local fileID,idKnown,idRefused=cursorField("GetTextureFileID",true,true)
     if not pathKnown or not idKnown then return false end
     local category,blocked,kind
     local function accept(c,b,k)
@@ -822,9 +962,9 @@ local function ReadCursor(unit)
         if not file or file.ambiguous then return true end
         return accept(file[1],file[2],select(3,ReadCursorName(file[3])))
     end
-    if not accept(ReadCursorName(texture)) or not acceptID(texture)
-        or not accept(ReadCursorName(atlas)) or not accept(ReadCursorName(path))
-        or not acceptID(fileID) then return false end
+    if not accept(ReadCursorName(texture)) or not acceptID(texture) or not accept(ReadCursorName(atlas)) then return false end
+    if (pathRefused or idRefused) and not category then return false end
+    if not accept(ReadCursorName(path)) or not acceptID(fileID) then return false end
 	return true, category, blocked or false, atlas or texture, kind
 end
 
@@ -1427,7 +1567,7 @@ end
 -- game-object aliases. Only use an independently permitted exact GUID
 -- receipt, never query an identity flagged secret or unavailable.
 local function sameOrdinaryObject(a,b)
-    if SafeCall(UnitIsGameObject,a)~=true or SafeCall(UnitIsGameObject,b)~=true then return false end
+    if SafeCall(UnitIsGameObject,a)~=true or SafeCall(UnitIsGameObject,b)~=true then return nil end
     local provider=C_Secrets
     local secret=skillField(provider,"ShouldUnitIdentityBeSecret")
     local guid=UnitGUID
@@ -1443,14 +1583,15 @@ local function sameOrdinaryObject(a,b)
             and rawequal(UnitGUID,guid) and read(secret,alias)==false then return value end
     end
     local first,second=ordinaryObjectGUID(a),ordinaryObjectGUID(b)
-    return first~=nil and first==second and rawequal(C_Secrets,provider)
-        and rawequal(skillField(provider,"ShouldUnitIdentityBeSecret"),secret)
-        and rawequal(UnitGUID,guid) and read(secret,a)==false and read(secret,b)==false
+    if first==nil or second==nil or not rawequal(C_Secrets,provider)
+        or not rawequal(skillField(provider,"ShouldUnitIdentityBeSecret"),secret)
+        or not rawequal(UnitGUID,guid) or read(secret,a)~=false or read(secret,b)~=false then return nil end
+    return first==second
 end
 local function sameSoftUnit(unit)
     if read(skillField(C_Secrets,"CanCompareUnitTokens"),unit,SOFT)==true then
         local result=read(UnitIsUnit,unit,SOFT)
-        if result==false then return sameOrdinaryObject(unit,SOFT) end
+        if result==false then return sameOrdinaryObject(unit,SOFT),true end
         if result==true then return true end
     end
 end
@@ -1511,18 +1652,40 @@ function world.seedVisibleObjects()
                 -- not a guess based on the frame's former object.
                 if world.remember(u,true) and not world.removalBlocks(p,u) then
                     world.censusDone,world.censusPositive=true,true
+                    local pending=world.pendingRebind
+                    if pending and pending.plate==p and pending.token==u then pending.added=true end
                 end
             end
         end
     end
 end
 local function resolveTarget()
+    world.borrowed=nil
     local exists=SoftTargetExists()
-    if exists==false then world.hostReason="no-soft-target";return nil end
+    if exists==false then world.pendingSoft=nil;world.hostReason="no-soft-target";return nil end
     local plate=GetNamePlate(SOFT)
     local softObject=SafeCall(UnitIsGameObject,SOFT)
-    if plate and softObject==true then world.hostReason="direct";return SOFT,plate end
-    if softObject==false and SafeCall(UnitExists,SOFT)==true then world.hostReason="direct-non-object";return nil end
+    if plate and softObject==true then
+        local pending=world.pendingRebind
+        if pending and pending.plate==plate and not pending.added then world.seedVisibleObjects() end
+        world.hostReason="direct";return SOFT,plate
+    end
+    if softObject~=true and SafeCall(UnitExists,SOFT)==true then world.pendingSoft=nil;world.hostReason="direct-non-object";return nil end
+    if plate and softObject==nil and SafeCall(UnitExists,SOFT)~=true and world.validHost(plate,SOFT) and method(plate,"IsVisible")==true then
+        local provider=C_NamePlate;local getter=skillField(provider,"GetNamePlateForUnit")
+        local u=method(plate,"GetUnit")
+        local old=world.pendingSoft;local identity=world.directMismatch;local typed=world.directCursorMismatch
+        if type(u)=="string" and u:match("^nameplate%d+$") and SafeCall(UnitIsGameObject,u)==true and GetNamePlate(u)==plate
+            and world.validHost(plate,u) and method(plate,"GetUnit")==u and GetNamePlate(SOFT)==plate
+            and rawequal(C_NamePlate,provider) and rawequal(skillField(provider,"GetNamePlateForUnit"),getter)
+            and not (old and old.plate==plate and (old.unit==u or old.token==u) and old.negative)
+            and not (identity and identity.plate==plate and identity.token==u)
+            and not (typed and typed.plate==plate and typed.token==u)
+            and world.remember(u,true) and not world.removalBlocks(plate,u) then
+            world.borrowed={plate=plate,token=u,provider=provider,getter=getter}
+            world.hostReason="direct-native-object";return u,plate
+        end
+    end
     world.hostReason="fallback-no-eligible-object"
     local validCount,rejectedCount=0,0
     world.seedVisibleObjects()
@@ -1539,11 +1702,16 @@ local function resolveTarget()
             if p and world.validHost(p,u) and method(p,"IsVisible")==true
                 and not world.removalBlocks(p,u) then
                 validCount=validCount+1
-                local same=sameSoftUnit(u)
+                local same,negative=sameSoftUnit(u)
+                local pending=world.pendingSoft
+                local old=pending and pending.plate==p and (pending.unit==u or pending.token==u)
+                if old and negative and same~=true then pending.negative=true end
+                local blockedOld=old and pending.negative==true and same~=true
                 if same==false then rejectedCount=rejectedCount+1 else
                     local k,b=world.classify(u)
                     if k then
-                        unit,chosenPlate,category,blocked=u,p,k,b;count=count+1
+                        count=count+1
+                        if not blockedOld then unit,chosenPlate,category,blocked=u,p,k,b else rejectedCount=rejectedCount+1 end
                         if same==true then
                             alias,aliasPlate,aliasCategory,aliasBlocked=u,p,k,b;aliasCount=aliasCount+1
                         end
@@ -1555,7 +1723,7 @@ local function resolveTarget()
         end
     end
     if aliasCount==1 then world.hostReason="fallback-confirmed";return alias,aliasPlate,aliasCategory,aliasBlocked end
-    if aliasCount==0 and count==1 then world.hostReason="fallback-unique";return unit,chosenPlate,category,blocked end
+    if aliasCount==0 and count==1 and unit then world.hostReason="fallback-independent";return unit,chosenPlate,category,blocked end
     if count>1 then world.hostReason="fallback-ambiguous"
     elseif validCount>0 and validCount==rejectedCount then world.hostReason="fallback-selection-mismatch"
     elseif validCount>0 then world.hostReason="fallback-cursor-or-profession"
@@ -1619,14 +1787,67 @@ local function current(u,p)
     if not accessible then return false end
     if SafeCall(UnitIsGameObject,u)~=true or GetNamePlate(u)~=p or not world.validHost(p,u) then return false end
     if u~=SOFT and (not world.activeUnits[u] or method(p,"IsVisible")~=true) then return false end
+    local borrowed=world.borrowed
+    if borrowed and borrowed.plate==p and borrowed.token==u then
+        if SafeCall(UnitExists,SOFT)==true or SafeCall(UnitIsGameObject,SOFT)==false or GetNamePlate(SOFT)~=p
+            or not rawequal(C_NamePlate,borrowed.provider) or not rawequal(skillField(borrowed.provider,"GetNamePlateForUnit"),borrowed.getter)
+            or plateToken(p)~=u then return false end
+    end
     local token=plateToken(p)
+    local pending=world.pendingRebind
+    if world.rebindCheck and world.rebindCheck.plate~=p then world.rebindCheck=nil end
+    if pending and pending.plate~=p then world.pendingRebind=nil;pending=nil
+    elseif pending and token and pending.token~=token then
+        pending.token=token;pending.added=nil;world.rebindCheck={plate=p,token=token};world.censusRearm=true
+    end
     -- Lueur's positive direct lookup does not depend on token GUID-readiness.
     -- Only a concrete, readable contradiction is a reason to reject it.
     if token and token~=u and GetNamePlate(token)==p and SafeCall(UnitIsGameObject,token)==false then return false end
-    if token and token~=u and read(skillField(C_Secrets,"CanCompareUnitTokens"),u,token)==true
-        and read(UnitIsUnit,u,token)==false then
-        if u~=SOFT or GetNamePlate(token)~=p or not sameOrdinaryObject(u,token)
+    local comparison,identity
+    if token and token~=u and read(skillField(C_Secrets,"CanCompareUnitTokens"),u,token)==true then comparison=read(UnitIsUnit,u,token) end
+    if comparison==false then
+        if u~=SOFT or GetNamePlate(token)~=p or SafeCall(UnitIsGameObject,token)~=true
             or plateToken(p)~=token or GetNamePlate(u)~=p or GetNamePlate(token)~=p then return false end
+        identity=sameOrdinaryObject(u,token)
+        if identity==false then world.directMismatch={plate=p,token=token};return false end
+        local prior=world.receipt
+        if identity==nil and prior and prior.plate==p and prior.token and prior.token~=token then
+            world.pendingRebind={plate=p,token=token};world.rebindCheck={plate=p,token=token}
+            world.censusRearm=true;return false
+        end
+        if identity==true then world.pendingRebind=nil;pending=nil;world.rebindCheck=nil end
+    elseif comparison==true then world.pendingRebind=nil;pending=nil;world.rebindCheck=nil
+    elseif u==SOFT and token and token~=u then
+        local previous=world.receipt
+        if previous and previous.plate==p and previous.token and previous.token~=token then
+            if not world.validHost(p,token) or SafeCall(UnitIsGameObject,token)~=true or GetNamePlate(token)~=p or plateToken(p)~=token then return false end
+            world.pendingRebind={plate=p,token=token};world.rebindCheck={plate=p,token=token}
+            world.censusRearm=true;return false
+        end
+    end
+    local mismatch=world.directMismatch
+    if not (mismatch and mismatch.plate==p) then mismatch=world.directCursorMismatch end
+    if mismatch and mismatch.plate==p then
+        if token==mismatch.token then
+            if mismatch==world.directMismatch then
+                if comparison~=true and identity~=true then return false end
+                world.directMismatch=nil
+            elseif u~=SOFT then return false end
+        elseif not token then return false
+        elseif u==SOFT and token~=u and comparison~=true and identity~=true then
+            local check=world.rebindCheck
+            if not check or check.plate~=p or check.token~=token then
+                if not world.validHost(p,token) or SafeCall(UnitIsGameObject,token)~=true or GetNamePlate(token)~=p or plateToken(p)~=token then return false end
+                world.pendingRebind={plate=p,token=token};world.rebindCheck={plate=p,token=token}
+                world.censusRearm=true;return false
+            end
+        end
+    end
+    pending=world.pendingRebind
+    if pending and pending.plate==p then
+        if not pending.added or token~=pending.token or SafeCall(UnitIsGameObject,token)~=true
+            or GetNamePlate(token)~=p or plateToken(p)~=token or not world.validHost(p,token) then return false end
+        world.pendingRebind=nil
     end
     if not world.validHost(p,u) or world.removalBlocks(p,u) then return false end
     return world.validHost(p,u)
@@ -1671,6 +1892,7 @@ function world.reset()
     Release()
     world.activeUnits,world.count={},0
     world.removed,world.retarget,world.censusDone=nil,nil,nil
+    world.pendingRebind=nil;world.pendingSoft=nil;world.rebindCheck=nil;world.directMismatch=nil;world.directCursorMismatch=nil;world.borrowed=nil
     world.censusAttempts,world.censusAt=nil,nil
     world.censusProvider,world.censusGetter,world.censusPositive,world.censusRearm,world.censusEpoch=nil,nil,nil,nil,nil
 end
@@ -1678,6 +1900,8 @@ function world.change(unit,add)
     world.epoch=(world.epoch or 0)+1
     if add then
         world.remember(unit,false)
+        local pending=world.pendingRebind
+        if pending and pending.token==unit then pending.added=true end
         if world.removed and world.removed.unit==unit then world.removed=nil end
     else
         if world.activeUnits[unit] then
@@ -1700,6 +1924,37 @@ function world.classify(u)
         return "quest",blocked
     end
     if has and kind=="chest" and AT.db.gathererLootables==true then return "loot",blocked end
+end
+local function independentDirectCategory(u,p,category)
+    if u~=SOFT then return true end
+    local token=plateToken(p)
+    local check=world.rebindCheck
+    local typed=world.directCursorMismatch
+    local typedPending=typed and typed.plate==p and typed.token==token
+    local witnessed=(check and check.plate==p) or typedPending
+    if check and check.plate==p and (not token or token~=check.token) then return false end
+    if typed and typed.plate==p and not token then return false end
+    if not token or token==u then return not witnessed end
+    local comparison
+    if read(skillField(C_Secrets,"CanCompareUnitTokens"),u,token)==true then comparison=read(UnitIsUnit,u,token) end
+    if not witnessed and comparison~=false then return true end
+    if not world.validHost(p,token) or GetNamePlate(token)~=p or SafeCall(UnitIsGameObject,token)~=true then return false end
+    local identity
+    if comparison==false then identity=sameOrdinaryObject(u,token) end
+    if identity==true or comparison==true then if not typedPending then return true end end
+    if identity==false then world.directMismatch={plate=p,token=token};return false end
+    local has,kind=ReadCursor(token)
+    if not world.validHost(p,token) or plateToken(p)~=token or GetNamePlate(token)~=p or GetNamePlate(u)~=p
+        or SafeCall(UnitIsGameObject,token)~=true or SafeCall(UnitIsGameObject,u)~=true then return false end
+    local expected=category=="loot" and "chest" or category
+    if has and (kind=="herb" or kind=="ore" or kind=="quest" or kind=="chest") and kind~=expected then
+        world.directCursorMismatch={plate=p,token=token};return false
+    end
+    if witnessed then
+        if category=="quest" then return AT.db.gathererQuestObjects==true and read(skillField(C_QuestLog,"UnitIsRelatedToActiveQuest"),token)==true end
+        return has==true and kind==expected
+    end
+    return true
 end
 -- Lueur 2.3.0 Glow.lua / Effects.lua in-world rendering.
 -- NewLayer, Attach, Present, ProposeState and the original arrival,
@@ -1893,6 +2148,7 @@ local function Present(plate,unit,category,state)
     end
     if not current(unit,plate) or method(marker,"IsShown")~=true then return end
     world.retarget=nil
+    world.pendingSoft=nil;world.rebindCheck=nil;world.directMismatch=nil;world.directCursorMismatch=nil
     world.receipt={unit=unit,plate=plate,token=plateToken(plate),category=category}
     world.activeRoot,activePlate,activeUnit,activeStyle=marker,plate,unit,style
     return true
@@ -1910,6 +2166,9 @@ local function Decide()
     world.stage="not-eligible-category"
     if not category then category,blocked=world.classify(u) end
     if not category or epoch~=world.epoch then return end
+    if not independentDirectCategory(u,p,category) or epoch~=world.epoch then
+        world.hostReason=world.hostReason.."-cursor-contradiction";return
+    end
     world.stage="owned-art-pending"
     local state=ReadState(u,blocked)
     if epoch~=world.epoch then return end
@@ -1944,7 +2203,8 @@ local function tick(_,dt)
             retryReadiness()
             if sessionPaused and nativeAvailable() then sessionPaused=false end
             if not started then if outOfCombat() then apply() end else recoverNative() end
-            if cvars.objectOpted() or cvars.objectAttempted then cvars.objectFeed() end
+            if cvars.objectOpted() or cvars.objectAttempted or cvars.hasFeedOptionLease() or cvars.feedOptionRequest then cvars.objectFeed() end
+        else cvars.feedOptionRequest=nil
         end
     end
     -- The original Lueur poll interval. No full nameplate census or
@@ -2045,6 +2305,7 @@ function AT.GetGathererFeedChoice()
     -- known ordinary native mode does not provide the Interact feed.
     if enabled() and inWorld then
         if interactNotAlways() or cget("SoftTargetIconGameObject")=="0" then return false end
+        local _,actionable=cvars.feedLimits();if next(actionable) and not lueurConflict() then return false end
     end
     return cvars.objectOpted()==true and not cvars.feedBlocked()
 end
@@ -2056,7 +2317,8 @@ function AT.PrepareGathererEnable()
     if not enabled() or not inWorld or lueurConflict() or AT.db.gathererObjectFeed==false then return end
     -- A fresh explicit Enable click can rearm an opted-in native feed.
     -- A previous explicit feed-off choice still wins, and login never calls this.
-    if interactNotAlways() or cget(cvars.objectFeedSpec[1])=="0" then
+    local _,actionable=cvars.feedLimits()
+    if interactNotAlways() or cget(cvars.objectFeedSpec[1])=="0" or next(actionable) then
         AT.SetGathererObjectFeed(true)
     elseif AT.db.gathererObjectFeed==nil and not nativePreference(cvars[1]) and not nativePreference(cvars.objectFeedSpec) then
         AT.db.gathererObjectFeed=true
@@ -2083,6 +2345,11 @@ function AT.GetGathererFeedStatus()
         return external and "Feed off - check Lueur" or "Native object feed off",false
     end
     if icon~=1 and icon~="1" then return "Native feed unverified",false end
+    local limited,actionable,unknown=cvars.feedLimits()
+    if not ordinary(C_CVar) or provider~=C_CVar or getter~=skillField(provider,"GetCVar") then return "Native feed unverified",false end
+    if next(limited) then return (external~=false or not cvars.objectOpted()) and "Existing native feed limited" or next(actionable) and "Native feed limited" or "Native feed game-limited",false end
+    if not cvars.objectOpted() then return "Existing native plates only",true end
+    if unknown then return "Native feed on; range unverified",true end
     return external~=false and "Feed on - existing plates only" or "Native object feed on",true
 end
 function AT.GetGathererObjectFeed()
@@ -2092,20 +2359,23 @@ end
 function AT.SetGathererObjectFeed(value)
     if not AT.db or type(value)~="boolean" then return end
     local interactOff=value and interactNotAlways()
-    local rearm=value and (cvars.feedBlocked() or interactOff or cget(cvars.objectFeedSpec[1])=="0")
+    local actionable={}
+    if value and not lueurConflict() then local _,r=cvars.feedLimits();actionable=r end
+    local rearm=value and (cvars.feedBlocked() or interactOff or cget(cvars.objectFeedSpec[1])=="0" or next(actionable)~=nil)
     if (cvars.objectOpted()==true)==value and not rearm then return end
     if rearm then
         -- The native value is already back to zero. A stale lease must not
         -- consume the explicit click as a second observation of manual off.
         local ledger=AT.db.gathererCVarRestore
         if type(ledger)=="table" then
-            ledger[cvars.objectFeedSpec[1]]=nil
+            if cget(cvars.objectFeedSpec[1])=="0" then ledger[cvars.objectFeedSpec[1]]=nil end
             if interactOff then ledger.SoftTargetInteract=nil end
         end
     end
     cvars.feedDeferrals=0
     startupLeaseAt=nil;startupRestores={};startupRetried={}
     AT.db.gathererObjectFeed=value
+    cvars.feedOptionRequest=value and next(actionable) and {profile=AT.db,rows=actionable} or nil;cvars.feedRestoreAttempted={}
     AT.db.gathererObjectFeedSawNative=nil
     cvars.objectAttempted=false;cvars.objectRestoreAttempted=false
     if value then
@@ -2117,6 +2387,7 @@ function AT.SetGathererObjectFeed(value)
         cvarNotes[cvars.objectFeedSpec[1]]=nil
         if interactOff then cvarNotes.SoftTargetInteract=nil;started=false;retryBaseline=nil end
     else
+        initialRetry=false;retryDormant=false
         cvars.objectAttempted=true -- permit pending ordinary restore on existing wake
     end
     AT.RefreshGatherer()
@@ -2131,7 +2402,7 @@ end
 function AT.RefreshGatherer(reset)
     if not watch or not AT.db then return end
     professionDirty=true;cvars.objectRestoreAttempted=false
-    if not enabled() then cvars.objectAttempted=false;cvars.feedDeferrals=0 end
+    if not enabled() then cvars.objectAttempted=false;cvars.feedDeferrals=0;cvars.feedOptionRequest=nil end
     if reset then
         sessionPaused=false;pausedNotice=false;initialRetry=false;restorePendingNotice=false;pendingRestore=false
         recoveryCount,recoveryAt,recoveryWindow=0,0,0
@@ -2146,6 +2417,7 @@ function AT.RefreshGatherer(reset)
     end
     syncUpdate(true,reset==true)
     if lueurConflict() then
+        cvars.feedOptionRequest=nil
         -- Use only the native host already exposed. No foreign effect
         -- inspection, icon masking, setting ownership or native CVar write.
         evaluate();return
@@ -2154,7 +2426,7 @@ function AT.RefreshGatherer(reset)
     retryReadiness()
     if not sessionPaused then
         apply()
-        if cvars.objectOpted() or cvars.objectAttempted then cvars.objectFeed() end
+        if cvars.objectOpted() or cvars.objectAttempted or cvars.hasFeedOptionLease() or cvars.feedOptionRequest then cvars.objectFeed() end
         evaluate()
     end
 end
@@ -2185,7 +2457,7 @@ function AT.InitGatherer()
             if not changing and not enabled() and AT.db and AT.db.gathererCVarRestore then restore() end
             if not changing and AT.RefreshGathererFeedStatus and ordinary(unit) and type(unit)=="string" then
                 local key=unit:lower()
-                if key=="softtargetinteract" or key=="softtargeticongameobject" then AT.RefreshGathererFeedStatus() end
+                if key=="softtargetinteract" or key=="softtargeticongameobject" or key=="softtargetinteractrange" or key=="softtargetinteractarc" or key=="softtargetinteractonlyinrange" or key=="nameplategameobjectmaxdistance" then AT.RefreshGathererFeedStatus() end
             end
             return
         elseif event=="PLAYER_LOGOUT" then
@@ -2205,6 +2477,8 @@ function AT.InitGatherer()
         elseif event=="PLAYER_SOFT_INTERACT_CHANGED" then
             -- The native event itself is sufficient. Do not inspect or
             -- compare the potentially secret target-change payloads.
+            local previous=world.receipt
+            if previous then world.pendingSoft={plate=previous.plate,unit=previous.unit,token=previous.token} end
             world.epoch=(world.epoch or 0)+1
             world.retarget=true
             if world.censusDone and not world.censusPositive then world.censusRearm=true end
