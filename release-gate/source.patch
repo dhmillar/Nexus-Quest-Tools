@@ -1,221 +1,506 @@
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -8620,6 +8620,7 @@
- 
- local gpsDiagnosticKey={}
- function AT.GetQuestRouteStatus(key,diagnostic)
-+    if padOpenWake.taxiPaused then return "not_walking",nil,"Taxi flight: route planning paused" end
-     if key~=gpsDiagnosticKey then diagnostic=nil end
-     local m=scopeWaypoint and metaFor(statusQuest) or metadata and metadata.quest==statusQuest and metadata or nil
-     local location=m and (m.recordedArea and selectionSource=="selected" and routeStatus=="routed"
-@@ -8953,7 +8954,7 @@
-     return visible==r.visible and finite(now) and now>=r.at and now-r.at<(visible and 1.5 or 5)
- end
- refresh=function(periodic,diagnostic)
--    if refreshing or AT.routeInkPair then return end
-+    if refreshing or AT.routeInkPair or padOpenWake.pauseTaxiRoute() then return end
-     watchedSwitch.diag.phase=periodic and "poll" or "event-full"
-     watchedSwitch.diag.guard,watchedSwitch.diag.guardFirst=nil,nil
-     watchedSwitch.diag.bodyState,watchedSwitch.diag.stockState,watchedSwitch.diag.floorState=nil,nil,nil
-@@ -9009,6 +9010,39 @@
-     if AT.ReleaseWorldQuestRouteState then pcall(AT.ReleaseWorldQuestRouteState)
-     elseif AT.HideWorldQuestRoute then pcall(AT.HideWorldQuestRoute)
-     elseif AT.RenderWorldQuestRoute then pcall(AT.RenderWorldQuestRoute,"disabled") end
-+end
-+
-+-- Current Forever: an actual taxi ride is a genuine suspension of walking
-+-- guidance, not an opportunity to plan the next leg from airborne poses.
-+-- Latch only ordinary native true; after boarding do not resume on an
-+-- unavailable/secret/error result. The next ordinary false revalidates
-+-- the live selection from scratch. This is separate from flight timing.
-+function padOpenWake.pauseTaxiRoute()
-+    if not padOpenWake.taxiBuild() or not wantRoute() and not padOpenWake.taxiPaused then return false end
-+    local taxi=call(UnitOnTaxi,"player")
-+    if not ordinary(taxi) or taxi~=true and taxi~=false then
-+        return padOpenWake.taxiPaused==true
+--- a/NQT/PartyProgress.lua
++++ b/NQT/PartyProgress.lua
+@@ -1498,8 +1498,35 @@
+         if eq(h,true) and eq(i,true) and eq(call(IsInRaid,home),false)
+             and eq(call(IsInRaid,instance),false) then
+             local n,a,b=call(GetNumSubgroupMembers),call(GetNumSubgroupMembers,home),call(GetNumSubgroupMembers,instance)
+-            if id(n) and id(a) and id(b) and a<n and n==b and n<=4 then
+-                return "INSTANCE_CHAT",instance,true
++            if id(n) and id(a) and id(b) and n==b and n<=4 then
++                if a<n then return "INSTANCE_CHAT",instance,true end
++                -- Equal-sized groups can have different members. A count
++                -- tie is not proof that active party tokens belong to home.
++                -- Preserve PARTY for an identical audience; use instance
++                -- only when every ordinary active GUID belongs to instance
++                -- and at least one is positively not in the home party.
++                if a==n and is(C_PartyInfo,"table") and is(UnitGUID,"function") then
++                    local api,readGUID=C_PartyInfo,UnitGUID
++                    local member=field(api,"IsGUIDInGroup")
++                    local different,valid=false,is(member,"function")
++                    local seen={}
++                    for index=0,n do
++                        if not valid then break end
++                        local guid=call(readGUID,index==0 and "player" or "party"..index)
++                        if not is(guid,"string") or not guid:match("^Player%-[%w%-]+$") or seen[guid]
++                            or not eq(call(member,guid,instance),true) then valid=false;break end
++                        seen[guid]=true
++                        local inHome=call(member,guid,home)
++                        if eq(inHome,false) and index>0 then different=true
++                        elseif not eq(inHome,true) then valid=false;break end
++                    end
++                    if valid and different and ordinary(C_PartyInfo) and rawequal(C_PartyInfo,api)
++                        and rawequal(field(api,"IsGUIDInGroup"),member) and rawequal(UnitGUID,readGUID)
++                        and eq(call(IsInGroup,home),true) and eq(call(IsInGroup,instance),true)
++                        and eq(call(IsInRaid,home),false) and eq(call(IsInRaid,instance),false)
++                        and eq(call(GetNumSubgroupMembers,home),n) and eq(call(GetNumSubgroupMembers,instance),n)
++                        and eq(call(GetNumSubgroupMembers),n) then return "INSTANCE_CHAT",instance,true end
++                end
+             end
+         end
+         if eq(h,true) and (eq(i,false) or eq(i,true)) and eq(call(IsInRaid,home),false) then return "PARTY",home,i==true end
+@@ -1676,6 +1703,18 @@
+     -- observed, ordinary baseline and already queued permitted messages
+     -- can survive a temporary restriction with the exact same party.
+     -- Do not read quest progress or originate messages while paused.
++    local function notePausedAcceptance(qid)
++        if not paused or unknownPause then return end
++        if paused==true then
++            local now=call(GetTime)
++            paused={at=number(now) and now or nil,proof=sessionProof,ids={},count=0}
++        end
++        local quiet=paused.paidQuiet
++        if not quiet then quiet={count=0,ids={}};paused.paidQuiet=quiet end
++        if quiet.ids[qid] then return end
++        if quiet.count>=32 then quiet.overflow=true;return end
++        quiet.count=quiet.count+1;quiet.ids[qid]=true
 +    end
-+    if not taxi then
-+        local was=padOpenWake.taxiPaused==true
-+        padOpenWake.taxiPaused=nil
-+        return false,was
-+    end
-+    if not padOpenWake.taxiPaused then
-+        padOpenWake.taxiPaused=true
-+        if padOpenWake.discardTaxiEvents then padOpenWake.discardTaxiEvents() end
-+        padOpenWake.combatCanvas=nil
-+        local pending=autoPaintPending
-+        autoPaintPending=nil
-+        if pending then call(pending.discard) end
-+        if padOpenWake.clear then padOpenWake.clear() end
-+        call(AT.CancelIntegratedTransit)
-+        -- Genuine transport scope retirement, once per ride. In particular,
-+        -- cancel pending cooperative terrain work before releasing caches.
-+        stopRoute("taxi boarding")
-+        routeStatus="not_walking"
-+    end
-+    return true
- end
- 
- -- Only the exact current signed ordinary route/owner receipt may
-@@ -9219,7 +9253,7 @@
- local function routeDelay()
-     -- Lightweight positive taxi-state/landing check; the full walking
-     -- renderer is not needed on every in-flight tick.
--    if padOpenWake.taxiIdle then return .5 end
-+    if padOpenWake.taxiPaused or padOpenWake.taxiIdle then return .5 end
-     if painted and painted.recheckProjection then return minimapPeriod end
-     -- Detached prior display is never a current fast-trim receipt.
-     -- Keep the same normal pending-solve cadence as a hidden old route.
-@@ -9679,6 +9713,7 @@
- end
- 
- local function pulseRoute()
-+    if padOpenWake.pauseTaxiRoute() then return end
-     if painted then painted.recheckProjection=nil end
-     if padOpenWake.taxiIdleCurrent() then return end
-     -- A native selection event may have a proved replacement queued for
-@@ -9742,6 +9777,7 @@
- local function tick(_,dt)
-     if not wantRoute() then AT.RefreshQuestRoute();return end
-     elapsed=elapsed+dt
-+    if elapsed>=(padOpenWake.taxiPaused and .5 or minimapPeriod) and padOpenWake.pauseTaxiRoute() then elapsed=0;return end
-     -- An empty destination needs only inexpensive, infrequent reconciliation
-     -- for third-party pins; native selections wake immediately on events.
-     if elapsed<routeDelay() then return end
-@@ -9812,8 +9848,10 @@
-             else call(observer.UnregisterEvent,observer,routeEvents[i]) end
+     local function pause(logEvent,bagEvent)
+         diagnostic.flow="paused"
+         local live=rosterIdentity()
+@@ -1767,6 +1806,7 @@
+         end
+         scanPending,scanFallbackAt=nil,nil
+         for qid,ticket in pairs(accepting) do
++            notePausedAcceptance(qid)
+             local state=prior[qid]
+             -- A quiet-only receipt cannot carry the old party's evidence.
+             -- A known baseline since re-established in this same validated
+@@ -1804,6 +1844,8 @@
+     end
+     local function paidCurrent(proof,maxAge)
+         if proof and proof.logExit and (proof.source~=sessionProof or not sameProof(proof.source)) then return false end
++        if proof and (proof.nativePaidEvent or proof.lateReadyPaid)
++            and (proof.source~=sessionProof or not sameProof(proof.source)) then return false end
+         local reader=GetTime
+         if not (proof and type(rosterKey)=="string" and proof.roster==rosterKey
+             and rawequal(proof.settings,AT.db) and rawequal(proof.character,AT.char)
+@@ -1965,7 +2007,8 @@
+     end
+     -- A rate-limited message belongs to one acceptance of one quest.
+     -- Keep the current send window and the order of all other quests.
+-    local function retireQuest(qid,rowsOnly)
++    local function retireQuest(qid,rowsOnly,pausedAccepted)
++        if pausedAccepted then notePausedAcceptance(qid) end
+         local pendingWhole
+         clearObjectiveRetry(qid)
+         for i=#queue,1,-1 do
+@@ -1992,18 +2035,53 @@
+         end
+         return pendingWhole
+     end
+-    local function knownPaidWitness(qid)
++    local function knownPaidWitness(qid,xp,money)
+         local state=prior[qid]
+         local queued
+         for _,entry in ipairs(queue) do
+             if entry.qid==qid and entry.whole then queued=entry;break end
+         end
+-        if not (queued or state and state.readyKnown==false and not state.completed
+-            and (not accepting[qid] or acceptedCurrent(accepting[qid]))) then return end
++        local nativePaidEvent
++        local source=sessionProof
++        -- A live first-Ready was silent, but its ordinary held receipt can
++        -- identify this unannounced quest for a later native paid event.
++        -- No quest API read while native chat is restricted.
++        local function lateCurrent()
++            return state and state.lateReady==true and state.completed==true
++                and prior[qid]==state and not accepting[qid]
++                and (not departed[qid] or departed[qid]=="removed")
++                and active and source and sessionProof==source and sameProof(source)
++                and rawequal(sessionSettings,AT.db) and rawequal(sessionChar,AT.char)
++                and type(rosterKey)=="string" and rosterIdentity()==rosterKey
++                and partySession() and prior[qid]==state and not accepting[qid]
++                and (not departed[qid] or departed[qid]=="removed")
++        end
++        local lateReadyPaid=lateCurrent() and true or nil
++        if not (queued or lateReadyPaid or state and state.readyKnown==false and not state.completed
++            and (not accepting[qid] or acceptedCurrent(accepting[qid]))) then
++            -- A collapsed or unwatched quest may have no prior held-row
++            -- receipt. QUEST_TURNED_IN is a synchronous ordinary paid
++            -- witness, not a quest query. Use only the exact same paused
++            -- audience, with a positive native reward and unchanged
++            -- source; never revive an acceptance/removal/ready receipt.
++            local quiet=type(paused)=="table" and paused.paidQuiet
++            if state or not paused or unknownPause or accepting[qid] or departed[qid]
++                or quiet and (quiet.overflow or quiet.ids[qid])
++                or not id(qid) or not number(xp) or xp%1~=0 or not number(money) or money%1~=0
++                or xp==0 and money==0 or not active or type(rosterKey)~="string"
++                or not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char)
++                or not sessionProof or not sameProof(sessionProof) or rosterIdentity()~=rosterKey
++                or not partySession() or outgoingOpen() then return end
++            nativePaidEvent=true
++        end
+         local now=call(GetTime)
+         if number(now) and type(rosterKey)=="string" and rosterIdentity()==rosterKey and is(GetTime,"function") then
++            if nativePaidEvent and (not active or not paused or unknownPause or prior[qid] or accepting[qid]
++                or departed[qid] or not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char)
++                or not sameProof(sessionProof) or rosterIdentity()~=rosterKey or outgoingOpen()) then return end
++            if lateReadyPaid and not lateCurrent() then return end
+             return {title=state and state.title,roster=rosterKey,at=now,clock=GetTime,settings=AT.db,character=AT.char,
+-                finalText=queued and exitDetail(qid,queued),source=sessionProof}
++                finalText=queued and exitDetail(qid,queued),source=sessionProof,nativePaidEvent=nativePaidEvent,lateReadyPaid=lateReadyPaid}
          end
      end
--    swNotice.subscribe(active)
--    watchedSwitch.subscribe(active)
-+    if not padOpenWake.taxiPaused then
-+        swNotice.subscribe(active)
-+        watchedSwitch.subscribe(active)
+     local function rememberRemoved(qid,proof)
+@@ -2520,7 +2598,15 @@
+         end
+         local newComplete=complete and state and state.readyKnown==false and not state.completed
+         if guard and state then return end -- a newer native event already owns this quest
+-        if not state then state={rows={}};if not guard then prior[qid]=state end end
++        if not state then
++            state={rows={}}
++            -- A held quest under a collapsed, unwatched header can first
++            -- be discovered already Ready on a later live progress wake.
++            -- Do not invent a Ready transition, but don't let this silent
++            -- first observation suppress its independently paid event.
++            if allow and not guard and not quiet and complete and eq(held,true) then state.lateReady=true end
++            if not guard then prior[qid]=state end
++        end
+         state.title=title or state.title
+         -- A quiet acceptance timer can see the last kill before the
+         -- native progress event. Do not consume an already proven held
+@@ -2925,6 +3011,12 @@
+                                 rememberRemoved(qid,witness)
+                             end
+                         end
++                        if state and state.lateReady then
++                            -- Preserve only the exact same-audience receipt if
++                            -- a normal log exit precedes a gated paid event.
++                            local witness=knownPaidWitness(qid)
++                            if witness and witness.lateReadyPaid and prior[qid]==state then rememberRemoved(qid,witness) end
++                        end
+                         local pending=retireQuest(qid,true)
+                         prior[qid]=nil
+                         if state and state.completed then
+@@ -2933,7 +3025,10 @@
+                             if pending then
+                                 prior[qid]={rows={},completed=true,readyKnown=true,title=state.title}
+                             else
+-                                departed[qid]="removed-complete"
++                                -- A silent live first-Ready is not a sent
++                                -- completion. The independently paid event
++                                -- still owns its native fallback if it arrives.
++                                departed[qid]=state.lateReady and "removed" or "removed-complete"
+                             end
+                         end
+                     elseif type(rosterKey)~="string" or rosterIdentity()~=rosterKey then prior[qid]=nil end
+@@ -2982,29 +3077,51 @@
+     -- baseline, but let the original pacing timer finish exact unsent
+     -- objective credits if the new held log confirms them independently.
+     local transfer
+-    -- A short same-party loading transition can supersede an untracked
+-    -- log wake before its scan runs. Reconcile only exact held row changes
+-    -- against the new silent baseline. Never carry a timer or an old send.
+-    local function pendingLogEntry(ticket)
+-        local old,key,proof,quiet=prior,rosterKey,sessionProof,accepting
++    -- Carry only an unannounced late-discovered Ready flag through an
++    -- ordinary same-party loading screen. Never carry old quest data,
++    -- a completion credit, a message, or an initial/reload baseline.
++    local function loadingLateReady()
++        local old,key,proof=prior,rosterKey,sessionProof
+         local settings,character=sessionSettings,sessionChar
+-        local at=call(GetTime)
+-        local function eligible()
+-            return active and type(key)=="string" and rosterKey==key and sameProof(proof)
++        local function current()
++            return active and not paused and not unknownPause and prior==old and rosterKey==key
++                and type(key)=="string" and proof and sessionProof==proof and sameProof(proof)
++                and rawequal(settings,AT.db) and rawequal(character,AT.char)
+                 and partyChat() and rosterIdentity()==key and partyChat()
+-                and rawequal(settings,AT.db) and rawequal(character,AT.char) and transfer==ticket
++                and prior==old and rosterKey==key and sessionProof==proof
+         end
+-        transfer=ticket
+-        -- An empty queue can still have a spacing timer for a previous
+-        -- send. Carry only its absolute deadline, never a message or callback.
+-        local pacing=sendPending
+-        local keep=number(at) and number(ticket.started) and at>=ticket.started
+-            and (not pacing or number(pacing.started) and at>=pacing.started)
+-            and at-ticket.started<=ticket.delay and eligible() and scanPending==ticket
+-            and sendPending==pacing and not queue[1] and not sendBlocked
+-        AT.RefreshRankQuestAnnouncements()
+-        if not keep or not eligible() or sendPending or sendBlocked or queue[1] then return end
+-        if pacing then sendBlocked=pacing.started+pacing.delay end
++        if not current() then return end
++        local ids,count={},0
++        for q,state in pairs(old) do
++            if count>=512 then break end
++            if id(q) and state.lateReady==true and state.completed==true and state.readyKnown==true
++                and not departed[q] and not accepting[q] then ids[q]=true;count=count+1 end
++        end
++        if count>0 and current() then return {ids=ids,key=key,proof=proof,settings=settings,character=character} end
 +    end
-     local controls=enabled() and true or false
-     if controlEvents~=controls then
-         controlEvents=controls
-@@ -10732,6 +10770,7 @@
-     if not installed.show then
-         installed.show=pcall(map.HookScript,map,"OnShow",function(self)
-         if not rawequal(self,map) or not rawequal(map,WorldMapFrame) or not enabled() then return end
-+        if padOpenWake.pauseTaxiRoute() then return end
-         call(AT.InvalidateStitchedQuestClickLease,map)
-         -- OpenMap can close and reopen between route polls. The map's
-         -- own entry point still has to reproject from its live atlas.
-@@ -10759,6 +10798,7 @@
-                 local current=call(padOpenWake.readMember,map,"OnMapChanged")
-                 if not ordinary(current) or type(current)~="function"
-                     or not rawequal(current,installed.chartSignature[1]) then return end
-+                if padOpenWake.pauseTaxiRoute() then return end
-                 if rawequal(self,map) then
-                     call(AT.InvalidateStitchedQuestClickLease,map)
-                     -- Drop only the old native overlay. The normal refresh
-@@ -10812,6 +10852,7 @@
-         if not installed.hide and type(AT.ClearClippedStitchedPin)=="function" then
-             installed.hide=pcall(map.HookScript,map,"OnHide",function(self)
-             if not rawequal(self,map) or not rawequal(map,WorldMapFrame) then return end
-+            if padOpenWake.pauseTaxiRoute() then return end
-             call(AT.InvalidateStitchedQuestClickLease,map)
-             call(AT.InvalidateStockRouteReturn,map)
-             call(AT.ParkClosedRouteBank,map)
-@@ -10886,6 +10927,7 @@
- -- Walking finishes cooperatively. Give the exact current job one shared
- -- minimap/world-map repaint instead of waiting for an unrelated poll.
- function AT.QueueCurrentAutoQuestPaint(path,stillCurrent,discard,verifyScopedPaint)
-+    if padOpenWake.pauseTaxiRoute() then call(discard);return end
-     if not (observer and wantRoute() and type(stillCurrent)=="function"
-         and type(path)=="table" and C_Timer and type(C_Timer.After)=="function") then call(discard);return end
-     if autoPaintPending then
-@@ -10897,7 +10939,7 @@
-     local pending={valid=stillCurrent,path=path,discard=discard,verifyScopedPaint=verifyScopedPaint==true}
-     autoPaintPending=pending
-     local ok=pcall(C_Timer.After,0,function()
--        if autoPaintPending~=pending then return end
-+        if autoPaintPending~=pending or padOpenWake.pauseTaxiRoute() then return end
-         autoPaintPending=nil
-         if mapRoute and mapRoute.path==pending.path then return end
-         if not refreshing and wantRoute() and call(InCombatLockdown)~=true and call(pending.valid)==true then
-@@ -10927,6 +10969,10 @@
- 
- function AT.RefreshQuestRoute(key,diagnostic)
-     if key~=gpsDiagnosticKey then diagnostic=nil end
-+    if observer and padOpenWake.pauseTaxiRoute() then
-+        if routePolling~=(not not wantRoute()) then updateObserver() end
-+        return
++    local function restoreLoadingLateReady(witness,transaction)
++        if not witness then return end
++        local fresh=prior
++        local function current(q,state)
++            return active and not paused and not unknownPause and transfer==transaction and prior==fresh
++                and prior[q]==state and not departed[q] and not accepting[q]
++                and rosterKey==witness.key and rawequal(witness.settings,AT.db)
++                and rawequal(witness.character,AT.char) and sameProof(witness.proof)
++                and partyChat() and rosterIdentity()==witness.key and partyChat()
++                and transfer==transaction and prior==fresh and prior[q]==state
++                and not departed[q] and not accepting[q]
++        end
++        for q in pairs(witness.ids) do
++            local state=fresh[q]
++            if state and state.completed==true and state.readyKnown==true and current(q,state)
++                and eq(call(Q.IsOnQuest,q),true) and current(q,state)
++                and observedReady(q,function()return current(q,state) end)==true and current(q,state)
++                and eq(call(Q.IsOnQuest,q),true) and current(q,state) then
++                state.lateReady=true
++            end
++        end
 +    end
-     if AT.InitFlightRoutes then AT.InitFlightRoutes() end
-     if not observer then return end
-     hookMap()
-@@ -11258,7 +11304,7 @@
-             and call(AT.GetWorldRouteDisplayStatus)=="walking path (OpenMap)" then
-             local ticket={}
-             local function checkCanvas()
--                if padOpenWake.combatCanvas~=ticket then return end
-+                if padOpenWake.combatCanvas~=ticket or padOpenWake.pauseTaxiRoute() then return end
-                 padOpenWake.combatCanvas=nil
-                 if routePolling and wantRoute() and call(AT.IsStitchedCombatCanvasPending)==true then
-                     AT.RefreshQuestRoute()
-@@ -11268,7 +11314,22 @@
-             if not pcall(C_Timer.After,0,checkCanvas) then padOpenWake.combatCanvas=nil end
++    local function loadingLogCredits(owner,old,quiet,eligible,logTicket,oldProof)
+         local fresh,entries,earned=prior,queue,{}
+         for q,state in pairs(fresh) do
+             local before=old[q]
+@@ -3013,7 +3130,7 @@
+                 local list
+                 if state.completed then
+                     if not eligible() or fresh~=prior or entries~=queue then return end
+-                    if eq(call(Q.IsOnQuest,q),true) and partyChat() and transfer==ticket then
++                    if eq(call(Q.IsOnQuest,q),true) and partyChat() and transfer==owner then
+                         list=call(Q.GetQuestObjectives,q)
+                     end
+                 end
+@@ -3032,57 +3149,153 @@
+                     if not eligible() or not eq(call(Q.IsOnQuest,q),true) then return end
+                     last.whole=state.completed
+                 end
++            elseif before and not quiet[q] and not before.inertProof and not before.completed
++                and before.readyKnown==false and not next(before.rows) and not accepting[q] and not departed[q]
++                and oldProof and before.exitSource==oldProof and logTicket and logTicket.playerLog==true
++                and state.completed and state.readyKnown==true then
++                local function current()
++                    return eligible() and sameProof(oldProof) and fresh==prior and entries==queue
++                        and prior[q]==state and not departed[q] and not accepting[q] and partyChat()
++                end
++                if current() and eq(call(Q.IsOnQuest,q),true) and current()
++                    and observedReady(q,current)==true and current()
++                    and eq(call(Q.IsOnQuest,q),true) and current() then
++                    earned[#earned+1]={qid=q,state=state,whole=true}
++                end
+             end
+         end
+         if not earned[1] or not eligible() or fresh~=prior or entries~=queue then return end
+         for _,item in ipairs(earned) do
+-            if transfer~=ticket or fresh~=prior or entries~=queue then return end
++            if transfer~=owner or fresh~=prior or entries~=queue then return end
+             local r=item.row
+             if item.whole then finalMessage(item.qid,item.state,r,item.index)
+             else objectiveCompleteMessage(item.qid,item.state,r.kind,r.total,r.label,item.index) end
+         end
+-        if transfer==ticket and fresh==prior and entries==queue then sendNext() end
++        return transfer==owner and fresh==prior and entries==queue
+     end
+-    local function enterWorld()
++    -- A short same-party loading transition can supersede an untracked
++    -- log wake before its scan runs. Reconcile only exact held row changes
++    -- against the new silent baseline. Never carry a timer or an old send.
++    local function pendingLogEntry(ticket)
++        local lateReady=loadingLateReady()
++        local old,key,proof,quiet=prior,rosterKey,sessionProof,accepting
++        local settings,character=sessionSettings,sessionChar
++        local at=call(GetTime)
++        local function eligible()
++            return active and type(key)=="string" and rosterKey==key and sameProof(proof)
++                and partyChat() and rosterIdentity()==key and partyChat()
++                and rawequal(settings,AT.db) and rawequal(character,AT.char) and transfer==ticket
++        end
++        transfer=ticket
++        -- An empty queue can still have a spacing timer for a previous
++        -- send. Carry only its absolute deadline, never a message or callback.
++        local pacing=sendPending
++        local keep=number(at) and number(ticket.started) and at>=ticket.started
++            and (not pacing or number(pacing.started) and at>=pacing.started)
++            and at-ticket.started<=(ticket.playerLog==true and 120 or ticket.delay) and eligible() and scanPending==ticket
++            and sendPending==pacing and not queue[1] and not sendBlocked
++        AT.RefreshRankQuestAnnouncements()
++        restoreLoadingLateReady(lateReady,ticket)
++        if not keep or not eligible() or sendPending or sendBlocked or queue[1] then return end
++        if pacing then sendBlocked=pacing.started+pacing.delay end
++        if loadingLogCredits(ticket,old,quiet,eligible,ticket,proof) then sendNext() end
++    end
++    local function enterWorld(carryLateReady)
++        local lateReady=carryLateReady and loadingLateReady() or nil
+         local resume={}
+         transfer=resume
+-        local pending,old,key,proof=sendPending,queue,rosterKey,sessionProof
++        local pending,old,key,proof,oldDeparted=sendPending,queue,rosterKey,sessionProof,departed
+         local settings,character=sessionSettings,sessionChar
++        local logTicket,oldPrior,oldQuiet=scanPending,prior,accepting
+         local at=call(GetTime)
+         local keep=pending and old[1] and number(pending.started) and number(at)
+-            and at>=pending.started and at-pending.started<=pending.delay+.6
++            and number(pending.delay) and at>=pending.started and at-pending.started<=120
+             and type(key)=="string" and sameProof(proof) and rosterIdentity()==key
+             and partyChat() and queue==old and sendPending==pending
++        local keepLog=keep and logTicket and logTicket.logWake and number(logTicket.started)
++            and at>=logTicket.started and at-logTicket.started<=(logTicket.playerLog==true and 120 or logTicket.delay) and scanPending==logTicket
+         AT.RefreshRankQuestAnnouncements()
++        restoreLoadingLateReady(lateReady,resume)
+         if transfer~=resume or not keep or not active or rosterKey~=key or not sameProof(proof)
+             or not rawequal(settings,AT.db) or not rawequal(character,AT.char)
+             or queue[1] or sendPending or not partyChat() then return end
+         local fresh=queue
+-        for i=1,math.min(#old,12) do
++        local retainedPaid={}
++        -- The existing queue may contain more than twelve independent whole
++        -- notices; the objective aggregation threshold is not a paid cap.
++        for i=1,math.min(#old,512) do
+             if transfer~=resume or fresh~=queue or sendPending or fresh[1] then return end
+             local entry=old[i]
+             local q,credit=entry.qid,entry.credit
+             local state=prior[q]
+-            if credit and state and not departed[q] and not accepting[q]
+-                and (not entry.whole or state.completed) and eq(call(Q.IsOnQuest,q),true)
+-                and partyChat() and rosterIdentity()==key and sameProof(proof) then
+-                local row=state.rows[entry.index]
+-                local verified=row and row.completed and row.kind==credit.kind
+-                    and row.total==credit.total and row.label==credit.label
+-                if state.completed then
+-                    local current=field(call(Q.GetQuestObjectives,q),entry.index)
+-                    local count=field(current,"numFulfilled")
+-                    verified=field(current,"finished")==true and field(current,"type")==credit.kind
+-                        and field(current,"numRequired")==credit.total and objectiveLabel(current)==credit.label
+-                        and number(count) and count%1==0 and count>=credit.total
++            local wholeOnly=entry.whole and not credit and not entry.paid and is(entry.message,"string")
++            local function current()
++                return active and transfer==resume and fresh==queue and not sendPending and not fresh[1]
++                    and rosterKey==key and prior[q]==state and not departed[q] and not accepting[q]
++                    and rawequal(settings,AT.db) and rawequal(character,AT.char)
++                    and partyChat() and rosterIdentity()==key and sameProof(proof) and partyChat()
++            end
++            local paid=entry.whole and id(q) and oldDeparted[q]=="turned-in"
++            if paid and current() and eq(call(Q.IsOnQuest,q),false) and current() then
++                local carried=entry
++                if entry.paid then
++                    carried=nil
++                    local receipt,newProof=entry.paid,sessionProof
++                    -- Refresh established a new quiet proof table for the
++                    -- same audience. Only a paid receipt owned by the exact
++                    -- prior proof, with both unchanged native readers, can
++                    -- follow that new proof. Copy, never mutate the retired
++                    -- queue or renew its original event timestamp/clock.
++                    if receipt.source==proof and newProof and sameProof(proof)
++                        and sameProof(newProof) and current() and sessionProof==newProof then
++                        local witness={}
++                        for k,v in pairs(receipt) do witness[k]=v end
++                        witness.source=newProof
++                        if paidCurrent(witness,120) and current() and sessionProof==newProof then
++                            carried={}
++                            for k,v in pairs(entry) do carried[k]=v end
++                            carried.paid=witness
++                        end
++                    end
+                 end
+-                if verified and prior[q]==state then resume[#resume+1]=entry end
++                if carried and current() then resume[#resume+1]=carried;retainedPaid[q]=true end
++            elseif (credit or wholeOnly) and state and (not entry.whole or state.completed)
++                and current() and eq(call(Q.IsOnQuest,q),true) and current() then
++                local verified
++                if wholeOnly then
++                    verified=state.readyKnown==true and observedReady(q,current)==true
++                else
++                    local row=state.rows[entry.index]
++                    verified=row and row.completed and row.kind==credit.kind and row.total==credit.total and row.label==credit.label
++                    if state.completed then
++                        local rowNow=field(call(Q.GetQuestObjectives,q),entry.index)
++                        local count=field(rowNow,"numFulfilled")
++                        verified=field(rowNow,"finished")==true and field(rowNow,"type")==credit.kind
++                            and field(rowNow,"numRequired")==credit.total and objectiveLabel(rowNow)==credit.label
++                            and number(count) and count%1==0 and count>=credit.total
++                    end
++                end
++                if verified and current() and eq(call(Q.IsOnQuest,q),true) and current() then resume[#resume+1]=entry end
+             end
+         end
+-        if resume[1] and active and partyChat() and sameProof(proof) and rosterIdentity()==key
++        if (resume[1] or keepLog) and active and partyChat() and sameProof(proof) and rosterIdentity()==key
+             and rawequal(settings,AT.db) and rawequal(character,AT.char) and rosterKey==key
+             and transfer==resume and queue==fresh and not fresh[1] and not sendPending then
+             queue,sendPending=resume,pending
++            for q in pairs(retainedPaid) do departed[q]="turned-in" end
++            if keepLog then
++                local function eligible()
++                    return active and transfer==resume and queue==resume and sendPending==pending
++                        and rosterKey==key and sameProof(proof) and partyChat() and rosterIdentity()==key
++                        and partyChat() and rawequal(settings,AT.db) and rawequal(character,AT.char)
++                end
++                if loadingLogCredits(resume,oldPrior,oldQuiet,eligible,logTicket,proof) then sendNext() end
++            end
++            local now=call(GetTime)
++            if transfer==resume and queue==resume and sendPending==pending
++                and number(now) and now>=pending.started+pending.delay then
++                sendPending=nil;sendNext()
++            end
          end
      end
-+    selectedTaxiEvents.pauseTaxi=padOpenWake.pauseTaxiRoute
-+    function padOpenWake.discardTaxiEvents()
-+        eventPending=nil
-+        nativeChanged,nativePathUpdated,warmPath,normalEvent,positionWake,movingReady,firstReady,visibleReady,visiblePacket,questWaypoint=nil,nil,nil,nil,nil,nil,nil,nil,nil,nil
-+        interiorWake,manualWake,selectedEndpointWake,indoorPinWake,manualChartWake,otherNormalEvent,vehicleExitWake,vehicleChartWake=nil,nil,nil,nil,nil,nil,nil,nil
-+        selectedTaxiEvents.withNativePinPlacement,selectedTaxiEvents.sw.pending=nil,nil
-+        selectedTaxiEvents.sampling,selectedTaxiEvents.samplingAt,selectedTaxiEvents.readyRole,selectedTaxiEvents.nativePinSettlement,selectedTaxiEvents.recheck=nil,nil,nil,nil,nil
-+        selectedTaxiEvents.notice,selectedTaxiEvents.conflict,selectedTaxiEvents.settled,selectedTaxiEvents.mixedSwitch=nil,nil,nil,nil
-+        selectedTaxiEvents.questSwitch,selectedTaxiEvents.switchBlocked,selectedTaxiEvents.chartSwitch,selectedTaxiEvents.chartSwitchBlocked=nil,nil,nil,nil
-+        selectedTaxiEvents.manualNotice,selectedTaxiEvents.manualNoticeBlocked=nil,nil
-+        selectedTaxiEvents.watch.readyItemPending,selectedTaxiEvents.watch.pinClear=nil,nil
-+    end
-     local function onEvent(_,event,questID,nextMap)
-+        local paused,landed=selectedTaxiEvents.pauseTaxi()
-+        if paused then return end
-+        if landed then AT.RefreshQuestRoute();return end
-         if event=="PLAYER_REGEN_DISABLED" then return selectedTaxiEvents.combatEntry() end
-         if event=="ZONE_CHANGED_NEW_AREA" then call(AT.TrimDungeonCaveCells) end
-         selectedTaxiEvents.watch.diag.event=selectedTaxiEvents.watch.diag.text(event)
-@@ -11590,7 +11651,7 @@
-         local ticket={}
-         eventPending=ticket
-         local function update()
--            if eventPending~=ticket then return end
-+            if eventPending~=ticket or selectedTaxiEvents.pauseTaxi() then return end
-             local placement=selectedTaxiEvents.withNativePinPlacement
-             selectedTaxiEvents.withNativePinPlacement=nil
-             if placement then return selectedTaxiEvents.placed(placement,update) end
-@@ -11817,6 +11878,19 @@
-         if not (C_Timer and type(C_Timer.After)=="function" and pcall(C_Timer.After,0,update)) then update() end
+     -- A same-party roster wake can be the only event after chat reopens.
+@@ -3123,9 +3336,17 @@
      end
-     observer:SetScript("OnEvent",onEvent)
-+    -- Independent control lifecycle: the surveyed/arrival subscribers may
-+    -- deregister the main observer and never own this ordinary taxi wake.
-+    if padOpenWake.taxiBuild() then
-+        local taxiObserver=CreateFrame("Frame")
-+        taxiObserver:RegisterEvent("PLAYER_CONTROL_LOST")
-+        taxiObserver:RegisterEvent("PLAYER_CONTROL_GAINED")
-+        taxiObserver:SetScript("OnEvent",function()
-+            if not wantRoute() and not padOpenWake.taxiPaused then return end
-+            local paused,landed=padOpenWake.pauseTaxiRoute()
-+            if landed and not paused then AT.RefreshQuestRoute() end
-+        end)
-+        padOpenWake.taxiObserver=taxiObserver
-+    end
-     padOpenWake.waitMini,padOpenWake.waitMap=not Minimap,not WorldMapFrame
-     if padOpenWake.waitMini or padOpenWake.waitMap then
-         observer:RegisterEvent("ADDON_LOADED")
+     local function onEvent(_,event,a,b,description,fulfilled,required)
+         if event=="PARTY_MEMBER_ENABLE" or event=="UNIT_CONNECTION" or event=="UNIT_NAME_UPDATE" then
+-            if coldAudience and (event~="UNIT_CONNECTION" or eq(b,true))
++            if (event~="UNIT_CONNECTION" or eq(b,true))
+                 and type(issecretvalue)=="function" and not issecretvalue(a) and type(a)=="string" and (a=="player" or a:match("^party[1-4]$")) then
+-                settleAudience(coldAudience)
++                if coldAudience then
++                    settleAudience(coldAudience)
++                elseif not active and partyChat() then
++                    -- Login can precede removal of the native chat gate.
++                    -- A party-member readiness wake may now be the only
++                    -- ordinary event before the player's next completion.
++                    -- Establish a quiet baseline, never replay a completion.
++                    AT.RefreshRankQuestAnnouncements()
++                end
+             end
+             return
+         end
+@@ -3194,10 +3415,10 @@
+             local qid=event=="QUEST_ACCEPTED" and (id(b) and b or a) or a
+             if active and id(qid) and (event=="QUEST_ACCEPTED" or event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") then
+                 if event=="QUEST_ACCEPTED" then
+-                    retireQuest(qid);removedProof[qid]=nil
++                    retireQuest(qid,nil,true);removedProof[qid]=nil
+                     prior[qid],accepting[qid],departed[qid]=nil,nil,nil
+                 elseif departed[qid]~="turned-in" then
+-                    local proof=knownPaidWitness(qid) or removedProof[qid]
++                    local proof=knownPaidWitness(qid,event=="QUEST_TURNED_IN" and b,description) or removedProof[qid]
+                     local complete=prior[qid] and prior[qid].completed and not proof
+                     retireQuest(qid)
+                     prior[qid],accepting[qid]=nil,nil
+@@ -3234,8 +3455,8 @@
+             transfer=nil
+             return
+         end
+-        if active and event=="PLAYER_ENTERING_WORLD" and eq(a,false) and eq(b,false) and queue[1] and sendPending then
+-            enterWorld()
++        if active and event=="PLAYER_ENTERING_WORLD" and eq(a,false) and eq(b,false) then
++            enterWorld(not resumed)
+             transfer=nil
+             return
+         end
+@@ -3362,7 +3583,8 @@
+                 local removed=removedProof[a]
+                 if removed and (removed.logExit or not paidCurrent(removed,10)) then removed=nil end
+                 local state=prior[a] or removed or {}
+-                if departed[a]~="removed-complete" and not state.completed and (not accepting[a] or state.readyKnown==false and acceptedCurrent(accepting[a])) then
++                if departed[a]~="removed-complete" and (not state.completed or state.lateReady)
++                    and (not accepting[a] or state.readyKnown==false and acceptedCurrent(accepting[a])) then
+                     local entry=announceCompletion(a,state,"Quest complete!",true)
+                     if removed and removed.finalText and removed.source==sessionProof and sameProof(sessionProof) then
+                         entry.message=removed.finalText
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2575
-+## Version: 1.5.2576
+-## Version: 1.5.2576
++## Version: 1.5.2577
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal

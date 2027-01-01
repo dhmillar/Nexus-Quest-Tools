@@ -1,4 +1,4 @@
-# Nexus Quest Tools 1.5.2576
-- Flight paths: pause walking route planning, projection, redraw and pending route work for the entire native taxi ride. Only inexpensive taxi-state checks remain; a confirmed landing revalidates current ground navigation. Walking ink is retired once on genuine transport and no longer repeatedly recalculated in the air.
-- Flight countdown and independent Nexus Quest zone updates are unchanged. Normal ground routing retains the existing 10-yard corridor and validated dual-surface replacement behavior.
-- Offline verification: exact former build performed 90 unnecessary map reads during the modeled taxi sequence. Final route guard passed 22 taxi lifecycle scenarios and all 12 prior physical route regressions on stock/OpenMap. Actual in-game performance remains unverified.
+# Nexus Quest Tools 1.5.2577
+- Quest completion party announcements: correct exact native home/instance party selection, preserve ordinary completion and paid notices during same-party loading and temporary chat restrictions, and recover player-only log events even for quests without objective rows.
+- Respect the original quest acceptance and already-ready baseline suppression, verified roster, native restrictions, one-second pacing, no resends of attempted chat, and exact deduplication. No protected API workaround and no changes to routing, gathering, flight timers, or other runtime modules.
+- Offline validation: all five independent final candidate passes green; portable staged suite 105/105 scenario groups, including 80 whole-quest notices in 20 mixed lifecycle cycles. Live delivery remains unconfirmed.
