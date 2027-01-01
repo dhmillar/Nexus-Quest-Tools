@@ -1,0 +1,50 @@
+MERGED HUD nqt-riverglades-zone-v3-2605/tests/native.lua
+MERGED HUD nqt-riverglades-zone2605/tests/render.lua
+MERGED HUD nqt-riverglades-zone2605/tests/search.lua
+MERGED HUD 44/44 exact current unchanged QuestHUD native/render/search
+GREEN	foreign-global-positive-local-work	93786	destination	2548	raw	1432	verified	2548
+GREEN	foreign-global-positive-local-work	93787	destination	2548	raw	1432	verified	2548
+GREEN	foreign-global-positive-local-work	93788	destination	2548	raw	1432	verified	2548
+GREEN	foreign-global-positive-local-work	95121	destination	2548	raw	1432	verified	2548
+GREEN	foreign-global-positive-local-work	95951	destination	2548	raw	1432	verified	2548
+GREEN	foreign-global-positive-local-work	96104	destination	2548	raw	1432	verified	2548
+GREEN	foreign-global-positive-local-work	96107	destination	2548	raw	1432	verified	2548
+GREEN	faction-alternate-no-exact-objective-spots	95984	destination	1432	raw	1432	verified	nil
+GREEN	missing-global-local-work	93787	destination	2548	raw	nil	verified	2548
+GREEN	one-finished-one-pending	95121	destination	2548	raw	1432	verified	2548
+GREEN	event-explicit-local-POI	96067	destination	2548	raw	1432	verified	2548
+GREEN	event-without-local-proof	96067	destination	1432	raw	1432	verified	nil
+GREEN	event-opaque-transition-no-local-proof	96067	destination	1432	raw	1432	verified	nil
+GREEN	event-opaque-start-no-local-proof	96067	destination	1432	raw	1432	verified	nil
+GREEN	event-opaque-map-no-local-proof	96067	destination	1432	raw	1432	verified	nil
+GREEN	event-ordinary-false-flags-local	96067	destination	2548	raw	1432	verified	2548
+GREEN	event-local-scoped-native-chart	96067	destination	2548	raw	1432	verified	2548
+GREEN	event-opaque-scoped-point	96067	destination	1432	raw	1432	verified	nil
+GREEN	event-uncorroborated-scoped-other-native-chart	96067	destination	1432	raw	1432	verified	nil
+GREEN	legitimate-cross-zone	95322	destination	1434	raw	1434	verified	nil
+GREEN	actual-Loch-Modan	2039	destination	1432	raw	1432	verified	nil
+GREEN	ready-handin-native-destination	93787	destination	1432	raw	1432	verified	nil
+GREEN	identity-title-conflict	93787	destination	1432	raw	1432	verified	nil
+GREEN	identity-item-conflict	93787	destination	1432	raw	1432	verified	nil
+GREEN	objective-count-conflict	93787	destination	1432	raw	1432	verified	nil
+GREEN	opaque-progress	93787	destination	1432	raw	1432	verified	nil
+GREEN	wrong-faction-giver	93787	destination	1432	raw	1432	verified	nil
+GREEN	different-native-build	93787	destination	1432	raw	1432	verified	nil
+GREEN	legacy-bulk-share-not-reclassified	93787	destination	1432	raw	1432	verified	nil
+GREEN	all-objectives-complete-before-ready	95121	destination	1432	raw	1432	verified	nil
+GREEN	already-correct-native-no-override	93787	destination	2548	raw	2548	verified	nil
+TOTAL	31	31
+HUD	[36] Food for the Taking		false	Riverglades	true
+SEARCH	93786	16591	Riverglades	2548
+SEARCH	93787	16591	Riverglades	2548
+SEARCH	93788	16591	Riverglades	2548
+SEARCH	95121	16591	Riverglades	2548
+SEARCH	95951	16591	Riverglades	2548
+SEARCH	96104	16591	Riverglades	2548
+SEARCH	96107	16591	Riverglades	2548
+SEARCH	96067	16591	Riverglades	2548
+SEARCH	95984	16591	Riverglades	2548
+SEARCH	2039	38	Loch Modan	1432
+SEARCH	95322	16591	Riverglades	2548
+SEARCH	95312	16591	Riverglades	2548
+TOTAL	12	12

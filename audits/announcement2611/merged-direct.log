@@ -1,0 +1,375 @@
+UNCHANGED QuestHUD.lua d10a4dd649dc0957cc04e0f51528a4277b59c74f45b32e029462e686d1710609
+UNCHANGED Gatherer.lua 7cb4b98c91d320b242970a2f69e7538acbfb9a529228d1fa7040babed7eeaaeb
+UNCHANGED GatherRouteOverlays.lua 8688e15d88e22ddd336b49958cceaaec40649dbe4dcf8c582161efcfda8014d8
+UNCHANGED Walking.lua 6c115ee2fb651eb255eec5243a3692e2cb1309e709de1e1f2cda5058ab56d623
+UNCHANGED Quests.lua dcc1e75388f3ee5d67617c610902963ea5aa8ffdf5ad6c30e70dc00a5b9723e4
+MERGED PASS stock width-gap
+MERGED PASS openmap-own width-gap
+MERGED PASS stock own-gap
+MERGED PASS openmap-own own-gap
+MERGED PASS stock map-gap
+MERGED PASS openmap-own map-gap
+MERGED PASS stock viewport-gap
+MERGED PASS openmap-own viewport-gap
+MERGED PASS stock disable
+MERGED PASS openmap-own disable
+MERGED PASS stock taxi
+initial	routed	routed	12	2
+POST-EVENT	stock	width-gap	12	2	999992	loading
+PAIRED-ENDPOINT	stock	width-gap	5.4278356749424e-12	0
+PAIRED-ENDPOINT	stock	width-gap	5.4278356749424e-12	0
+FRONT277	stock	width-gap	0	0	0	0	routed	7	1	table: 0x14890f90
+REPEAT-PENDING	stock	1	true
+REPEAT	stock	1	11	4	4	999991	selected
+REPEAT-PENDING	stock	2	true
+REPEAT	stock	2	7	3	4	999992	selected
+REPEAT-PENDING	stock	3	true
+REPEAT	stock	3	11	4	4	999991	selected
+REPEAT-PENDING	stock	4	true
+REPEAT	stock	4	7	3	4	999992	selected
+REPEAT-PENDING	stock	5	true
+REPEAT	stock	5	11	4	4	999991	selected
+REPEAT-PENDING	stock	6	true
+REPEAT	stock	6	7	3	4	999992	selected
+PASS INDEPENDENT NATIVE PROVIDER47	stock	front277-width-gap
+initial	routed	routed	12	2
+POST-EVENT	openmap-own	width-gap	12	2	999992	loading
+PAIRED-ENDPOINT	openmap-own	width-gap	5.4278356749424e-12	0
+PAIRED-ENDPOINT	openmap-own	width-gap	5.4278356749424e-12	0
+FRONT277	openmap-own	width-gap	0	0	0	0	routed	7	1	table: 0x13decfd0
+REPEAT-PENDING	openmap-own	1	true
+REPEAT	openmap-own	1	11	4	4	999991	selected
+REPEAT-PENDING	openmap-own	2	true
+REPEAT	openmap-own	2	7	3	4	999992	selected
+REPEAT-PENDING	openmap-own	3	true
+REPEAT	openmap-own	3	11	4	4	999991	selected
+REPEAT-PENDING	openmap-own	4	true
+REPEAT	openmap-own	4	7	3	4	999992	selected
+REPEAT-PENDING	openmap-own	5	true
+REPEAT	openmap-own	5	11	4	4	999991	selected
+REPEAT-PENDING	openmap-own	6	true
+REPEAT	openmap-own	6	7	3	4	999992	selected
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	front277-width-gap
+initial	routed	routed	12	2
+POST-EVENT	stock	own-gap	12	2	999992	loading
+PAIRED-ENDPOINT	stock	own-gap	5.4278356749424e-12	0
+PAIRED-ENDPOINT	stock	own-gap	5.4278356749424e-12	0
+FRONT277	stock	own-gap	0	0	0	0	routed	7	1	table: 0x141e57c0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	front277-own-gap
+initial	routed	routed	12	2
+POST-EVENT	openmap-own	own-gap	12	2	999992	loading
+PAIRED-ENDPOINT	openmap-own	own-gap	5.4278356749424e-12	0
+PAIRED-ENDPOINT	openmap-own	own-gap	5.4278356749424e-12	0
+FRONT277	openmap-own	own-gap	0	0	0	0	routed	7	1	table: 0x11bdfb50
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	front277-own-gap
+initial	routed	routed	12	2
+POST-EVENT	stock	map-gap	12	2	999992	loading
+PAIRED-ENDPOINT	stock	map-gap	5.4278356749424e-12	0
+PAIRED-ENDPOINT	stock	map-gap	5.4278356749424e-12	0
+FRONT277	stock	map-gap	0	0	0	0	routed	7	1	table: 0x143439a0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	front277-map-gap
+initial	routed	routed	12	2
+POST-EVENT	openmap-own	map-gap	12	2	999992	loading
+PAIRED-ENDPOINT	openmap-own	map-gap	5.4278356749424e-12	0
+PAIRED-ENDPOINT	openmap-own	map-gap	5.4278356749424e-12	0
+FRONT277	openmap-own	map-gap	0	0	0	0	routed	7	1	table: 0x124f0d00
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	front277-map-gap
+initial	routed	routed	12	2
+POST-EVENT	stock	viewport-gap	12	2	999992	loading
+PAIRED-ENDPOINT	stock	viewport-gap	5.4278356749424e-12	0
+PAIRED-ENDPOINT	stock	viewport-gap	5.4278356749424e-12	0
+FRONT277	stock	viewport-gap	0	0	0	0	routed	7	1	table: 0xfa7f4f0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	front277-viewport-gap
+initial	routed	routed	12	2
+POST-EVENT	openmap-own	viewport-gap	12	2	999992	loading
+PAIRED-ENDPOINT	openmap-own	viewport-gap	5.4278356749424e-12	0
+PAIRED-ENDPOINT	openmap-own	viewport-gap	5.4278356749424e-12	0
+FRONT277	openmap-own	viewport-gap	0	0	0	0	routed	7	1	table: 0x1264e8e0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	front277-viewport-gap
+initial	routed	routed	12	2
+POST-EVENT	stock	disable	12	2	999992	loading
+EARLY	stock	disable	5	0	0
+FRONT277	stock	disable	26	26	1	0	disabled	0	0	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	front277-disable
+initial	routed	routed	12	2
+POST-EVENT	openmap-own	disable	12	2	999992	loading
+EARLY	openmap-own	disable	5	0	0
+FRONT277	openmap-own	disable	26	26	1	0	disabled	0	0	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	front277-disable
+initial	routed	routed	12	2
+POST-EVENT	stock	taxi	12	2	999992	loading
+EARLY	stock	taxi	5	0	0
+FRONT277	stock	taxi	26	26	1	0	not_walking	0	0	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	front277-taxi
+initial	routed	routed	12	2
+POST-EVENT	openmap-own	taxi	12	2	9999MERGED PASS openmap-own taxi
+MERGED PASS stock clear
+MERGED PASS openmap-own clear
+MERGED PASS stock old-complete
+MERGED PASS openmap-own old-complete
+MERGED PASS stock close
+MERGED PASS openmap-own close
+MERGED PASS stock supersede
+MERGED PASS openmap-own supersede
+MERGED PASS stock third
+MERGED PASS openmap-own third
+MERGED PASS stock third-after
+MERGED PASS openmap-own third-after
+MERGED PASS stock world-write-refused
+MERGED PASS openmap-own world-write-refused
+MERGED PASS stock world-show-refused
+MERGED PASS openmap-own world-show-refused
+MERGED PASS stock mini-show-refused
+92	loading
+EARLY	openmap-own	taxi	5	0	0
+FRONT277	openmap-own	taxi	26	26	1	0	not_walking	0	0	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	front277-taxi
+initial	routed	routed	12	2
+POST-EVENT	stock	clear	12	2	999992	loading
+EARLY	stock	clear	5	0	0
+FRONT277	stock	clear	26	26	1	0	no_quest	0	0	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	front277-clear
+initial	routed	routed	12	2
+POST-EVENT	openmap-own	clear	12	2	999992	loading
+EARLY	openmap-own	clear	5	0	0
+FRONT277	openmap-own	clear	26	26	1	0	no_quest	0	0	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	front277-clear
+initial	routed	routed	12	2
+POST-EVENT	stock	old-complete	12	2	999992	loading
+EARLY	stock	old-complete	5	0	0
+FRONT277	stock	old-complete	0	10	2	0	routed	7	1	table: 0x11cf4610
+PASS INDEPENDENT NATIVE PROVIDER47	stock	front277-old-complete
+initial	routed	routed	12	2
+POST-EVENT	openmap-own	old-complete	12	2	999992	loading
+EARLY	openmap-own	old-complete	5	0	0
+FRONT277	openmap-own	old-complete	0	10	2	0	routed	7	1	table: 0x100400b0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	front277-old-complete
+initial	routed	routed	12	2
+POST-EVENT	stock	close	12	2	999992	loading
+EARLY	stock	close	5	7	0
+FRONT277	stock	close	0	14	2	0	routed	7	1	table: 0x112ea1c0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	front277-close
+initial	routed	routed	12	2
+POST-EVENT	openmap-own	close	12	2	999992	loading
+EARLY	openmap-own	close	5	7	0
+FRONT277	openmap-own	close	0	14	2	0	routed	7	1	table: 0x13bd3790
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	front277-close
+initial	routed	routed	12	2
+POST-EVENT	stock	supersede	12	2	999992	loading
+FRONT277	stock	supersede	0	0	0	0	routed	11	2	table: 0x1201ab80
+PASS INDEPENDENT NATIVE PROVIDER47	stock	front277-supersede
+initial	routed	routed	12	2
+POST-EVENT	openmap-own	supersede	12	2	999992	loading
+FRONT277	openmap-own	supersede	0	0	0	0	routed	11	2	table: 0x104250c0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	front277-supersede
+initial	routed	routed	12	2
+POST-EVENT	stock	third	12	2	999992	loading
+FRONT277	stock	third	0	0	0	0	routed	9	2	table: 0x1314c710
+PASS INDEPENDENT NATIVE PROVIDER47	stock	front277-third
+initial	routed	routed	12	2
+POST-EVENT	openmap-own	third	12	2	999992	loading
+FRONT277	openmap-own	third	0	0	0	0	routed	9	2	table: 0x1013a4c0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	front277-third
+initial	routed	routed	12	2
+POST-EVENT	stock	third-after	12	2	999992	loading
+FRONT277	stock	third-after	0	0	0	0	routed	9	2	table: 0x1190fab0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	front277-third-after
+initial	routed	routed	12	2
+POST-EVENT	openmap-own	third-after	12	2	999992	loading
+FRONT277	openmap-own	third-after	0	0	0	0	routed	9	2	table: 0x11afacc0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	front277-third-after
+initial	routed	routed	12	2
+POST-EVENT	stock	world-write-refused	12	2	999992	loading
+FRONT277	stock	world-write-refused	0	0	0	0	routed	7	1	table: 0x123eec00
+PASS INDEPENDENT NATIVE PROVIDER47	stock	front277-world-write-refused
+initial	routed	routed	12	2
+POST-EVENT	openmap-own	world-write-refused	12	2	999992	loading
+FRONT277	openmap-own	world-write-refused	0	0	0	0	routed	7	1	table: 0x12ccc8b0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	front277-world-write-refused
+initial	routed	routed	12	2
+POST-EVENT	stock	world-show-refused	12	2	999992	loading
+FRONT277	stock	world-show-refused	0	0	0	0	routed	7	1	table: 0xfb2e0f0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	front277-world-show-refused
+initial	routed	routed	12	2
+POST-EVENT	openmap-own	world-show-refused	12	2	999992	loading
+FRONT277	openmap-own	world-show-refused	0	0	0	0	routed	7	1	table: 0x13969610
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	front277-world-show-refused
+initial	routed	routed	12	2
+POST-EVENT	stock	mini-show-refused	12	2	999992	loading
+FRONT277	stock	mini-show-refused	0	0	0	0	routed	7	1	table: 0x13fc7590
+PASS INDEPENDENT NATIVE PROVIDER47	stock	front277-mini-show-refused
+initial	routed	routed	12	2
+POST-EVENT	openmap-own	mini-show-refused	12	2	999992	loading
+FRONT277	openmap-own	mini-show-refused	0	0	0	0	routed	7	1	table: 0x146b7f50
+PASS INDEPENDENT NATIVE PROVIDER47	openmapMERGED PASS openmap-own mini-show-refused
+MERGED PASS stock native-other-chart
+MERGED PASS openmap-own native-other-chart
+MERGED PASS stock native-floor
+MERGED PASS openmap-own native-floor
+MERGED PASS stock foreign-old-world
+MERGED PASS openmap-own foreign-old-world
+MERGED PASS stock mini-allocation-refusal
+MERGED PASS openmap-own mini-allocation-refusal
+MERGED PASS stock world-allocation-refusal
+MERGED PASS openmap-own world-allocation-refusal
+MERGED PASS stock old-retire-refusal
+MERGED PASS openmap-own old-retire-refusal
+MERGED PASS stock pin
+MERGED PASS openmap-own pin
+MERGED PASS stock pin-clear
+MERGED PASS openmap-own pin-clear
+MERGED PASS stock guide
+-own	front277-mini-show-refused
+initial	routed	routed	12	2
+POST-EVENT	stock	native-other-chart	12	2	999992	loading
+EARLY	stock	native-other-chart	5	0	0
+FRONT277	stock	native-other-chart	26	26	1	0	position	0	0	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	front277-native-other-chart
+initial	routed	routed	12	2
+POST-EVENT	openmap-own	native-other-chart	12	2	999992	loading
+EARLY	openmap-own	native-other-chart	5	0	0
+FRONT277	openmap-own	native-other-chart	26	26	1	0	position	0	0	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	front277-native-other-chart
+initial	routed	routed	12	2
+POST-EVENT	stock	native-floor	12	2	999992	loading
+EARLY	stock	native-floor	5	0	0
+FRONT277	stock	native-floor	26	26	1	0	position	0	0	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	front277-native-floor
+initial	routed	routed	12	2
+POST-EVENT	openmap-own	native-floor	12	2	999992	loading
+EARLY	openmap-own	native-floor	5	0	0
+FRONT277	openmap-own	native-floor	26	26	1	0	position	0	0	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	front277-native-floor
+initial	routed	routed	12	2
+POST-EVENT	stock	foreign-old-world	12	2	999992	loading
+FRONT277	stock	foreign-old-world	0	8	0	0	routed	7	1	table: 0x13b5e7e0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	front277-foreign-old-world
+initial	routed	routed	12	2
+POST-EVENT	openmap-own	foreign-old-world	12	2	999992	loading
+FRONT277	openmap-own	foreign-old-world	0	8	0	0	routed	7	1	table: 0x13065b30
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	front277-foreign-old-world
+initial	routed	routed	12	2
+POST-EVENT	stock	mini-allocation-refusal	12	2	999992	loading
+FRONT277	stock	mini-allocation-refusal	0	0	0	0	routed	7	1	table: 0xfa9bdc0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	front277-mini-allocation-refusal
+initial	routed	routed	12	2
+POST-EVENT	openmap-own	mini-allocation-refusal	12	2	999992	loading
+FRONT277	openmap-own	mini-allocation-refusal	0	0	0	0	routed	7	1	table: 0x14397640
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	front277-mini-allocation-refusal
+initial	routed	routed	12	2
+POST-EVENT	stock	world-allocation-refusal	12	2	999992	loading
+FRONT277	stock	world-allocation-refusal	0	0	0	0	routed	7	1	table: 0x11317f30
+PASS INDEPENDENT NATIVE PROVIDER47	stock	front277-world-allocation-refusal
+initial	routed	routed	12	2
+POST-EVENT	openmap-own	world-allocation-refusal	12	2	999992	loading
+FRONT277	openmap-own	world-allocation-refusal	0	0	0	0	routed	7	1	table: 0x138120b0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	front277-world-allocation-refusal
+initial	routed	routed	12	2
+POST-EVENT	stock	old-retire-refusal	12	2	999992	loading
+FRONT277	stock	old-retire-refusal	0	0	0	0	routed	7	1	table: 0x11fd9ad0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	front277-old-retire-refusal
+initial	routed	routed	12	2
+POST-EVENT	openmap-own	old-retire-refusal	12	2	999992	loading
+FRONT277	openmap-own	old-retire-refusal	0	0	0	0	routed	7	1	table: 0x13341240
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	front277-old-retire-refusal
+initial	routed	routed	12	2
+POST-EVENT	stock	pin	12	2	999992	loading
+FRONT277	stock	pin	0	0	0	0	routed	9	2	table: 0x10f7b280
+PASS INDEPENDENT NATIVE PROVIDER47	stock	front277-pin
+initial	routed	routed	12	2
+POST-EVENT	openmap-own	pin	12	2	999992	loading
+FRONT277	openmap-own	pin	0	0	0	0	routed	9	2	table: 0x151b44b0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	front277-pin
+initial	routed	routed	12	2
+POST-EVENT	stock	pin-clear	12	2	999992	loading
+FRONT277	stock	pin-clear	0	0	0	0	routed	7	1	table: 0xfd586d0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	front277-pin-clear
+initial	routed	routed	12	2
+POST-EVENT	openmap-own	pin-clear	12	2	999992	loading
+FRONT277	openmap-own	pin-clear	0	0	0	0	routed	7	1	table: 0xfd2a7f0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	front277-pin-clear
+initial	routed	routed	12	2
+POST-EVENT	stock	guide	12	2	999992	loading
+GUIDE	834	1411	0.4638	0.2302	Rezlak
+EARLY	stock	guide	11	0	0
+FRONT277	stock	guide	20	20	1	0	offmesh	0	0	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	front277-guide
+initial	routed	routed	12	2
+POST-EVENT	openmap-own	guide	12	2	999992	loading
+GUIDE	834	1411	0.4638	0.2302	Rezlak
+EARLY	openmap-own	guiMERGED PASS openmap-own guide
+MERGED PASS stock replace-root
+MERGED PASS openmap-own replace-root
+MERGED PASS stock pin-offmesh
+MERGED PASS openmap-own pin-offmesh
+MERGED PASS stock turnin
+MERGED PASS openmap-own turnin
+MERGED PASS stock guide
+MERGED PASS openmap-own guide
+MERGED PASS stock city-native
+MERGED DIRECT 57/57 exact actual TOC producer order
+de	11	0	0
+FRONT277	openmap-own	guide	20	20	1	0	offmesh	0	0	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	front277-guide
+initial	routed	routed	12	2
+POST-EVENT	stock	replace-root	12	2	999992	loading
+EARLY	stock	replace-root	5	7	0
+FRONT277	stock	replace-root	0	0	1	0	routed	11	2	table: 0x13a0bc20
+ROOT-BOUND	stock	1	2	3	25
+ROOT-BOUND	stock	2	2	4	29
+ROOT-BOUND	stock	3	2	4	29
+ROOT-BOUND	stock	4	2	4	29
+ROOT-BOUND	stock	5	2	4	31
+ROOT-BOUND	stock	6	2	4	31
+ROOT-BOUND	stock	7	2	4	31
+ROOT-BOUND	stock	8	2	4	31
+PASS INDEPENDENT NATIVE PROVIDER47	stock	front277-replace-root
+initial	routed	routed	12	2
+POST-EVENT	openmap-own	replace-root	12	2	999992	loading
+EARLY	openmap-own	replace-root	5	7	0
+FRONT277	openmap-own	replace-root	0	0	1	0	routed	11	2	table: 0x10fdd340
+ROOT-BOUND	openmap-own	1	2	3	25
+ROOT-BOUND	openmap-own	2	2	4	29
+ROOT-BOUND	openmap-own	3	2	4	30
+ROOT-BOUND	openmap-own	4	2	4	30
+ROOT-BOUND	openmap-own	5	2	4	30
+ROOT-BOUND	openmap-own	6	2	4	30
+ROOT-BOUND	openmap-own	7	2	4	30
+ROOT-BOUND	openmap-own	8	2	4	30
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	front277-replace-root
+initial	routed	routed	12	2
+POST-EVENT	stock	pin-offmesh	12	2	999992	loading
+EARLY	stock	pin-offmesh	11	0	0
+FRONT277	stock	pin-offmesh	20	20	1	0	offmesh	0	0	nil
+PASS INDEPENDENT NATIVE PROVIDER47	stock	front277-pin-offmesh
+initial	routed	routed	12	2
+POST-EVENT	openmap-own	pin-offmesh	12	2	999992	loading
+EARLY	openmap-own	pin-offmesh	11	0	0
+FRONT277	openmap-own	pin-offmesh	20	20	1	0	offmesh	0	0	nil
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	front277-pin-offmesh
+initial	routed	routed	12	2
+POST-EVENT	stock	turnin	12	2	999992	loading
+TURNIN	999992	true	1411	function: 0x14dc7f40	1411	0.46663849441647	0.18894885611467
+TURNINNAV	999992	turn-in
+FRONT277	stock	turnin	0	0	0	0	routed	7	1	routed	999992	999992	7	published	999992
+PASS INDEPENDENT NATIVE PROVIDER47	stock	front277-turnin
+initial	routed	routed	12	2
+POST-EVENT	openmap-own	turnin	12	2	999992	loading
+TURNIN	999992	true	1411	function: 0x110ab8b0	1411	0.46663849441647	0.18894885611467
+TURNINNAV	999992	turn-in
+FRONT277	openmap-own	turnin	0	0	0	0	routed	7	1	routed	999992	999992	7	published	999992
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	front277-turnin
+initial	routed	routed	12	2
+POST-EVENT	stock	guide	12	2	999992	loading
+GUIDE	834	1411	0.4638	0.2302	Rezlak
+EARLY	stock	guide	11	0	0
+FRONT277	stock	guide	10	10	2	0	routed	7	1	table: 0x1393d6d0
+PASS INDEPENDENT NATIVE PROVIDER47	stock	front277-guide
+initial	routed	routed	12	2
+POST-EVENT	openmap-own	guide	12	2	999992	loading
+GUIDE	834	1411	0.4638	0.2302	Rezlak
+EARLY	openmap-own	guide	11	0	0
+FRONT277	openmap-own	guide	10	10	2	0	routed	7	1	table: 0x140d45e0
+PASS INDEPENDENT NATIVE PROVIDER47	openmap-own	front277-guide
+initial	provider_missing	provider_missing	6	6
+CITY-REAL	approach_only	48.256004602042	6	6	provider_missing	nil	quest source: waypoint; location: native waypoint; distance: verified city approach length; final connector unverified; minimap: city approach only; world map: city approach only (Blizzard); pin: Blizzard #1457	waypoint	nil

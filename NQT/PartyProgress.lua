@@ -1720,7 +1720,14 @@ do
         if quiet.count>=32 then quiet.overflow=true;return end
         quiet.count=quiet.count+1;quiet.ids[qid]=true
     end
-    local function pause(logEvent,bagEvent)
+    -- The one ordinary rowless baseline predicate for interrupted own
+    -- wakes. It carries no completion and no quest API query.
+    local function rowlessIncomplete(state)
+        return state and state.readyKnown==false and state.exitSource==sessionProof
+            and not state.completed and not state.inertProof and not next(state.rows or {})
+    end
+    local lateCountedCurrent
+    local function pause(logEvent,bagEvent,wholeFinal)
         diagnostic.flow="paused"
         local live=rosterIdentity()
         if not partySession() or not active or not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char) then reset();return end
@@ -1776,8 +1783,33 @@ do
                 paused.playerLog=true
                 for qid,state in pairs(prior) do
                     if paused.count>=32 then break end
-                    if not paused.ids[qid] and not state.completed and not state.inertProof
-                        and not accepting[qid] and not departed[qid] and next(state.rows or {}) then
+                    if not paused.ids[qid] and not state.inertProof and not accepting[qid] and not departed[qid]
+                        and (not state.completed and (next(state.rows or {}) or state.quietReadyWhole
+                            or rowlessIncomplete(state)) or lateCountedCurrent(qid,state) or state.loadingEarned or state.queuedWhole) then
+                        paused.ids[qid]=state
+                        paused.count=paused.count+1
+                    end
+                end
+            end
+        end
+        -- A genuine final event has no quest ID in this client. While
+        -- chat is closed retain only the already-proven quiet whole Ready
+        -- owners, never unrelated rows, and never read quest data here.
+        if (wholeFinal==true or scanPending and scanPending.finalWake)
+            and (paused==true or not paused.wholeFinal) and sameProof(sessionProof) then
+            local now=call(GetTime)
+            if number(now) and paused then
+                if paused==true then paused={at=now,proof=sessionProof,ids={},count=0} end
+                paused.wholeFinal=true
+                for qid,state in pairs(prior) do
+                    if paused.count>=32 then break end
+                    local whole=state.quietReadyWhole
+                    local quiet=whole and whole.proof==sessionProof and whole.roster==rosterKey
+                        and number(state.quietReady) and now>=state.quietReady and now-state.quietReady<=120
+                        and acceptedCurrent(whole.acceptance)
+                    if not paused.ids[qid] and (not state.completed and (quiet or rowlessIncomplete(state))
+                        or lateCountedCurrent(qid,state) or state.loadingEarned or state.queuedWhole)
+                        and not state.inertProof and not accepting[qid] and not departed[qid] then
                         paused.ids[qid]=state
                         paused.count=paused.count+1
                     end
@@ -1787,7 +1819,7 @@ do
         -- A bag notification is a narrower wake than a player log change.
         -- Keep only previously held, incomplete item owners. Never consult
         -- the quest API during a restriction, even on a bag-event storm.
-        if (bagEvent or scanPending and scanPending.logWake) and (paused==true or not paused.items and not paused.playerLog)
+        if (bagEvent or scanPending and scanPending.bagWake) and (paused==true or not paused.items)
             and sameProof(sessionProof) then
             local now=call(GetTime)
             if number(now) and paused then
@@ -1796,7 +1828,11 @@ do
                 paused.items=items
                 for qid,state in pairs(prior) do
                     if count>=32 then break end
-                    if not state.completed and not state.inertProof and not accepting[qid] and not departed[qid] then
+                    if not state.inertProof and not accepting[qid] and not departed[qid] then
+                        local late=lateCountedCurrent(qid,state)
+                        if late and late.itemRows or state.loadingEarned or state.queuedWhole then
+                            items[qid]=state;count=count+1
+                        elseif not state.completed then
                         for _,old in pairs(state.rows or {}) do
                             if old.kind=="item" and old.heldSample and old.completed==false and old.label
                                 and number(old.observedCount) and old.observedCount>=0 and old.observedCount<old.total then
@@ -1804,6 +1840,7 @@ do
                                 count=count+1
                                 break
                             end
+                        end
                         end
                     end
                 end
@@ -1823,9 +1860,15 @@ do
         end
         accepting={}
         if sendPending then
+            local pacing=sendPending
             sendPending=nil
             local now=call(GetTime)
-            sendBlocked=number(now) and now+1 or true;sendBlockedArm=nil
+            -- A restriction retires the callback, not the original
+            -- same-audience send deadline. Never restart a known window.
+            if number(now) and number(pacing.started) and number(pacing.delay) and now>=pacing.started then
+                sendBlocked=pacing.started+pacing.delay
+            else sendBlocked=number(now) and now+1 or true end
+            sendBlockedArm=nil
         end
     end
     -- An accepted native callback can be lost. A fresh ordinary event
@@ -1847,7 +1890,7 @@ do
         if not id(mark) or mark>8 then mark=8 end
         return ("{rt%d} [%s] %s"):format(mark,clip(quest,85),detail)
     end
-    local function paidCurrent(proof,maxAge)
+    local function paidCurrent(proof,maxAge,detailRequired)
         if proof and proof.logExit and (proof.source~=sessionProof or not sameProof(proof.source)) then return false end
         if proof and (proof.nativePaidEvent or proof.lateReadyPaid)
             and (proof.source~=sessionProof or not sameProof(proof.source)) then return false end
@@ -1857,6 +1900,9 @@ do
             and is(reader,"function") and rawequal(proof.clock,reader)) then return false end
         local now=call(reader)
         return number(now) and number(proof.at) and now>=proof.at and now-proof.at<=maxAge
+            and (not proof.loadingAt or number(proof.loadingAt) and now>=proof.loadingAt and now-proof.loadingAt<=120)
+            and (not detailRequired or not proof.detailAt or rawequal(proof.detailClock,reader)
+                and number(proof.detailAt) and now>=proof.detailAt and now-proof.detailAt<=120)
             and rawequal(proof.settings,AT.db) and rawequal(proof.character,AT.char)
     end
     -- Under pressure only the last pending objective slot changes.
@@ -1880,8 +1926,17 @@ do
         end
         return text
     end
+    local function detailCurrent(receipt,now)
+        return receipt and receipt.source==sessionProof and sameProof(sessionProof)
+            and rawequal(receipt.clock,GetTime) and number(now) and number(receipt.at)
+            and now>=receipt.at and now-receipt.at<=120
+    end
     local pendingFinalDetail
     local function sendNext()
+        -- The incoming actual retirement owns its precise quest before
+        -- any unrelated resumed observation may spend a queued native
+        -- notice. This synchronous token is not a timer or permission.
+        if diagnostic.dispatchHold then return end
         if not active or not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char) then reset();return end
         if announcementExpired(sendPending) then sendPending=nil end
         if sendPending then return end
@@ -1920,7 +1975,50 @@ do
             end
             sendBlocked,sendBlockedArm=nil,nil
         end
-        while queue[1] and queue[1].paid and not paidCurrent(queue[1].paid,120) do table.remove(queue,1) end
+        -- A final-only queue receipt has the same original bounded
+        -- evidence age as its loading continuation. A restriction can
+        -- outlast that age; never spend the expired own wake to query
+        -- progress, renew its timestamp, or dispatch stale final text.
+        -- Inspect only the native dispatch head and its bounded parts,
+        -- keeping independent ordinary credits and native paid receipts.
+        while queue[1] do
+            local entry=queue[1]
+            local now=call(GetTime)
+            local function finalCurrent(receipt) return detailCurrent(receipt,now) end
+            local expired=entry.paid and not paidCurrent(entry.paid,120)
+            if not entry.paid then
+                if entry.whole and entry.wholeReceipt then expired=not finalCurrent(entry.wholeReceipt)
+                elseif not entry.whole and entry.creditReceipt and entry.creditReceipt.final and not entry.parts then
+                    expired=not finalCurrent(entry.creditReceipt)
+                elseif entry.parts then
+                    for qid,part in pairs(entry.parts) do
+                        local changed
+                        for i=#part.receipts,1,-1 do
+                            local receipt=part.receipts[i]
+                            if receipt.final and not finalCurrent(receipt) then
+                                table.remove(part.receipts,i);part.count=part.count-1;changed=true
+                            end
+                        end
+                        if changed then
+                            if part.count<=0 then
+                                entry.parts[qid]=nil;entry.partCount=entry.partCount-1
+                            else
+                                local receipt=part.receipts[1]
+                                local row=receipt and (receipt.final or receipt.ready or receipt.row)
+                                if row and is(row.label,"string") then part.label=clip(row.label,29) end
+                            end
+                        end
+                    end
+                    expired=not next(entry.parts)
+                end
+            end
+            if queue[1]~=entry then return end
+            if not partyChat() or rosterIdentity()~=rosterKey or not outgoingOpen() then pause();return end
+            if not expired then break end
+            local wholeReceipt=entry.wholeReceipt
+            if wholeReceipt and wholeReceipt.state.queuedWhole==wholeReceipt then wholeReceipt.state.queuedWhole=nil end
+            table.remove(queue,1)
+        end
         local entry=queue[1]
         if not entry then return end
         local message=entry.message
@@ -1930,7 +2028,8 @@ do
             -- A paid event can arrive while the verified final objective
             -- is waiting for chat permission. Keep its detail only for
             -- the same audience and unchanged native readers.
-            if entry.paid.finalText and entry.paid.source==sessionProof and sameProof(sessionProof) then
+            if entry.paid.finalText and entry.paid.source==sessionProof and sameProof(sessionProof)
+                and (not entry.paid.detailAt or detailCurrent({source=entry.paid.source,clock=entry.paid.detailClock,at=entry.paid.detailAt},call(GetTime))) then
                 message=entry.paid.finalText
             else
                 message=completionMessage(entry.qid,entry.paid,"Quest complete!")
@@ -1953,6 +2052,8 @@ do
         if entry.parts then message=burstMessage(entry) end
         if not message then return end
         if not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char) then reset();return end
+        local wholeReceipt=entry.wholeReceipt
+        if wholeReceipt and wholeReceipt.state.queuedWhole==wholeReceipt then wholeReceipt.state.queuedWhole=nil end
         table.remove(queue,1)
         diagnostic.attempts=diagnostic.attempts+1;diagnostic.lastChannel=channel;diagnostic.flow="native call attempted"
         -- The stock visible-chat API is void. A normal nil return is not a
@@ -1983,32 +2084,55 @@ do
     -- fold this acceptance's other unsent credits into that same notice.
     -- Use only queued, sanitized text. No native reads during chat lockdown.
     local function exitDetail(qid,entry)
-        if not entry.finalBytes then return (entry.credit or entry.folded) and entry.message end
-        -- Ready may follow an earlier scan which queued every finished
-        -- objective. Count only credits still waiting for this acceptance.
-        local last=entry.credit
+        local now=call(GetTime)
+        -- A separate native payout can prove completion, never renew old
+        -- objective detail. Only the original signed row receipts still
+        -- within their own native age/source may be folded into the text.
+        if not entry.finalBytes then
+            local receipt=entry.folded and entry.foldedReceipt or entry.earnedFinal
+            if detailCurrent(receipt,now) then return entry.message,receipt.at end
+            return
+        end
+        local last=detailCurrent(entry.earnedFinal,now) and entry.credit or nil
         local count,extra=last and 1 or 0,nil
-        for _,pending in ipairs(queue) do
-            local part=pending.parts and pending.parts[qid]
-            local row=pending.qid==qid and not pending.whole and pending.credit
-            if part or row then
-                count=count+(part and part.count or 1)
-                if not extra then extra={} end
-                if #extra<4 then
-                    local label=part and part.label or row.label
-                    if row and row.total>0 then label=label..": "..row.total.."/"..row.total end
-                    extra[#extra+1]=clip(label,46)
-                end
+        local oldest=last and entry.earnedFinal.at
+        local owner=entry.wholeReceipt and entry.wholeReceipt.state
+        local function add(row,receipt)
+            if not row or not detailCurrent(receipt,now) or receipt.state~=owner
+                or not is(row.label,"string") or not number(row.total) then return end
+            oldest=oldest and math.min(oldest,receipt.at) or receipt.at
+            count=count+1
+            if not extra then extra={} end
+            if #extra<4 then
+                local label=row.label
+                if row.total>0 then label=label..": "..row.total.."/"..row.total end
+                extra[#extra+1]=clip(label,46)
             end
         end
-        if not extra then return last and entry.message end
+        for _,pending in ipairs(queue) do
+            local part=pending.parts and pending.parts[qid]
+            if part then
+                -- Regenerate from signed surviving members, not a cached
+                -- aggregate count or example which may have expired.
+                local seen={}
+                for _,receipt in ipairs(part.receipts or {}) do
+                    if not seen[receipt.index] and detailCurrent(receipt,now) and receipt.state==owner then
+                        seen[receipt.index]=true
+                        add(receipt.final or receipt.ready or receipt.row,receipt)
+                    end
+                end
+            elseif pending.qid==qid and not pending.whole and pending.credit then
+                add(pending.credit,pending.creditReceipt)
+            end
+        end
+        if not extra then return last and entry.message,oldest end
         local summary=table.concat(extra,", ")
         if last then
             local amount=last.total>0 and (": "..last.total.."/"..last.total) or ""
             summary=clip(last.label..amount,46)..", "..summary
         end
         if count>1 then summary=count.." objectives complete - "..summary end
-        return entry.message:sub(1,-entry.finalBytes-1)..clip(summary,125).." - Quest complete!"
+        return entry.message:sub(1,-entry.finalBytes-1)..clip(summary,125).." - Quest complete!",oldest
     end
     -- A rate-limited message belongs to one acceptance of one quest.
     -- Keep the current send window and the order of all other quests.
@@ -2026,8 +2150,11 @@ do
                 if not next(entry.parts) then table.remove(queue,i) end
             elseif entry.qid==qid and rowsOnly and entry.whole then
                 if entry.finalBytes then
-                    local detail=exitDetail(qid,entry)
-                    if detail then entry.message,entry.folded=detail,true end
+                    local detail,at=exitDetail(qid,entry)
+                    if detail then
+                        entry.message,entry.folded=detail,true
+                        entry.foldedReceipt={source=sessionProof,clock=GetTime,at=at}
+                    end
                     entry.finalBytes=nil
                 end
                 pendingWhole=true
@@ -2035,13 +2162,87 @@ do
                 table.remove(queue,i)
                 -- Removal can precede a real turn-in. The unsent ready
                 -- notice must not suppress that subsequent event.
-                if entry.whole and prior[qid] then prior[qid].completed=nil end
+                if entry.whole and prior[qid] then
+                    local state=prior[qid]
+                    if state.queuedWhole==entry.wholeReceipt then state.queuedWhole=nil end
+                    state.completed=nil
+                end
             end
         end
         return pendingWhole
     end
-    local function knownPaidWitness(qid,xp,money)
+    lateCountedCurrent=function(qid,state)
+        local receipt=state and state.loadingCounted
+        if not receipt then return end
+        local now=call(GetTime)
+        if receipt and prior[qid]==state and receipt.state==state
+            and (receipt.ready==true and state.completed==true and state.readyKnown==true
+                or receipt.ready==false and not state.completed and state.readyKnown==false)
+            and receipt.source==sessionProof and sameProof(sessionProof) and rawequal(receipt.clock,GetTime)
+            and number(now) and number(receipt.at) and now>=receipt.at and now-receipt.at<=120
+            and active and receipt.roster==rosterKey and rosterIdentity()==rosterKey and partySession()
+            and rawequal(sessionSettings,AT.db) and rawequal(sessionChar,AT.char)
+            and not accepting[qid] and (not departed[qid] or departed[qid]=="removed")
+            and prior[qid]==state and state.loadingCounted==receipt then return receipt end
+    end
+    local function knownPaidWitness(qid,xp,money,ordinaryPaid,nativeTurnIn)
         local state=prior[qid]
+        local function earnedWhole()
+            local now=call(GetTime)
+            if not active or not number(now) or not sessionProof or not sameProof(sessionProof)
+                or not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char)
+                or rosterIdentity()~=rosterKey or not partySession() or accepting[qid] or departed[qid]=="turned-in" then return end
+            if state and state.completed and state.loadingEarned and prior[qid]==state then
+                for _,receipt in ipairs(state.loadingEarned) do
+                    if receipt.whole and receipt.state==state and receipt.source==sessionProof and receipt.roster==rosterKey
+                        and rawequal(receipt.clock,GetTime) and number(receipt.at) and now>=receipt.at and now-receipt.at<=120 then
+                        return receipt
+                    end
+                end
+            end
+            local removed=removedProof[qid]
+            local receipt=removed and removed.earnedWhole
+            if receipt and paidCurrent(removed,10) and receipt.whole and receipt.source==sessionProof
+                and receipt.roster==rosterKey and rawequal(receipt.clock,GetTime)
+                and number(receipt.at) and now>=receipt.at and now-receipt.at<=120 then return receipt end
+        end
+        if ordinaryPaid then
+            -- The synchronous native ordinary reward event is a distinct
+            -- paid owner even when its row has already left the log.
+            -- Attach only positive ordinary reward + current held=false
+            -- for the exact current audience/reader; retain original time.
+            local source=sessionProof
+            local function current()
+                return active and not paused and not unknownPause and id(qid) and not accepting[qid]
+                    and departed[qid]~="turned-in" and type(rosterKey)=="string"
+                    and rawequal(sessionSettings,AT.db) and rawequal(sessionChar,AT.char)
+                    and source==sessionProof and sameProof(source) and partyChat()
+                    and rosterIdentity()==rosterKey and partyChat()
+            end
+            if number(xp) and xp%1==0 and xp>=0 and number(money) and money%1==0 and money>=0
+                and (xp>0 or money>0) and current() and eq(call(Q.IsOnQuest,qid),false) and current() then
+                local now=call(GetTime)
+                if number(now) and current() then
+                    local earned=earnedWhole()
+                    local queued,detail,detailAt
+                    if state and state.completed==true and prior[qid]==state then
+                        for _,entry in ipairs(queue) do
+                            local receipt=entry.wholeReceipt
+                            if entry.qid==qid and entry.whole and not entry.paid and receipt
+                                and receipt.state==state and receipt.source==source and receipt.roster==rosterKey
+                                and rawequal(receipt.clock,GetTime) then
+                                queued=entry;detail,detailAt=exitDetail(qid,entry);break
+                            end
+                        end
+                    end
+                    if current() then return {roster=rosterKey,at=now,clock=GetTime,
+                        settings=AT.db,character=AT.char,source=source,nativePaidEvent=true,
+                        earnedWhole=earned,loadingAt=earned and earned.at,queuedWhole=queued,
+                        finalText=detail,detailAt=detailAt,detailClock=detailAt and GetTime} end
+                end
+            end
+            return
+        end
         local queued
         for _,entry in ipairs(queue) do
             if entry.qid==qid and entry.whole then queued=entry;break end
@@ -2061,7 +2262,14 @@ do
                 and partySession() and prior[qid]==state and not accepting[qid]
                 and (not departed[qid] or departed[qid]=="removed")
         end
-        local lateReadyPaid=lateCurrent() and true or nil
+        local lateCounted=lateCountedCurrent(qid,state)
+        local earned=earnedWhole()
+        local positivePaid=number(xp) and xp%1==0 and xp>=0 and number(money) and money%1==0 and money>=0
+            and (xp>0 or money>0)
+        -- A removal alone can retain the exact dormant receipt for a
+        -- subsequent native paid event, never authorize dispatch itself.
+        if earned and nativeTurnIn and not positivePaid then earned=nil end
+        local lateReadyPaid=(lateCurrent() or lateCounted or earned) and true or nil
         if not (queued or lateReadyPaid or state and state.readyKnown==false and not state.completed
             and (not accepting[qid] or acceptedCurrent(accepting[qid]))) then
             -- A collapsed or unwatched quest may have no prior held-row
@@ -2084,9 +2292,14 @@ do
             if nativePaidEvent and (not active or not paused or unknownPause or prior[qid] or accepting[qid]
                 or departed[qid] or not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char)
                 or not sameProof(sessionProof) or rosterIdentity()~=rosterKey or outgoingOpen()) then return end
-            if lateReadyPaid and not lateCurrent() then return end
+            if lateReadyPaid and not (lateCurrent() or lateCounted and lateCountedCurrent(qid,state)==lateCounted
+                or earned and earnedWhole()==earned) then return end
+            local detail,detailAt
+            if queued then detail,detailAt=exitDetail(qid,queued) end
             return {title=state and state.title,roster=rosterKey,at=now,clock=GetTime,settings=AT.db,character=AT.char,
-                finalText=queued and exitDetail(qid,queued),source=sessionProof,nativePaidEvent=nativePaidEvent,lateReadyPaid=lateReadyPaid}
+                finalText=detail,detailAt=detailAt,detailClock=detailAt and GetTime,source=sessionProof,nativePaidEvent=nativePaidEvent,lateReadyPaid=lateReadyPaid,
+                requiresPositive=queued and queued.wholeReceipt and not detailCurrent(queued.wholeReceipt,now) or nil,
+                earnedWhole=earned,loadingAt=earned and earned.at or lateCounted and lateCounted.at}
         end
     end
     local function rememberRemoved(qid,proof)
@@ -2096,8 +2309,10 @@ do
         end
         if proof and (removedProof[qid] or count<32) then removedProof[qid]=proof end
     end
-    local function queuePaid(qid,proof)
+    local function queuePaid(qid,proof,xp,money)
         if not paidCurrent(proof,10) then return end
+        if (proof.earnedWhole or proof.requiresPositive) and not (number(xp) and xp%1==0 and xp>=0 and number(money) and money%1==0
+            and money>=0 and (xp>0 or money>0)) then return end
         local n=0
         for _,entry in ipairs(queue) do
             if entry.qid==qid and entry.whole then return end
@@ -2106,13 +2321,32 @@ do
         local now=call(GetTime)
         if n<32 and number(now) then
             proof.at=now
-            queue[#queue+1]={qid=qid,whole=true,paid=proof}
+            local entry={qid=qid,whole=true,paid=proof}
+            local position=#queue+1
+            local earned=proof.earnedWhole
+            if earned then
+                entry.earnedOrder=earned.order
+                for i=1,#queue do
+                    if queue[i].earnedOrder and earned.following[queue[i].earnedOrder] then position=i;break end
+                end
+            end
+            table.insert(queue,position,entry)
             diagnostic.whole=diagnostic.whole+1;diagnostic.flow="queued"
         end
     end
-    local function announceCompletion(qid,state,detail,whole,example)
+    local function announceCompletion(qid,state,detail,whole,example,earned)
         local entry={qid=qid,whole=whole,message=completionMessage(qid,state,detail),example=example}
-        queue[#queue+1]=entry
+        local position=#queue+1
+        if earned then
+            entry.earnedOrder=earned.order
+            -- Recover the original position only relative to still-unsent
+            -- successors. If their deadline already passed, do not resend
+            -- or delay unrelated work while awaiting native data.
+            for i=1,#queue do
+                if queue[i].earnedOrder and earned.following[queue[i].earnedOrder] then position=i;break end
+            end
+        end
+        table.insert(queue,position,entry)
         if whole then diagnostic.whole=diagnostic.whole+1 else diagnostic.objectives=diagnostic.objectives+1 end
         diagnostic.flow="queued"
         return entry
@@ -2135,9 +2369,48 @@ do
         if eq(ready,false) or eq(ready,0) or eq(complete,false) or eq(complete,0)
             or field(row,"questID")==qid and (eq(state,false) or eq(state,0)) then return false end
     end
-    local function objectiveCompleteMessage(qid,state,kind,total,label,index)
+    local function objectiveCompleteMessage(qid,state,kind,total,label,index,final,loadingAt,earned)
         if not label then return end
-        if #queue>=12 then
+        local at=loadingAt or call(GetTime)
+        local row=state.rows[index]
+        local receipt
+        if id(index) and index<=32 and (row or final and loadingAt) and number(at) and sessionProof then
+            receipt={index=index,row=row,state=state,source=sessionProof,at=at,clock=GetTime,final=final,
+                rebound=final and loadingAt and true or nil}
+        end
+        if earned and earned.group and receipt then
+            -- A compressed slot may have been partially published before
+            -- the deferred member's actual native row returned. Rejoin
+            -- only the same still-unsent slot or recreate its exact
+            -- surviving members, never the previous count/text.
+            local entry
+            for _,candidate in ipairs(queue) do
+                if candidate.parts and candidate.earnedOrder==earned.order then entry=candidate;break end
+            end
+            if not entry then
+                entry={mark=earned.mark,parts={},partCount=0,earnedOrder=earned.order}
+                local position=#queue+1
+                for i=1,#queue do
+                    if queue[i].earnedOrder and earned.following[queue[i].earnedOrder] then position=i;break end
+                end
+                table.insert(queue,position,entry)
+            end
+            local part=entry.parts[qid]
+            if not part then
+                if entry.partCount>=512 then return end
+                part={count=0,title=clip(state.title or ("Quest #"..qid),29),label=clip(label,29),receipts={}}
+                entry.parts[qid]=part;entry.partCount=entry.partCount+1
+            end
+            for _,previous in ipairs(part.receipts) do
+                if previous.index==index and previous.state==state then return end
+            end
+            if #part.receipts<32 then
+                part.receipts[#part.receipts+1]=receipt;part.count=part.count+1
+                diagnostic.objectives=diagnostic.objectives+1;diagnostic.flow="queued"
+            end
+            return
+        end
+        if #queue>=12 and not earned then
             for i=#queue,1,-1 do
                 local entry=queue[i]
                 if not entry.whole then
@@ -2145,7 +2418,7 @@ do
                         local old=prior[entry.qid]
                         entry.mark=entry.message:match("^{rt%d}") or "{rt8}"
                         entry.parts={[entry.qid]={count=1,title=clip(old and old.title or ("Quest #"..entry.qid),29),
-                            label=clip(entry.example,29)}}
+                            label=clip(entry.example,29),receipts={entry.creditReceipt}}}
                         entry.partCount=1
                         entry.qid,entry.message,entry.example=nil,nil,nil
                     end
@@ -2154,8 +2427,14 @@ do
                         -- Match the 512-entry active log scan ceiling even under malformed event floods.
                         if entry.partCount>=512 then return end
                         entry.partCount=entry.partCount+1
-                        part={count=0,title=clip(state.title or ("Quest #"..qid),29),label=clip(label,29)}
+                        part={count=0,title=clip(state.title or ("Quest #"..qid),29),label=clip(label,29),receipts={}}
                         entry.parts[qid]=part
+                    end
+                    if receipt then
+                        for _,previous in ipairs(part.receipts) do
+                            if previous.index==index and previous.row==row and previous.state==state then return end
+                        end
+                        if #part.receipts<32 then part.receipts[#part.receipts+1]=receipt end
                     end
                     part.count=part.count+1
                     diagnostic.objectives=diagnostic.objectives+1;diagnostic.flow="queued"
@@ -2167,8 +2446,8 @@ do
         end
         local example=label
         label=clip(label,120)..(total>0 and (": "..total.."/"..total) or "")
-        local entry=announceCompletion(qid,state,clip(label,138).." (complete)",nil,example)
-        entry.index,entry.credit=index,state.rows[index]
+        local entry=announceCompletion(qid,state,clip(label,138).." (complete)",nil,example,earned)
+        entry.index,entry.credit,entry.creditReceipt=index,state.rows[index] or (loadingAt and final),receipt
     end
     local function finalCredit(old,row)
         local count=field(row,"numFulfilled")
@@ -2176,6 +2455,50 @@ do
             and old.kind==field(row,"type") and old.total==field(row,"numRequired")
             and number(count) and count%1==0 and count>=old.total
             and field(row,"finished")==true and old.label==objectiveLabel(row)
+    end
+    -- An incomplete native array does not itself disprove a prior row.
+    -- Retain only genuinely absent ordinary indices if all published
+    -- members still match exact known index/type/label/required identity.
+    -- Never treat a reorder, new unknown row, refusal or opaque value as
+    -- missing publication.
+    local function partialLayout(list,known)
+        if not ordinary(list) then return false end
+        if list==nil then return true end
+        if not is(list,"table") then return false end
+        for index,row in pairs(list) do
+            local old=id(index) and index<=32 and known[index]
+            if not old or not is(row,"table") or field(row,"type")~=old.kind
+                or field(row,"numRequired")~=old.total or objectiveLabel(row)~=old.label then return false end
+        end
+        return true
+    end
+    local function earnedAbsent(list,known,index)
+        if not partialLayout(list,known) then return false end
+        if list==nil then return true end
+        local ok,value=pcall(checkedMember,list,index)
+        return ok and ordinary(value) and value==nil
+    end
+    -- Native objectives need not be a dense Lua sequence. For a verified
+    -- ordinary held incomplete owner publish only currently present exact
+    -- known rows, independent of #list; missing or ambiguous indices remain
+    -- absent. This is a silent actual baseline, never objective credit.
+    local function visibleKnownRows(list,known,itemsOnly)
+        local result={}
+        if not is(list,"table") or not partialLayout(list,known) then return result end
+        for i=1,32 do
+            local old,row=known[i],field(list,i)
+            if old and (not itemsOnly or old.kind=="item") and not old.inert
+                and is(old.kind,"string") and is(old.label,"string") and number(old.total)
+                and field(row,"type")==old.kind and field(row,"numRequired")==old.total and objectiveLabel(row)==old.label then
+                local count,finished=field(row,"numFulfilled"),field(row,"finished")
+                if number(count) and count%1==0 and count>=0
+                    and (finished==true and count>=old.total or finished==false and count<=old.total) then
+                    result[i]={kind=old.kind,label=old.label,total=old.total,observedCount=count,
+                        completed=finished,heldSample=true}
+                end
+            end
+        end
+        return result
     end
     -- Ready can precede its objective list. Only an already rate-limited
     -- unsent Ready may gain detail. No timer, new message or resend.
@@ -2212,14 +2535,43 @@ do
     end
     -- Ready and objective credit can arrive in the same scan. Include
     -- every proven last-row transition, folding Ready into the last notice.
-    local function finalMessage(qid,state,last,lastIndex)
+    local function finalMessage(qid,state,last,lastIndex,earned,priorRows)
         local detail="Quest complete!"
         if last then
             local amount=last.total>0 and (": "..last.total.."/"..last.total) or ""
             detail=clip(last.label..amount,125).." - "..detail
         end
-        local entry=announceCompletion(qid,state,detail,true)
+        local entry=announceCompletion(qid,state,detail,true,nil,earned)
         entry.index,entry.credit=lastIndex,last
+        local wholeAt=earned and earned.at or call(GetTime)
+        if number(wholeAt) and sessionProof then
+            entry.wholeReceipt={state=state,source=sessionProof,clock=GetTime,at=wholeAt,roster=rosterKey}
+            state.queuedWhole=entry.wholeReceipt
+        end
+        -- A queued detailed Ready owns the exact ordinary final row.
+        if last and id(lastIndex) and lastIndex<=32 then
+            local at=earned and earned.at or call(GetTime)
+            if number(at) and sessionProof then
+                local known={}
+                for index,row in pairs(state.rows) do
+                    if row.heldSample and not row.inert then
+                        known[index]={kind=row.kind,label=row.label,total=row.total}
+                    end
+                end
+                -- An earned final may retire an unresolved sibling
+                -- receipt. Keep its exact prior index identity only so a
+                -- later partial table can be checked; never its credit.
+                for _,row in ipairs(priorRows or {}) do
+                    if not known[row.index] then known[row.index]={kind=row.kind,label=row.label,total=row.total} end
+                end
+                for index,row in pairs(earned and earned.known or {}) do
+                    if not known[index] then known[index]={kind=row.kind,label=row.label,total=row.total} end
+                end
+                known[lastIndex]={kind=last.kind,label=last.label,total=last.total}
+                entry.earnedFinal={index=lastIndex,kind=last.kind,label=last.label,total=last.total,
+                    count=last.count or last.total,source=sessionProof,state=state,clock=GetTime,at=at,whole=true,known=known}
+            end
+        end
         entry.finalBytes=#detail
         return entry
     end
@@ -2231,14 +2583,22 @@ do
         if not ok and eq(held,true) and next(state.rows) then ok,rows=pcall(Q.GetQuestObjectives,qid) end
         if not ok then rows=nil end
         if prior[qid]~=state or departed[qid] or not active then return end
-        local last,lastIndex
+        local last,lastIndex,lastCredit
+        local source=sessionProof
         if is(rows,"table") and not state.inertProof and eq(call(Q.IsOnQuest,qid),true)
             and prior[qid]==state and not departed[qid] then
             for i=1,math.min(#rows,32) do
                 local old,row=state.rows[i],field(rows,i)
                 if finalCredit(old,row) then
-                    if last then objectiveCompleteMessage(qid,state,last.kind,last.total,last.label,lastIndex) end
+                    -- This is a synchronous positive native last-row
+                    -- transition, even though the quiet old row remains
+                    -- incomplete. Sign its ordinary values; do not alter
+                    -- the old baseline or retain the native table.
+                    if not partyChat() or sessionProof~=source or not sameProof(source)
+                        or prior[qid]~=state or departed[qid] then return end
+                    if last then objectiveCompleteMessage(qid,state,last.kind,last.total,last.label,lastIndex,lastCredit) end
                     last,lastIndex=old,i
+                    lastCredit={kind=old.kind,total=old.total,label=old.label,count=field(row,"numFulfilled")}
                 end
             end
         end
@@ -2536,6 +2896,167 @@ do
     local function publishWatch(qid,state,guard)
         if guard() and not prior[qid] and not departed[qid] and not accepting[qid] and eq(call(Q.IsOnQuest,qid),true) and guard() and not prior[qid] and not departed[qid] and not accepting[qid] then prior[qid]=state end
     end
+    -- One exact item path for ordinary bags, interrupted bags and their
+    -- same-party loading continuation. The original missing receipt is
+    -- never a bag credit; only independently witnessed visible item rows
+    -- from the current or explicitly recorded prior held baseline qualify.
+    local function reconcileLateItems(qid,state,receipt,sourceRows,ready,guard)
+        local function itemCurrent()
+            return (not guard or guard()) and partyChat()
+                and lateCountedCurrent(qid,state)==receipt and partyChat()
+        end
+        if not itemCurrent() or not eq(call(Q.IsOnQuest,qid),true) or not itemCurrent() then return end
+        local ok,rows=pcall(Q.GetQuestObjectives,qid)
+        if not ok or not ordinary(rows) or not itemCurrent() then return end
+        local credits,pending,sources,known={},{},{},{}
+        for i,row in pairs(state.rows) do known[i]=row end
+        for _,row in ipairs(receipt.rows) do known[row.index]=row end
+        for i,row in pairs(sourceRows) do sources[i]=row;known[i]=row end
+        for i,row in pairs(receipt.itemRows or {}) do
+            local baseline=sources[i]
+            -- The fresh loading census may have silently established the
+            -- same item as already complete before its recorded bag witness
+            -- could be spent. Only that still-unspent exact earlier item
+            -- receipt, not an arbitrary completed baseline, owns the credit.
+            if not baseline or baseline.completed==true and baseline.heldSample and not baseline.inert
+                and baseline.kind==row.kind and baseline.total==row.total and baseline.label==row.label
+                and number(baseline.observedCount) and baseline.observedCount>=row.total then
+                sources[i]=row;known[i]=row
+            end
+        end
+        local compatible=partialLayout(rows,known)
+        for i=1,32 do
+            local old,row=sources[i],field(rows,i)
+            if old and old.kind=="item" and old.heldSample and not old.inert and old.completed==false
+                and number(old.observedCount) and old.observedCount>=0 and old.observedCount<old.total then
+                if finalCredit(old,row) and field(row,"numFulfilled")==old.total then
+                    credits[#credits+1]={index=i,old=old,kind=old.kind,label=old.label,total=old.total,count=old.total}
+                elseif compatible then
+                    local absent=rows==nil
+                    if not absent then
+                        local memberOK,value=pcall(checkedMember,rows,i)
+                        absent=memberOK and ordinary(value) and value==nil
+                    end
+                    if absent then pending[i]={index=i,kind=old.kind,label=old.label,total=old.total,
+                        observedCount=old.observedCount,completed=false,heldSample=true} end
+                end
+            end
+        end
+        if not itemCurrent() or not eq(call(Q.IsOnQuest,qid),true) or not itemCurrent()
+            or observedReady(qid,itemCurrent)~=ready or not itemCurrent() then return end
+        -- Only a real bag wake with an independently ordinary item row can
+        -- bind an item-only deferred publication receipt; a missing monster
+        -- never joins it. Preserve the unchanged original owner/deadline.
+        local seen={}
+        for _,credit in ipairs(credits) do seen[credit.index]=true end
+        if not credits[1] then
+            receipt.itemRows=next(pending) and pending or nil
+            local owned={}
+            for _,old in ipairs(receipt.rows) do owned[old.index]=true end
+            for i,row in pairs(pending) do
+                if not owned[i] then receipt.rows[#receipt.rows+1]=row end
+            end
+            return
+        end
+        if ready then
+            state.loadingCounted,state.lateReady=nil,nil
+            state.completed,state.readyKnown=true,true
+        else
+            local remaining={}
+            for _,old in ipairs(receipt.rows) do
+                if not seen[old.index] then remaining[#remaining+1]=old end
+            end
+            local owned={}
+            for _,old in ipairs(remaining) do owned[old.index]=true end
+            for i,row in pairs(pending) do if not owned[i] then remaining[#remaining+1]=row end end
+            state.loadingCounted=remaining[1] and {state=state,rows=remaining,source=receipt.source,
+                roster=receipt.roster,clock=receipt.clock,at=receipt.at,ready=false,
+                itemRows=next(pending) and pending or nil} or nil
+            state.completed,state.readyKnown=nil,false
+            state.exitSource=sessionProof
+        end
+        for i,credit in ipairs(credits) do
+            if not partyChat() or prior[qid]~=state or departed[qid] or accepting[qid]
+                or sources[credit.index]~=credit.old or not sameProof(receipt.source)
+                or rosterIdentity()~=receipt.roster then return end
+            if ready then
+                if i==#credits then finalMessage(qid,state,credit,credit.index,nil,receipt.rows)
+                else objectiveCompleteMessage(qid,state,credit.kind,credit.total,credit.label,
+                    credit.index,credit,receipt.at) end
+            else
+                state.rows[credit.index]={kind=credit.kind,label=credit.label,total=credit.total,
+                    observedCount=credit.count,completed=true,heldSample=true}
+                objectiveCompleteMessage(qid,state,credit.kind,credit.total,credit.label,credit.index)
+            end
+        end
+        sendNext()
+        return true
+    end
+    -- An actual own positive false readiness retires an unattempted
+    -- final-only notice, never an independently earned ordinary row or
+    -- native paid event. No periodic queue observation, no resend.
+    local function cancelQueuedFinals(qid,state,guard,resume)
+        local entries,proof=queue,sessionProof
+        local now=call(GetTime)
+        local function current()
+            return queue==entries and prior[qid]==state and state.completed==true and state.readyKnown==true
+                and not departed[qid] and not accepting[qid] and sessionProof==proof and sameProof(proof)
+                and partyChat() and rosterIdentity()==rosterKey and partyChat()
+                and (not guard or guard()) and (not resume or resume())
+        end
+        local function owned(receipt)
+            return receipt and receipt.state==state and receipt.source==proof and rawequal(receipt.clock,GetTime)
+                and number(now) and number(receipt.at) and now>=receipt.at and now-receipt.at<=120
+        end
+        if not current() or not eq(call(Q.IsOnQuest,qid),true) or not current()
+            or observedReady(qid,current)~=false or not current() then return end
+        local cancelledWhole,clearMarker
+        for i=math.min(#entries,512),1,-1 do
+            if not current() then return end
+            local entry=entries[i]
+            if entry.qid==qid and entry.whole and not entry.paid and owned(entry.wholeReceipt)
+                and entry.wholeReceipt.roster==rosterKey then
+                if state.queuedWhole==entry.wholeReceipt then clearMarker=entry.wholeReceipt end
+                table.remove(entries,i);cancelledWhole=true
+            elseif entry.qid==qid and not entry.whole and not entry.parts
+                and owned(entry.creditReceipt) and entry.creditReceipt.final then
+                table.remove(entries,i)
+            elseif entry.parts and entry.parts[qid] then
+                local part=entry.parts[qid]
+                local changed
+                for j=#part.receipts,1,-1 do
+                    local receipt=part.receipts[j]
+                    if owned(receipt) and receipt.final then
+                        table.remove(part.receipts,j);part.count=part.count-1;changed=true
+                    end
+                end
+                if changed then
+                    if part.count<=0 then
+                        entry.parts[qid]=nil;entry.partCount=entry.partCount-1
+                        if not next(entry.parts) then table.remove(entries,i) end
+                    else
+                        local receipt=part.receipts[1]
+                        local row=receipt and (receipt.final or receipt.ready or receipt.row)
+                        if row and is(row.label,"string") then part.label=clip(row.label,29) end
+                    end
+                end
+            end
+        end
+        if cancelledWhole and current() then
+            -- Only a presently queued, never-attempted whole qualified.
+            -- Retain earlier ordinary completed rows as their existing
+            -- receipt owners, not old final-only incomplete baselines.
+            for index,row in pairs(state.rows) do
+                if row.completed~=true or not row.heldSample or row.inert then state.rows[index]=nil end
+            end
+            -- Keep the exact marker until the synchronous transaction
+            -- has retired all its final-only members. The paused-owner
+            -- guard otherwise invalidates itself after the first removal.
+            if state.queuedWhole==clearMarker then state.queuedWhole=nil end
+            state.completed,state.readyKnown,state.exitSource=nil,false,proof
+            state.lateReady,state.finalReadyTried=nil,nil
+        end
+    end
     local function observe(qid,allow,title,requireHeld,guard,scopeWake,resume,logProgress,baselineOnly,finalWake,criterion)
         if not partyChat() then pause();return false end
         if not id(qid) or departed[qid] or guard and (prior[qid] or accepting[qid]) then return end
@@ -2575,6 +3096,187 @@ do
         local complete=eq(ready,true) or eq(ready,1)
         local incomplete=eq(ready,false) or eq(ready,0)
         if baselineOnly and complete then return end
+        if state and state.completed==true and incomplete and allow and eq(held,true)
+            and (scopeWake or finalWake or logProgress) then cancelQueuedFinals(qid,state,guard,resume) end
+        -- Recover an already earned queued item only on a real own/bag
+        -- wake. The newly read held row is proof for the old receipt,
+        -- not a new objective transition. No chat while publication is nil.
+        if state and state.loadingEarned and allow and eq(held,true)
+            and (scopeWake or finalWake or logProgress) and (complete or incomplete) then
+            local owned=state.loadingEarned
+            local function current()
+                return prior[qid]==state and state.loadingEarned==owned and not accepting[qid] and not departed[qid]
+                    and partyChat() and rosterIdentity()==rosterKey and partyChat()
+                    and (not guard or guard()) and (not resume or resume())
+            end
+            local ok,rawRows
+            if current() then ok,rawRows=pcall(Q.GetQuestObjectives,qid) end
+            local readable=ok and ordinary(rawRows)
+            if current() and (readable or incomplete) then
+                local keep={}
+                local regressedWhole
+                for _,receipt in ipairs(owned) do
+                    local now=call(GetTime)
+                    if receipt.state==state and receipt.source==sessionProof and sameProof(sessionProof)
+                        and receipt.roster==rosterKey and rawequal(receipt.clock,GetTime)
+                        and number(now) and now>=receipt.at and now-receipt.at<=120
+                        and (not receipt.whole or complete) and (not receipt.final or complete)
+                        and (receipt.kind=="item" or scopeWake or finalWake) and current() then
+                        local raw=field(rawRows,receipt.index)
+                        local count=field(raw,"numFulfilled")
+                        if readable and field(raw,"finished")==true and field(raw,"type")==receipt.kind
+                            and field(raw,"numRequired")==receipt.total and objectiveLabel(raw)==receipt.label
+                            and number(count) and count>=receipt.total and count%1==0
+                            and current() and eq(call(Q.IsOnQuest,qid),true) and current() then
+                            state.rows[receipt.index]={kind=receipt.kind,label=receipt.label,total=receipt.total,
+                                observedCount=count,completed=true,heldSample=true}
+                            if receipt.whole then finalMessage(qid,state,receipt,receipt.index,receipt)
+                            else objectiveCompleteMessage(qid,state,receipt.kind,receipt.total,receipt.label,receipt.index,receipt.final,receipt.at,receipt) end
+                        elseif not readable or earnedAbsent(rawRows,receipt.known,receipt.index) then keep[#keep+1]=receipt end
+                    elseif receipt.whole and incomplete and state.completed==true and state.readyKnown==true
+                        and receipt.state==state and receipt.source==sessionProof and sameProof(sessionProof)
+                        and receipt.roster==rosterKey and rawequal(receipt.clock,GetTime)
+                        and number(now) and now>=receipt.at and now-receipt.at<=120 and current() then
+                        -- This exact earned whole was never attempted.
+                        -- An ordinary false readiness invalidates its
+                        -- original final-only proof, not this acceptance.
+                        regressedWhole=receipt
+                    elseif receipt.kind~="item" and not scopeWake and not finalWake
+                        and (not receipt.final or complete) and (not receipt.whole or complete)
+                        and receipt.state==state and receipt.source==sessionProof and sameProof(sessionProof)
+                        and receipt.roster==rosterKey and rawequal(receipt.clock,GetTime)
+                        and number(now) and now>=receipt.at and now-receipt.at<=120 and current() then
+                        keep[#keep+1]=receipt
+                    end
+                end
+                if current() then
+                    if regressedWhole and eq(call(Q.IsOnQuest,qid),true) and current()
+                        and observedReady(qid,current)==false and current() then
+                        -- Establish only the new positive incomplete
+                        -- baseline. Never re-create prior final credits,
+                        -- infer absent objective rows or renew their age.
+                        state.completed,state.readyKnown,state.exitSource=nil,false,sessionProof
+                        state.lateReady,state.loadingCounted,state.finalReadyTried=nil,nil,nil
+                        state.rows=readable and visibleKnownRows(rawRows,regressedWhole.known) or {}
+                    end
+                    if current() then state.loadingEarned=keep[1] and keep or nil end
+                end
+            end
+        end
+        if state and state.loadingCounted then
+            local receipt=lateCountedCurrent(qid,state)
+            if not receipt then state.loadingCounted=nil
+            elseif (complete or incomplete) and allow and (scopeWake or finalWake) and eq(held,true) then
+                local function lateCurrent()
+                    return partyChat() and lateCountedCurrent(qid,state)==receipt and partyChat()
+                end
+                if not lateCurrent() then return end
+                local rows=call(Q.GetQuestObjectives,qid)
+                if not lateCurrent() then return end
+                local credits,ordinaryRows,remaining,seen={},{},{},{}
+                if not is(rows,"table") then return end
+                local known={}
+                for i,row in pairs(state.rows) do known[i]=row end
+                for _,old in ipairs(receipt.rows) do known[old.index]=old end
+                local compatible=partialLayout(rows,known)
+                local currentFinished
+                for _,old in ipairs(receipt.rows) do
+                    local raw=field(rows,old.index)
+                    local count=field(raw,"numFulfilled")
+                    if finalCredit(old,raw) then
+                        seen[old.index]=true
+                        credits[#credits+1]={index=old.index,kind=old.kind,label=old.label,total=old.total,count=count}
+                    elseif old.completed==true and field(raw,"finished")==true and field(raw,"type")==old.kind
+                        and field(raw,"numRequired")==old.total and objectiveLabel(raw)==old.label
+                        and number(count) and count%1==0 and count>=old.total then
+                        if complete then currentFinished=true
+                        else ordinaryRows[old.index]={kind=old.kind,label=old.label,total=old.total,observedCount=count,
+                            completed=true,heldSample=true} end
+                    elseif incomplete and old.completed~=true and field(raw,"finished")==false and field(raw,"type")==old.kind
+                        and field(raw,"numRequired")==old.total and objectiveLabel(raw)==old.label
+                        and number(count) and count%1==0 and count>=0 and count<=old.total then
+                        ordinaryRows[old.index]={kind=old.kind,label=old.label,total=old.total,observedCount=count,
+                            completed=false,heldSample=true}
+                    elseif incomplete and compatible then
+                        local ok,value=pcall(checkedMember,rows,old.index)
+                        if ok and ordinary(value) and value==nil then remaining[#remaining+1]=old end
+                    end
+                end
+                if complete and receipt.ready==false then
+                    -- A missing sibling is an unresolved row receipt, not
+                    -- a veto on a separately verified ordinary current row
+                    -- and native false-to-true whole readiness.
+                    for i=1,32 do
+                        local old,raw=state.rows[i],field(rows,i)
+                        if not seen[i] and old and old.heldSample and not old.inert
+                            and is(old.kind,"string") and is(old.label,"string") and number(old.total) then
+                            local count=field(raw,"numFulfilled")
+                            if finalCredit(old,raw) then
+                                seen[i]=true
+                                credits[#credits+1]={index=i,kind=old.kind,label=old.label,total=old.total,count=count}
+                            elseif old.completed==true and field(raw,"finished")==true and field(raw,"type")==old.kind
+                                and field(raw,"numRequired")==old.total and objectiveLabel(raw)==old.label
+                                and number(count) and count%1==0 and count>=old.total then
+                                currentFinished=true
+                            end
+                        end
+                    end
+                    table.sort(credits,function(a,b)return a.index<b.index end)
+                end
+                if complete and not credits[1] and not currentFinished then return end
+                if not lateCurrent() or not eq(call(Q.IsOnQuest,qid),true) or not lateCurrent()
+                    or observedReady(qid,lateCurrent)~=complete or not lateCurrent() then return end
+                state.loadingCounted,state.lateReady=nil,nil
+                state.completed,state.readyKnown=complete and true or nil,complete
+                if incomplete then
+                    -- Keep only positively ordinary current rows. Missing
+                    -- siblings retain just their old bounded proof, never
+                    -- a fabricated row or whole readiness.
+                    state.exitSource=sessionProof
+                    for index,row in pairs(ordinaryRows) do state.rows[index]=row end
+                    for _,credit in ipairs(credits) do
+                        state.rows[credit.index]={kind=credit.kind,label=credit.label,total=credit.total,
+                            observedCount=credit.count,completed=true,heldSample=true}
+                    end
+                    if remaining[1] then
+                        local pendingItems={}
+                        for _,row in ipairs(remaining) do
+                            local item=receipt.itemRows and receipt.itemRows[row.index]
+                            if item then pendingItems[row.index]=item end
+                        end
+                        state.loadingCounted={state=state,rows=remaining,source=receipt.source,roster=receipt.roster,
+                            clock=receipt.clock,at=receipt.at,ready=false,
+                            itemRows=next(pendingItems) and pendingItems or nil}
+                    end
+                end
+                for i,credit in ipairs(credits) do
+                    if not partyChat() or prior[qid]~=state or departed[qid] or accepting[qid]
+                        or not sameProof(receipt.source) or rosterIdentity()~=receipt.roster then return end
+                    receipt.earned=receipt.earned or {}
+                    receipt.earned[credit.index]=true
+                    if complete and i==#credits then finalMessage(qid,state,credit,credit.index,nil,receipt.rows)
+                    else objectiveCompleteMessage(qid,state,credit.kind,credit.total,credit.label,credit.index,
+                        complete and credit or nil,receipt.at) end
+                end
+                if complete and currentFinished and not credits[1] and partyChat()
+                    and prior[qid]==state and not departed[qid] and not accepting[qid]
+                    and sameProof(receipt.source) and rosterIdentity()==receipt.roster then finalMessage(qid,state) end
+                sendNext()
+                if complete then return end
+                -- The ordinary observer below may reconcile other current
+                -- rows; matched rows above are already positive/complete.
+                state=prior[qid]
+                if not state then return end
+            elseif receipt and (receipt.ready==false or receipt.itemRows) and (complete or incomplete) and allow and logProgress
+                and not scopeWake and not finalWake and eq(held,true) then
+                reconcileLateItems(qid,state,receipt,state.rows,complete)
+                return
+            elseif receipt then
+                -- Metadata/quiet/loading-only wakes cannot spend the
+                -- prior exact counted receipt. Wait for actual own evidence.
+                return
+            end
+        end
         if state and state.inertReady then
             if complete then
                 -- Whole ready may be the last objective completing during
@@ -2613,14 +3315,28 @@ do
             if not guard then prior[qid]=state end
         end
         state.title=title or state.title
+        -- A generic acceptance-triggered scan is not itself a local
+        -- progress event. For an independently witnessed whole Ready,
+        -- retain the same quiet proof until a real scoped/final/log wake.
+        -- Existing counted objective witnesses keep their prior behavior.
+        local wholeScopeAbsent
+        if newComplete and quiet and not (scopeWake or finalWake or quiet.wholeWake) then
+            wholeScopeAbsent=true
+            for i,row in pairs(quiet.heldRows or {}) do
+                if row==state.rows[i] and row.heldSample and row.completed==false and row.label
+                    and number(row.observedCount) and row.observedCount<row.total then wholeScopeAbsent=nil;break end
+            end
+            if wholeScopeAbsent then allow=false end
+        end
         -- A quiet acceptance timer can see the last kill before the
         -- native progress event. Do not consume an already proven held
         -- incomplete baseline on that silent read. A paid turn-in still
         -- follows the normal independent event path.
-        if newComplete and not allow and quiet and not quiet.progress and not quiet.quietOnly
-            and quiet.heldRows and eq(held,true) and type(rosterKey)=="string" and quiet.roster==rosterKey
+        if newComplete and not allow and quiet and (not quiet.progress or wholeScopeAbsent) and not quiet.quietOnly
+            and eq(held,true) and type(rosterKey)=="string" and quiet.roster==rosterKey
             and quiet.rowProof==sessionProof and sameProof(sessionProof) and acceptedCurrent(quiet) then
-            for i,old in pairs(quiet.heldRows) do
+            if state.quietReady then return end -- do not renew a second quiet observation
+            for i,old in pairs(quiet.heldRows or {}) do
                 if old==state.rows[i] and old.heldSample and old.completed==false and old.label
                     and number(old.observedCount) and old.observedCount<old.total then
                     local now=call(GetTime)
@@ -2630,12 +3346,33 @@ do
                     end
                 end
             end
+            -- Whole-quest Ready is independently native; an accepted quest
+            -- may have no readable objective list or only a zero-count
+            -- interaction. Keep its positive held incomplete witness rather
+            -- than silently consuming Ready in the quiet timer. The receipt
+            -- authorizes no objective text or chat until the next actual
+            -- own quest wake confirms Ready for this same acceptance.
+            local now=call(GetTime)
+            if number(now) and prior[qid]==state and accepting[qid]==quiet and not departed[qid]
+                and state.readyKnown==false and acceptedCurrent(quiet)
+                and quiet.rowProof==sessionProof and sameProof(sessionProof)
+                and rosterIdentity()==quiet.roster and partyChat()
+                and eq(call(Q.IsOnQuest,qid),true) and sameProof(sessionProof)
+                and accepting[qid]==quiet and prior[qid]==state and not departed[qid] then
+                state.quietReady=now
+                state.quietReadyWhole={proof=quiet.rowProof,roster=quiet.roster,acceptance=quiet}
+                return
+            end
         end
         local confirmed
         if state.quietReady then
             -- Only an actual scoped or player-log wake can confirm this
             -- transition. Unrelated scans, timers and metadata cannot.
-            if not (scopeWake or logProgress or finalWake) then return end
+            local whole=state.quietReadyWhole
+            -- Whole Ready is a separate ordinary receipt. A bag-only
+            -- scan can confirm counted item credit but is not itself an
+            -- own quest-log/final/scoped wake for a rowless completion.
+            if whole and not (scopeWake or finalWake) or not whole and not (scopeWake or logProgress or finalWake) then return end
             local at=state.quietReady
             if newComplete then
                 local now=call(GetTime)
@@ -2654,12 +3391,16 @@ do
                 end
                 if not partyChat() then pause();return false end
                 if prior[qid]~=state or departed[qid] or accepting[qid] or state.completed then return end
-                allow=confirmed and eq(call(Q.IsOnQuest,qid),true) and sameProof(sessionProof)
+                local wholeCurrent=whole and allow and not quiet and not state.inertProof and eq(held,true)
+                    and number(now) and now>=at and now-at<=120
+                    and whole.proof==sessionProof and whole.roster==rosterKey and acceptedCurrent(whole.acceptance)
+                    and sameProof(whole.proof) and (scopeWake or finalWake)
+                allow=(confirmed or wholeCurrent) and eq(call(Q.IsOnQuest,qid),true) and sameProof(sessionProof)
                     and rosterIdentity()==rosterKey and partyChat() and prior[qid]==state and not departed[qid]
-                    and not state.completed
-                if not allow and number(now) and now>=at and now-at<=2 then return end
+                    and not state.completed and (not wholeCurrent or acceptedCurrent(whole.acceptance))
+                if not allow and number(now) and now>=at and now-at<=(whole and 120 or 2) then return end
             elseif not incomplete then return end
-            state.quietReady=nil
+            state.quietReady,state.quietReadyWhole=nil,nil
         end
         if complete then state.completed,state.readyKnown=true,true
         elseif incomplete then
@@ -3016,7 +3757,7 @@ do
                                 rememberRemoved(qid,witness)
                             end
                         end
-                        if state and state.lateReady then
+                        if state and (state.lateReady or lateCountedCurrent(qid,state)) then
                             -- Preserve only the exact same-audience receipt if
                             -- a normal log exit precedes a gated paid event.
                             local witness=knownPaidWitness(qid)
@@ -3033,7 +3774,8 @@ do
                                 -- A silent live first-Ready is not a sent
                                 -- completion. The independently paid event
                                 -- still owns its native fallback if it arrives.
-                                departed[qid]=state.lateReady and "removed" or "removed-complete"
+                                departed[qid]=(state.lateReady or removedProof[qid] and removedProof[qid].loadingAt)
+                                    and "removed" or "removed-complete"
                             end
                         end
                     elseif type(rosterKey)~="string" or rosterIdentity()~=rosterKey then prior[qid]=nil end
@@ -3126,12 +3868,103 @@ do
             end
         end
     end
-    local function loadingLogCredits(owner,old,quiet,eligible,logTicket,oldProof)
+    local function loadingLogCredits(owner,old,quiet,eligible,logTicket,oldProof,interrupted,credited,delegated)
         local fresh,entries,earned=prior,queue,{}
+        if interrupted then
+            -- A native scoped/own-log wake recorded while permission was
+            -- closed owns only its exact previously held ordinary rows.
+            -- A loading screen must not itself invent an objective change.
+            local candidates={}
+            for q,state in pairs(interrupted.ids) do candidates[q]={state=state} end
+            for q,state in pairs(interrupted.items or {}) do
+                if not candidates[q] then candidates[q]={state=state,itemsOnly=true} end
+            end
+            for q,witness in pairs(candidates) do
+                local before,state=witness.state,fresh[q]
+                local function current()
+                    return eligible() and old[q]==before and fresh==prior and entries==queue
+                        and prior[q]==state and not departed[q] and not accepting[q] and partyChat()
+                end
+                if id(q) and not (credited and credited[q]) and before and before.readyKnown==false and not before.completed and not before.inertProof
+                    and not before.quietReadyWhole and not before.loadingCounted and before.exitSource==oldProof and not quiet[q]
+                    and next(before.rows) and current() and eq(call(Q.IsOnQuest,q),true) and current() then
+                    local ready=observedReady(q,current)
+                    local readOK,list
+                    if current() then readOK,list=pcall(Q.GetQuestObjectives,q) end
+                    local credits={}
+                    if readOK and is(list,"table") and current() then
+                        for i=1,32 do
+                            local a,raw=before.rows[i],field(list,i)
+                            if a and a.heldSample and not a.inert and number(a.observedCount)
+                                and (not witness.itemsOnly or a.kind=="item") and finalCredit(a,raw) then
+                                credits[#credits+1]={index=i,kind=a.kind,label=a.label,total=a.total,
+                                    count=field(raw,"numFulfilled")}
+                            end
+                        end
+                    end
+                    local missing={}
+                    if readOK and partialLayout(list,before.rows)
+                        and (ready==true or ready==false) and current() then
+                        for i=1,32 do
+                            local row=before.rows[i]
+                            local absent=list==nil
+                            if not absent then
+                                local ok,value=pcall(checkedMember,list,i)
+                                absent=ok and ordinary(value) and value==nil
+                            end
+                            if absent and row and row.completed==false and row.heldSample and not row.inert
+                                and is(row.kind,"string") and is(row.label,"string") and number(row.total)
+                                and number(row.observedCount) and (not witness.itemsOnly or row.kind=="item") then
+                                missing[#missing+1]={index=i,kind=row.kind,label=row.label,total=row.total,
+                                    observedCount=row.observedCount,completed=false}
+                            end
+                        end
+                    end
+                    if missing[1] and (not credits[1] or ready==false)
+                        and current() and eq(call(Q.IsOnQuest,q),true) and current()
+                        and observedReady(q,current)==ready and current() then
+                        if not state then state={rows={},title=before.title};fresh[q]=state end
+                        state.completed,state.readyKnown=ready==true and true or nil,ready
+                        if ready==false then state.exitSource=sessionProof end
+                        state.loadingCounted={state=state,rows=missing,source=sessionProof,roster=rosterKey,
+                            clock=GetTime,at=interrupted.at,ready=ready}
+                    end
+                    if state and state.loadingCounted and ready==false and readOK and current()
+                        and eq(call(Q.IsOnQuest,q),true) and current() and observedReady(q,current)==false and current() then
+                        local visible=visibleKnownRows(list,before.rows,witness.itemsOnly)
+                        if current() then for i,row in pairs(visible) do state.rows[i]=row end end
+                    end
+                    if credits[1] and current() and eq(call(Q.IsOnQuest,q),true) and current() then
+                        if not state then state={rows={},title=before.title};fresh[q]=state end
+                        if ready==true and observedReady(q,current)==true and current() then
+                            state.completed,state.readyKnown=true,true
+                            for i,credit in ipairs(credits) do
+                                if not current() then return end
+                                if i==#credits then finalMessage(q,state,credit,credit.index)
+                                else objectiveCompleteMessage(q,state,credit.kind,credit.total,credit.label,
+                                    credit.index,credit,interrupted.at) end
+                            end
+                        elseif ready~=true and current() then
+                            if ready==false then state.readyKnown=false;state.exitSource=sessionProof end
+                            for _,credit in ipairs(credits) do
+                                if not current() then return end
+                                -- Canonical positive *current* native row,
+                                -- not a copy of the old incomplete baseline.
+                                state.rows[credit.index]={kind=credit.kind,total=credit.total,label=credit.label,
+                                    observedCount=credit.count,completed=true,heldSample=true}
+                                objectiveCompleteMessage(q,state,credit.kind,credit.total,credit.label,
+                                    credit.index,nil,interrupted.at)
+                            end
+                        end
+                    end
+                end
+            end
+            return eligible() and fresh==prior and entries==queue
+        end
         for q,state in pairs(fresh) do
             local before=old[q]
-            if before and not quiet[q] and not before.inertProof and not before.completed
-                and before.readyKnown==false and next(before.rows) and not accepting[q] and not departed[q] then
+            if before and not (delegated and delegated[q]) and not before.quietReadyWhole and not quiet[q]
+                and not before.inertProof and not before.completed and before.readyKnown==false and next(before.rows) and not accepting[q] and not departed[q] then
                 local list
                 if state.completed then
                     if not eligible() or fresh~=prior or entries~=queue then return end
@@ -3154,7 +3987,7 @@ do
                     if not eligible() or not eq(call(Q.IsOnQuest,q),true) then return end
                     last.whole=state.completed
                 end
-            elseif before and not quiet[q] and not before.inertProof and not before.completed
+            elseif before and not before.quietReadyWhole and not quiet[q] and not before.inertProof and not before.completed
                 and before.readyKnown==false and not next(before.rows) and not accepting[q] and not departed[q]
                 and oldProof and before.exitSource==oldProof and logTicket and logTicket.playerLog==true
                 and state.completed and state.readyKnown==true then
@@ -3173,6 +4006,12 @@ do
         for _,item in ipairs(earned) do
             if transfer~=owner or fresh~=prior or entries~=queue then return end
             local r=item.row
+            if credited then
+                local earned=credited[item.qid]
+                if not earned then earned={indices={}};credited[item.qid]=earned end
+                if item.index then earned.indices[item.index]=true end
+                if item.whole then earned.whole=true end
+            end
             if item.whole then finalMessage(item.qid,item.state,r,item.index)
             else objectiveCompleteMessage(item.qid,item.state,r.kind,r.total,r.label,item.index) end
         end
@@ -3181,7 +4020,7 @@ do
     -- A short same-party loading transition can supersede an untracked
     -- log wake before its scan runs. Reconcile only exact held row changes
     -- against the new silent baseline. Never carry a timer or an old send.
-    local function pendingLogEntry(ticket)
+    local function pendingLogEntry(ticket,credited,delegated)
         local lateReady=loadingLateReady()
         local old,key,proof,quiet=prior,rosterKey,sessionProof,accepting
         local settings,character=sessionSettings,sessionChar
@@ -3203,21 +4042,108 @@ do
         restoreLoadingLateReady(lateReady,ticket)
         if not keep or not eligible() or sendPending or sendBlocked or queue[1] then return end
         if pacing then sendBlocked=pacing.started+pacing.delay end
-        if loadingLogCredits(ticket,old,quiet,eligible,ticket,proof) then sendNext() end
+        if loadingLogCredits(ticket,old,quiet,eligible,ticket,proof,nil,credited,delegated) then sendNext() end
     end
-    local function enterWorld(carryLateReady)
+    local function enterWorldCore(carryLateReady,resume,credited,delegated)
         local lateReady=carryLateReady and loadingLateReady() or nil
-        local resume={}
         transfer=resume
         local pending,old,key,proof,oldDeparted=sendPending,queue,rosterKey,sessionProof,departed
         local settings,character=sessionSettings,sessionChar
         local logTicket,oldPrior,oldQuiet=scanPending,prior,accepting
         local at=call(GetTime)
-        local keep=pending and old[1] and number(pending.started) and number(at)
+        local blocked=sendBlocked
+        local function receiptCurrent(receipt,before,index)
+            if not receipt or not before or before.inertProof or not id(index) or index>32
+                or receipt.index~=index or receipt.state~=before or receipt.source~=proof
+                or not rawequal(receipt.clock,GetTime) or not number(at) or not number(receipt.at)
+                or at<receipt.at or at-receipt.at>120 then return end
+            local row=receipt.row
+            local final=receipt.final or receipt.ready
+            if final then
+                if before.completed~=true or before.readyKnown~=true
+                    or (not receipt.rebound and (not row or before.rows[index]~=row or row.inert
+                        or row.kind~=final.kind or row.total~=final.total or row.label~=final.label))
+                    or not is(final.kind,"string") or not is(final.label,"string") or not number(final.total)
+                    or not number(final.count) or final.count%1~=0 or final.count<final.total then return end
+                return final
+            end
+            if row and before.rows[index]==row and row.completed==true and row.heldSample and not row.inert
+                and is(row.kind,"string") and is(row.label,"string") and number(row.total)
+                and number(row.observedCount) and row.observedCount%1==0 and row.observedCount>=row.total then return row end
+        end
+        -- A prior earned ordinary row may be followed by native Ready
+        -- before the load. The fresh Ready baseline intentionally has no
+        -- objective rows; retain only exactly revalidated raw row evidence.
+        -- Keep original final-transition provenance distinct from an
+        -- ordinary row subsequently verified under positive Ready.
+        local function rebindCredit(receipt,state,row,nowRow,rawCount,ready)
+            local rebound={index=receipt.index,row=row,state=state,source=sessionProof,
+                clock=receipt.clock,at=receipt.at,final=receipt.final}
+            if ready then
+                rebound.ready=receipt.ready or (not receipt.final and
+                    {kind=nowRow.kind,total=nowRow.total,label=nowRow.label,count=rawCount}) or nil
+                rebound.rebound=true
+            end
+            return rebound
+        end
+        local keepPending=pending and old[1] and number(pending.started) and number(at)
             and number(pending.delay) and at>=pending.started and at-pending.started<=120
             and type(key)=="string" and sameProof(proof) and rosterIdentity()==key
             and partyChat() and queue==old and sendPending==pending
-        local keepLog=keep and logTicket and logTicket.logWake and number(logTicket.started)
+        -- An independently paid native event can be queued while chat is
+        -- closed before any send has started. Its exact receipt, not a
+        -- generic queued message, may survive this ordinary same-party
+        -- load even without a pacing timer.
+        local paidOnly={}
+        if not pending and old[1] and type(key)=="string" and sameProof(proof) and rosterIdentity()==key
+            and partyChat() and queue==old and not sendPending then
+            for i=1,math.min(#old,512) do
+                local entry=old[i]
+                if entry.whole and entry.paid and oldDeparted[entry.qid]=="turned-in"
+                    and entry.paid.source==proof and paidCurrent(entry.paid,120)
+                    and queue==old and not sendPending and sameProof(proof) and rosterIdentity()==key and partyChat() then
+                    paidOnly[entry]=true
+                end
+            end
+        end
+        -- A same-audience restriction retires the pacing callback while
+        -- a legitimate Ready may remain queued. The original absolute
+        -- blocked deadline and exact prior completed state authorize only
+        -- exact existing whole or completed objective, not arbitrary text.
+        local blockedCredit={}
+        if not pending and old[1] and number(at) and number(blocked) and at>=blocked-1
+            and at-blocked<=120 and type(key)=="string" and sameProof(proof) and rosterIdentity()==key
+            and partyChat() and queue==old and not sendPending then
+            for i=1,math.min(#old,512) do
+                local entry=old[i]
+                local q=entry.qid
+                local state=oldPrior[q]
+                local credit=entry.credit
+                local row=state and state.rows[entry.index]
+                local final=entry.earnedFinal
+                local signed=entry.whole and credit and final and final.state==state and final.source==proof
+                    and final.index==entry.index and rawequal(final.clock,GetTime)
+                    and number(final.at) and at>=final.at and at-final.at<=120
+                    and is(final.kind,"string") and is(final.label,"string") and number(final.total)
+                    and number(final.count) and final.count%1==0 and final.count>=final.total
+                    and final.kind==credit.kind and final.label==credit.label and final.total==credit.total
+                local whole=entry.whole and state and state.completed==true and state.readyKnown==true
+                    and (not credit or row==credit or signed)
+                local objective=not entry.whole and credit and row==credit
+                    and row.completed==true and row.heldSample and not row.inert
+                    and is(row.kind,"string") and is(row.label,"string") and number(row.total)
+                    and number(row.observedCount) and row.observedCount%1==0 and row.observedCount>=row.total
+                local witnessed=not entry.whole and receiptCurrent(entry.creditReceipt,state,entry.index)
+                if (whole or objective or witnessed) and not entry.paid and id(q) and is(entry.message,"string")
+                    and state and not state.inertProof and not oldDeparted[q] and not oldQuiet[q]
+                    and queue==old and not sendPending and oldPrior==prior and sameProof(proof)
+                    and rosterIdentity()==key and partyChat() then blockedCredit[entry]=true end
+                if entry.parts and queue==old and not sendPending and oldPrior==prior
+                    and sameProof(proof) and rosterIdentity()==key and partyChat() then blockedCredit[entry]=true end
+            end
+        end
+        local keep=keepPending or next(paidOnly) or next(blockedCredit)
+        local keepLog=keepPending and logTicket and logTicket.logWake and number(logTicket.started)
             and at>=logTicket.started and at-logTicket.started<=(logTicket.playerLog==true and 120 or logTicket.delay) and scanPending==logTicket
         AT.RefreshRankQuestAnnouncements()
         restoreLoadingLateReady(lateReady,resume)
@@ -3226,6 +4152,9 @@ do
             or queue[1] or sendPending or not partyChat() then return end
         local fresh=queue
         local retainedPaid={}
+        -- Private identity tokens survive shallow copies of already
+        -- verified queue entries. They carry no quest title or chat text.
+        for i=1,math.min(#old,512) do old[i].earnedOrder=old[i].earnedOrder or {} end
         -- The existing queue may contain more than twelve independent whole
         -- notices; the objective aggregation threshold is not a paid cap.
         for i=1,math.min(#old,512) do
@@ -3241,7 +4170,88 @@ do
                     and partyChat() and rosterIdentity()==key and sameProof(proof) and partyChat()
             end
             local paid=entry.whole and id(q) and oldDeparted[q]=="turned-in"
-            if paid and current() and eq(call(Q.IsOnQuest,q),false) and current() then
+            if entry.parts and (keepPending or blockedCredit[entry]) then
+                -- The compressed queue slot owns bounded ordinary row receipts.
+                -- Never copy its old counts or example label without validating
+                -- each exact acceptance, source, timestamp and current row.
+                local carried={mark=entry.mark,parts={},partCount=0,earnedOrder=entry.earnedOrder}
+                for qid,part in pairs(entry.parts) do
+                    local before,stateNow=oldPrior[qid],prior[qid]
+                    local newProof=sessionProof
+                    local function partCurrent()
+                        return active and transfer==resume and fresh==queue and not sendPending and not fresh[1]
+                            and rosterKey==key and prior[qid]==stateNow and not departed[qid] and not accepting[qid]
+                            and not oldDeparted[qid] and not oldQuiet[qid]
+                            and rawequal(settings,AT.db) and rawequal(character,AT.char)
+                            and sessionProof==newProof and sameProof(proof) and sameProof(newProof)
+                            and partyChat() and rosterIdentity()==key and partyChat()
+                    end
+                    if id(qid) and before and stateNow and not before.inertProof and not stateNow.inertProof
+                        and partCurrent() and eq(call(Q.IsOnQuest,qid),true) and partCurrent() then
+                        local readOK,rows=pcall(Q.GetQuestObjectives,qid)
+                        if readOK and ordinary(rows) and partCurrent() then
+                            local validated={count=0,title=part.title,receipts={}}
+                            local seen,known,following={},{},{}
+                            for j=i+1,math.min(#old,512) do following[old[j].earnedOrder]=true end
+                            for index,row in pairs(before.rows) do
+                                if row.heldSample and not row.inert then known[index]={kind=row.kind,label=row.label,total=row.total} end
+                            end
+                            local late=before.loadingCounted
+                            if late and late.state==before and late.source==proof then
+                                for _,row in ipairs(late.rows) do
+                                    if not known[row.index] then known[row.index]={kind=row.kind,label=row.label,total=row.total} end
+                                end
+                            end
+                            for _,receipt in ipairs(part.receipts or {}) do
+                                local row=receiptCurrent(receipt,before,receipt.index)
+                                if row then known[receipt.index]={kind=row.kind,label=row.label,total=row.total} end
+                            end
+                            for _,receipt in ipairs(part.receipts or {}) do
+                                local index=receipt.index
+                                local row=receiptCurrent(receipt,before,index)
+                                if row and not seen[index] then
+                                    local raw=field(rows,index)
+                                    local count=field(raw,"numFulfilled")
+                                    local newRow=stateNow.rows[index]
+                                    local ready=stateNow.completed==true and stateNow.readyKnown==true
+                                        and partCurrent() and observedReady(qid,partCurrent)==true and partCurrent()
+                                    if field(raw,"finished")==true and field(raw,"type")==row.kind
+                                        and field(raw,"numRequired")==row.total and objectiveLabel(raw)==row.label
+                                        and number(count) and count%1==0 and count>=row.total and partCurrent()
+                                        and (ready
+                                            or not receipt.final and newRow and newRow.completed==true and newRow.heldSample and not newRow.inert
+                                                and newRow.kind==row.kind and newRow.total==row.total and newRow.label==row.label) then
+                                        seen[index]=true
+                                        validated.count=validated.count+1
+                                        validated.label=validated.label or clip(row.label,29)
+                                        validated.receipts[#validated.receipts+1]=rebindCredit(receipt,stateNow,newRow,row,count,ready)
+                                    elseif earnedAbsent(rows,known,index) and partCurrent()
+                                        and eq(call(Q.IsOnQuest,qid),true) and partCurrent() then
+                                        local nowReady=observedReady(qid,partCurrent)
+                                        if (nowReady==true or nowReady==false) and (not receipt.final or nowReady==true)
+                                            and partCurrent() then
+                                            local owned=stateNow.loadingEarned or {}
+                                            if #owned<32 then
+                                                seen[index]=true
+                                                owned[#owned+1]={index=index,kind=row.kind,label=row.label,total=row.total,
+                                                    count=row.observedCount or row.count,source=newProof,state=stateNow,clock=receipt.clock,
+                                                    at=receipt.at,whole=false,final=receipt.final,roster=key,
+                                                    group=true,mark=entry.mark,order=entry.earnedOrder,following=following,known=known}
+                                                stateNow.loadingEarned=owned
+                                            end
+                                        end
+                                    end
+                                end
+                            end
+                            if validated.count>0 and partCurrent() and eq(call(Q.IsOnQuest,qid),true) and partCurrent() then
+                                carried.parts[qid]=validated;carried.partCount=carried.partCount+1
+                            end
+                        end
+                    end
+                end
+                if carried.partCount>0 and transfer==resume and fresh==queue and not sendPending and not fresh[1]
+                    and sameProof(proof) and rosterIdentity()==key and partyChat() then resume[#resume+1]=carried end
+            elseif paid and (keepPending or paidOnly[entry]) and current() and eq(call(Q.IsOnQuest,q),false) and current() then
                 local carried=entry
                 if entry.paid then
                     carried=nil
@@ -3264,15 +4274,28 @@ do
                     end
                 end
                 if carried and current() then resume[#resume+1]=carried;retainedPaid[q]=true end
-            elseif (credit or wholeOnly) and state and (not entry.whole or state.completed)
+            elseif (keepPending or blockedCredit[entry]) and (credit or wholeOnly) and state and (not entry.whole or state.completed)
                 and current() and eq(call(Q.IsOnQuest,q),true) and current() then
                 local verified
-                if wholeOnly then
+                local oldReceipt=entry.creditReceipt
+                local witnessed=not entry.whole and receiptCurrent(oldReceipt,oldPrior[q],entry.index)
+                local readyCredit=witnessed and (oldReceipt.final or state.completed==true)
+                local rawCount
+                if readyCredit then
+                    if state.completed==true and state.readyKnown==true and observedReady(q,current)==true and current() then
+                        local raw=field(call(Q.GetQuestObjectives,q),entry.index)
+                        rawCount=field(raw,"numFulfilled")
+                        verified=current() and field(raw,"finished")==true and field(raw,"type")==witnessed.kind
+                            and field(raw,"numRequired")==witnessed.total and objectiveLabel(raw)==witnessed.label
+                            and number(rawCount) and rawCount%1==0 and rawCount>=witnessed.total
+                    end
+                elseif wholeOnly then
                     verified=state.readyKnown==true and observedReady(q,current)==true
                 else
                     local row=state.rows[entry.index]
                     verified=row and row.completed and row.kind==credit.kind and row.total==credit.total and row.label==credit.label
-                    if state.completed then
+                    if (not entry.whole or state.readyKnown==true and observedReady(q,current)==true and current())
+                        and (state.completed or blockedCredit[entry] and not entry.whole) then
                         local rowNow=field(call(Q.GetQuestObjectives,q),entry.index)
                         local count=field(rowNow,"numFulfilled")
                         verified=field(rowNow,"finished")==true and field(rowNow,"type")==credit.kind
@@ -3280,7 +4303,113 @@ do
                             and number(count) and count%1==0 and count>=credit.total
                     end
                 end
-                if verified and current() and eq(call(Q.IsOnQuest,q),true) and current() then resume[#resume+1]=entry end
+                if not verified and current() then
+                    local priorState=oldPrior[q]
+                    local earned=entry.earnedFinal
+                    if not entry.whole and witnessed and oldReceipt then
+                        earned={index=entry.index,kind=witnessed.kind,label=witnessed.label,total=witnessed.total,
+                            count=witnessed.observedCount or witnessed.count,source=proof,state=priorState,
+                            clock=oldReceipt.clock,at=oldReceipt.at,whole=false,final=oldReceipt.final}
+                    end
+                    if earned and earned.kind=="item" and earned.state==priorState and earned.source==proof
+                        and rawequal(earned.clock,GetTime) and number(at) and number(earned.at)
+                        and at>=earned.at and at-earned.at<=120 and number(earned.total) and number(earned.count)
+                        and earned.count>=earned.total and is(earned.label,"string") and (not earned.whole or state.completed==true)
+                        and current() and eq(call(Q.IsOnQuest,q),true) and current() then
+                        local known={}
+                        -- Copy ordinary exact index identities separately
+                        -- from the retired prior and pending-absence rows.
+                        -- Never use a missing row as completion evidence.
+                        for index,row in pairs(priorState.rows) do
+                            if row.heldSample and not row.inert then
+                                known[index]={kind=row.kind,label=row.label,total=row.total}
+                            end
+                        end
+                        local late=priorState.loadingCounted
+                        if late and late.state==priorState and late.source==proof then
+                            for _,row in ipairs(late.rows) do
+                                if not known[row.index] then
+                                    known[row.index]={kind=row.kind,label=row.label,total=row.total}
+                                end
+                            end
+                        end
+                        for index,row in pairs(earned.known or {}) do
+                            if not known[index] then known[index]={kind=row.kind,label=row.label,total=row.total} end
+                        end
+                        known[earned.index]={kind=earned.kind,label=earned.label,total=earned.total}
+                        local ok,rows=pcall(Q.GetQuestObjectives,q)
+                        if ok and ordinary(rows) and earnedAbsent(rows,known,earned.index) and current()
+                            and eq(call(Q.IsOnQuest,q),true) and current() then
+                            local ready=observedReady(q,current)
+                            if current() and (ready==true or ready==false) and (not earned.whole or ready==true) and (not earned.final or ready==true) then
+                                local owned=state.loadingEarned or {}
+                                if #owned<32 then
+                                    owned[#owned+1]={index=earned.index,kind=earned.kind,label=earned.label,total=earned.total,
+                                        count=earned.count,source=sessionProof,state=state,clock=earned.clock,at=earned.at,
+                                        whole=earned.whole,final=earned.final,roster=key,order=entry.earnedOrder,following={},known=known}
+                                    local follow=owned[#owned].following
+                                    for j=i+1,math.min(#old,512) do follow[old[j].earnedOrder]=true end
+                                    state.loadingEarned=owned
+                                end
+                            end
+                        end
+                    end
+                end
+                if verified and current() and eq(call(Q.IsOnQuest,q),true) and current() then
+                    local carried=entry
+                    local row=credit and state.rows[entry.index]
+                    if readyCredit then
+                        carried={}
+                        for k,v in pairs(entry) do carried[k]=v end
+                        carried.creditReceipt=rebindCredit(oldReceipt,state,row,witnessed,rawCount,true)
+                    elseif not entry.whole and row and row.completed==true and row.heldSample and not row.inert
+                        and row.kind==credit.kind and row.total==credit.total and row.label==credit.label then
+                        carried={}
+                        for k,v in pairs(entry) do carried[k]=v end
+                        carried.credit=row
+                        -- An ordinary credit subsequently verified under
+                        -- Ready remains ordinary even if Ready later drops.
+                        -- The freshly matching held row restores its exact
+                        -- owner; never convert a final-transition witness.
+                        if witnessed and not oldReceipt.final then
+                            carried.creditReceipt=rebindCredit(oldReceipt,state,row,witnessed,nil,false)
+                        else carried.creditReceipt=nil end
+                    end
+                    if carried.foldedReceipt then
+                        local oldFolded=carried.foldedReceipt
+                        if carried==entry then
+                            carried={}
+                            for k,v in pairs(entry) do carried[k]=v end
+                        end
+                        local rebound={}
+                        for k,v in pairs(oldFolded) do rebound[k]=v end
+                        rebound.source=sessionProof
+                        carried.foldedReceipt=rebound
+                    end
+                    if carried.wholeReceipt then
+                        local oldWhole=carried.wholeReceipt
+                        if carried==entry then
+                            carried={}
+                            for k,v in pairs(entry) do carried[k]=v end
+                        end
+                        local rebound={}
+                        for k,v in pairs(oldWhole) do rebound[k]=v end
+                        rebound.state,rebound.source=state,sessionProof
+                        carried.wholeReceipt=rebound;state.queuedWhole=rebound
+                    end
+                    if carried.earnedFinal then
+                        local oldEarned=carried.earnedFinal
+                        if carried==entry then
+                            carried={}
+                            for k,v in pairs(entry) do carried[k]=v end
+                        end
+                        local rebound={}
+                        for k,v in pairs(oldEarned) do rebound[k]=v end
+                        rebound.state,rebound.source=state,sessionProof
+                        carried.earnedFinal=rebound
+                    end
+                    resume[#resume+1]=carried
+                end
             end
         end
         if (resume[1] or keepLog) and active and partyChat() and sameProof(proof) and rosterIdentity()==key
@@ -3294,12 +4423,369 @@ do
                         and rosterKey==key and sameProof(proof) and partyChat() and rosterIdentity()==key
                         and partyChat() and rawequal(settings,AT.db) and rawequal(character,AT.char)
                 end
-                if loadingLogCredits(resume,oldPrior,oldQuiet,eligible,logTicket,proof) then sendNext() end
+                if loadingLogCredits(resume,oldPrior,oldQuiet,eligible,logTicket,proof,nil,credited,delegated) then sendNext() end
             end
             local now=call(GetTime)
-            if transfer==resume and queue==resume and sendPending==pending
-                and number(now) and now>=pending.started+pending.delay then
-                sendPending=nil;sendNext()
+            if transfer==resume and queue==resume and sendPending==pending and number(now) then
+                if not pending then
+                    -- Preserve only the original absolute blocked deadline,
+                    -- never renew it or retain any old callback.
+                    if number(blocked) and blocked>now then sendBlocked,sendBlockedArm=blocked,nil end
+                    sendNext()
+                elseif now>=pending.started+pending.delay then
+                    sendPending=nil;sendNext()
+                end
+            end
+        end
+    end
+    -- Carry the narrow unannounced held whole-Ready receipt across an
+    -- ordinary same-party loading screen. The new quiet baseline must
+    -- independently confirm the positive held Ready. No old objective
+    -- data or notification is transferred, and the original time is
+    -- never renewed. Only a previously recorded own wake may send now.
+    local function enterWorld(carryLateReady,resumed,pendingEntry)
+        local old,key,proof=prior,rosterKey,sessionProof
+        local quiet=accepting
+        local settings,character=sessionSettings,sessionChar
+        local at=call(GetTime)
+        local logTicket=scanPending
+        -- The ordinary pending-log branch includes bag-only wakeups.
+        -- Only a genuine own log or explicit final event may confirm
+        -- an independently witnessed whole Ready across loading.
+        local ownWake=logTicket and (logTicket.playerLog==true or logTicket.finalWake==true)
+            and number(at) and number(logTicket.started) and at>=logTicket.started and at-logTicket.started<=120
+        local itemWake=logTicket and logTicket.bagWake==true
+            and number(at) and number(logTicket.started) and at>=logTicket.started and at-logTicket.started<=120
+        local pacing,blocked=sendPending,sendBlocked
+        local deadline=number(blocked) and blocked or nil
+        if pacing and number(pacing.started) and number(pacing.delay) and number(at)
+            and at>=pacing.started then
+            local d=pacing.started+pacing.delay
+            if not deadline or d>deadline then deadline=d end
+        end
+        local function before()
+            return active and not paused and not unknownPause and prior==old
+                and type(key)=="string" and key==rosterKey and proof and proof==sessionProof
+                and sameProof(proof) and rawequal(settings,AT.db) and rawequal(character,AT.char)
+                and partyChat() and rosterIdentity()==key and partyChat()
+                and prior==old and proof==sessionProof
+        end
+        local receipts,countedLate={},{}
+        local carryDeadline=number(deadline) and number(at) and at<deadline and deadline-at<=1 and before()
+        if number(at) and before() then
+            local n=0
+            for q,state in pairs(old) do
+                if n>=512 then break end
+                local whole=state.quietReadyWhole
+                local late=lateCountedCurrent(q,state)
+                if late and not departed[q] and before() then countedLate[q]=late end
+                if id(q) and whole and state.readyKnown==false and not state.completed and not state.inertProof
+                    and not departed[q] and not accepting[q] and whole.proof==proof and whole.roster==key
+                    and number(state.quietReady) and at>=state.quietReady and at-state.quietReady<=120
+                    and acceptedCurrent(whole.acceptance) and before() then
+                    -- Copy only the native reader receipt, never the old
+                    -- acceptance timer or its held objective rows.
+                    local orig=whole.acceptance
+                    local a={held=orig.held,log=orig.log,ready=orig.ready,complete=orig.complete,
+                        index=orig.index,info=orig.info,heldRead=orig.heldRead}
+                    local wake=ownWake and scanPending==logTicket
+                        or type(resumed)=="table" and resumed.proof==proof and resumed.ids[q]==state
+                        and number(resumed.at) and at>=resumed.at and at-resumed.at<=120
+                    receipts[q]={at=state.quietReady,acceptance=a,wake=wake}
+                    n=n+1
+                elseif id(q) and not whole and rowlessIncomplete(state)
+                    and not departed[q] and not accepting[q]
+                    and type(resumed)=="table" and resumed.proof==proof and resumed.ids[q]==state
+                    and number(resumed.at) and at>=resumed.at and at-resumed.at<=120 and before() then
+                    -- A real interrupted own log/scoped wake can also own
+                    -- the exact fresh rowless incomplete baseline; unlike
+                    -- quiet Ready it carries no old completion at all.
+                    local a={held=true,log=proof.log,ready=proof.ready,complete=proof.complete,
+                        index=proof.index or nil,info=proof.info,heldRead=proof.heldRead}
+                    if acceptedCurrent(a) and before() and prior[q]==state then
+                        receipts[q]={at=resumed.at,acceptance=a,wake=true,freshIncomplete=true}
+                        n=n+1
+                    end
+                end
+            end
+        end
+        local pendingInterrupted
+        -- An actual own log/final wake may be superseded by ordinary loading
+        -- before its one-shot scan runs. Record only positively ordinary
+        -- prior counted owners, bounded like the paused native witness.
+        -- The existing loading reconciliation still owns its normal rows;
+        -- its earned IDs are excluded from this supplemental exact check.
+        if not resumed and (ownWake or itemWake) and scanPending==logTicket and before() then
+            pendingInterrupted={proof=proof,at=logTicket.started,ids={},items={}}
+            local count=0
+            for q,state in pairs(old) do
+                if count>=32 then break end
+                if ownWake and id(q) and not departed[q] and not accepting[q] and not state.inertProof
+                    and (state.readyKnown==false and not state.completed and state.exitSource==proof and next(state.rows)
+                        or countedLate[q] and countedLate[q].state==state or state.loadingEarned) then
+                    pendingInterrupted.ids[q]=state
+                end
+                if itemWake and (countedLate[q] and countedLate[q].state==state or state.loadingEarned)
+                    and not departed[q] and not accepting[q] then
+                    -- This exact pending ordinary BAG event owns only the
+                    -- prior known visible item rows of the already held
+                    -- late receipt. It is not an own log or monster wake.
+                    local late=countedLate[q]
+                    local item=state.loadingEarned or late and late.itemRows and next(late.itemRows)
+                    if not item and late and late.ready==false then
+                        for _,row in pairs(state.rows) do
+                            if row.kind=="item" and row.heldSample and not row.inert and row.completed==false
+                                and is(row.label,"string") and number(row.observedCount) and number(row.total)
+                                and row.observedCount>=0 and row.observedCount<row.total then item=true;break end
+                        end
+                    end
+                    if item then pendingInterrupted.items[q]=state end
+                end
+                if pendingInterrupted.ids[q] or pendingInterrupted.items[q] then count=count+1 end
+            end
+        end
+        local transaction,credited,delegated=pendingEntry or {},{},{}
+        -- For the exact same owned late receipt and actual pending own
+        -- wake, reconcile all visible + previously missing prior row
+        -- identities together. The ordinary loading pass must not consume
+        -- a whole before that combined current native validation.
+        if pendingInterrupted then
+            for q,receipt in pairs(countedLate) do
+                if (pendingInterrupted.ids[q]==old[q] or pendingInterrupted.items[q]==old[q])
+                    and receipt.state==old[q] then delegated[q]=true end
+            end
+        end
+        if pendingEntry then pendingLogEntry(pendingEntry,credited,delegated)
+        else enterWorldCore(carryLateReady,transaction,credited,delegated) end
+        -- Native spacing belongs to the same ordinary session/audience,
+        -- independent of whether any quest receipt remains after loading.
+        -- Retire the old callback; after a verified same-source fresh
+        -- baseline, retain only the original future absolute deadline.
+        local now=call(GetTime)
+        if carryDeadline and not sendPending and number(now) and now>=at and now<deadline
+            and active and not paused and not unknownPause and transfer==transaction and rosterKey==key
+            and sameProof(proof) and sameProof(sessionProof) and rawequal(settings,AT.db)
+            and rawequal(character,AT.char) and partyChat() and rosterIdentity()==key and partyChat()
+            and transfer==transaction and not sendPending and (not number(sendBlocked) or sendBlocked<deadline) then
+            sendBlocked,sendBlockedArm=deadline,nil
+        end
+        local interrupted=type(resumed)=="table" and resumed or pendingInterrupted
+        if interrupted and interrupted.proof==proof and number(interrupted.at)
+            and number(at) and at>=interrupted.at and at-interrupted.at<=120 then
+            local function eligible()
+                local now=call(GetTime)
+                return number(now) and now>=interrupted.at and now-interrupted.at<=120
+                    and active and not paused and not unknownPause and transfer==transaction
+                    and rosterKey==key and sameProof(proof) and sameProof(sessionProof)
+                    and rawequal(settings,AT.db) and rawequal(character,AT.char)
+                    and partyChat() and rosterIdentity()==key and partyChat()
+            end
+            if eligible() and loadingLogCredits(transaction,old,quiet,eligible,nil,proof,interrupted,credited) then sendNext() end
+        end
+        local fresh,newProof=prior,sessionProof
+        for q,previous in pairs(old) do
+            if previous.loadingEarned and not quiet[q] and not departed[q] and not accepting[q] then
+                local state=fresh[q]
+                local function current()
+                    return active and not paused and not unknownPause and transfer==transaction and prior==fresh
+                        and state and prior[q]==state and rosterKey==key and not departed[q] and not accepting[q]
+                        and rawequal(settings,AT.db) and rawequal(character,AT.char)
+                        and sessionProof==newProof and sameProof(proof) and sameProof(newProof)
+                        and partyChat() and rosterIdentity()==key and partyChat()
+                end
+                if current() and eq(call(Q.IsOnQuest,q),true) and current() then
+                    local ready=observedReady(q,current)
+                    if current() and (ready==true or ready==false) then
+                        for _,receipt in ipairs(previous.loadingEarned) do
+                            if receipt.state==previous and receipt.source==proof and receipt.roster==key
+                                and rawequal(receipt.clock,GetTime) and number(now) and number(receipt.at)
+                                and now>=receipt.at and now-receipt.at<=120 and (not receipt.whole or ready==true) and (not receipt.final or ready==true) then
+                                local owned=state.loadingEarned or {}
+                                if #owned<32 then
+                                    local copy={}
+                                    for k,v in pairs(receipt) do copy[k]=v end
+                                    copy.state,copy.source=state,newProof
+                                    owned[#owned+1]=copy;state.loadingEarned=owned
+                                end
+                            end
+                        end
+                        if state.loadingEarned and interrupted and interrupted.proof==proof
+                            and number(interrupted.at) and number(at) and at>=interrupted.at and at-interrupted.at<=120
+                            and current() then
+                            local own=interrupted.ids[q]==previous
+                            local bag=interrupted.items and interrupted.items[q]==previous
+                            if own or bag then
+                                if observe(q,true,nil,true,nil,nil,current,bag,nil,own)==false then return end
+                                sendNext()
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        for q,receipt in pairs(countedLate) do
+            local state=fresh[q]
+            local earned=credited[q]
+            local function current()
+                local now=call(GetTime)
+                return not (earned and earned.whole) and active and not paused and not unknownPause
+                    and transfer==transaction and prior==fresh
+                    and prior[q]==state and not departed[q] and not accepting[q] and rosterKey==key
+                    and receipt.source==proof and sameProof(proof) and sameProof(newProof) and sessionProof==newProof
+                    and rawequal(receipt.clock,GetTime) and number(now) and now>=receipt.at and now-receipt.at<=120
+                    and rawequal(settings,AT.db) and rawequal(character,AT.char)
+                    and partyChat() and rosterIdentity()==key and partyChat()
+            end
+            local ready
+            if current() and eq(call(Q.IsOnQuest,q),true) and current() then ready=observedReady(q,current) end
+            if (ready==true or ready==false) and current() and eq(call(Q.IsOnQuest,q),true) and current() then
+                if not state then state={rows={}};fresh[q]=state end
+                state.completed,state.readyKnown=ready==true and true or nil,ready
+                if ready==false then state.exitSource=newProof end
+                local rows=receipt.rows
+                local before=old[q]
+                if receipt.ready==false and before and receipt.state==before
+                    and before.readyKnown==false and not before.completed and not before.inertProof then
+                    -- A subsequent loading census can omit both the
+                    -- pending sibling and the other presently known rows.
+                    -- Keep their exact prior ordinary held snapshots, not
+                    -- the old baseline or unverified current data, under
+                    -- the original receipt deadline.
+                    rows={}
+                    local seen={}
+                    for _,owned in ipairs(receipt.rows) do
+                        if not (earned and earned.indices[owned.index]) then rows[#rows+1]=owned end
+                        seen[owned.index]=true
+                    end
+                    for i=1,32 do
+                        local row=before.rows[i]
+                        if not seen[i] and not (earned and earned.indices[i]) and row and row.heldSample and not row.inert and is(row.kind,"string")
+                            and is(row.label,"string") and number(row.total) and number(row.observedCount)
+                            and (row.completed==true or row.completed==false) then
+                            rows[#rows+1]={index=i,kind=row.kind,label=row.label,total=row.total,
+                                observedCount=row.observedCount,completed=row.completed}
+                        end
+                    end
+                    table.sort(rows,function(a,b)return a.index<b.index end)
+                end
+                -- The ordinary loading transaction may have already
+                -- queued a verified row (or whole notice). Retire only
+                -- those exact indices, preserving all still-missing credits.
+                if earned and rows==receipt.rows then
+                    rows={}
+                    for _,owned in ipairs(receipt.rows) do
+                        if not earned.indices[owned.index] then rows[#rows+1]=owned end
+                    end
+                end
+                local pendingItems={}
+                for i,row in pairs(receipt.itemRows or {}) do
+                    if not (earned and earned.indices[i]) then pendingItems[i]=row end
+                end
+                state.loadingCounted=rows[1] and {state=state,rows=rows,source=newProof,roster=key,
+                    clock=receipt.clock,at=receipt.at,ready=ready,
+                    itemRows=next(pendingItems) and pendingItems or nil} or nil
+                if state.loadingCounted and ready==false and before and current() then
+                    local known={}
+                    for i,row in pairs(before.rows) do if row.heldSample then known[i]=row end end
+                    for _,row in ipairs(rows) do known[row.index]=row end
+                    local list=call(Q.GetQuestObjectives,q)
+                    if current() and eq(call(Q.IsOnQuest,q),true) and current() and observedReady(q,current)==false and current() then
+                        local visible=visibleKnownRows(list,known)
+                        if current() then for i,row in pairs(visible) do state.rows[i]=row end end
+                    end
+                end
+                -- A subsequent real native own wake may itself have been
+                -- interrupted; only that exact same old owner may spend
+                -- the revalidated receipt now, never loading itself.
+                local attempted
+                if state.loadingCounted and interrupted and interrupted.proof==proof and interrupted.ids[q]==old[q]
+                    and number(interrupted.at) and number(at) and at>=interrupted.at and at-interrupted.at<=120
+                    and current() then
+                    attempted=state.loadingCounted
+                    if observe(q,true,nil,true,nil,nil,current,nil,nil,true)==false then return end
+                end
+                if state.loadingCounted and (receipt.ready==false or receipt.itemRows) and interrupted and interrupted.proof==proof
+                    and interrupted.items and interrupted.items[q]==before
+                    and number(interrupted.at) and number(at) and at>=interrupted.at and at-interrupted.at<=120
+                    and current() then
+                    -- Coalesced own and bag wakes retain distinct scope.
+                    -- The own pass may consume exact current credits; the
+                    -- bag pass owns only still-unspent prior visible items.
+                    local items={}
+                    for i,row in pairs(before.rows) do
+                        if not (attempted and attempted.earned and attempted.earned[i]) then items[i]=row end
+                    end
+                    reconcileLateItems(q,state,state.loadingCounted,items,ready,current)
+                end
+            end
+        end
+        if not next(receipts) then return end
+        local function current(q,state,receipt)
+            local now=call(GetTime)
+            return active and not paused and not unknownPause and transfer==transaction and prior==fresh
+                and prior[q]==state and not departed[q] and not accepting[q]
+                and type(key)=="string" and rosterKey==key and proof and newProof and sessionProof==newProof
+                and number(now) and now>=receipt.at and now-receipt.at<=120
+                and sameProof(proof) and sameProof(newProof) and acceptedCurrent(receipt.acceptance)
+                and rawequal(settings,AT.db) and rawequal(character,AT.char)
+                and partyChat() and rosterIdentity()==key and partyChat()
+                and transfer==transaction and prior==fresh and prior[q]==state and sessionProof==newProof
+                and not departed[q] and not accepting[q]
+        end
+        for q,receipt in pairs(receipts) do
+            local state=fresh[q]
+            -- A loading census may omit a held quest (a collapsed or
+            -- temporarily empty log/watch list). Recheck only the exact
+            -- prior whole receipt through the ordinary native held/Ready
+            -- readers; never manufacture a completed row from omission.
+            local ready
+            if (not state or state.readyKnown==nil or state.completed==true and state.readyKnown==true)
+                and current(q,state,receipt) and eq(call(Q.IsOnQuest,q),true) and current(q,state,receipt) then
+                ready=observedReady(q,function()return current(q,state,receipt) end)
+            end
+            if eq(ready,false) and current(q,state,receipt)
+                and eq(call(Q.IsOnQuest,q),true) and current(q,state,receipt) then
+                -- The exact held quest has regressed to positively incomplete
+                -- in the new world. Establish only a fresh quiet incomplete
+                -- baseline, never the old completion or its timestamp.
+                if not state then state={rows={}};fresh[q]=state end
+                state.completed,state.readyKnown=nil,false
+                state.quietReady,state.quietReadyWhole=nil,nil
+                state.exitSource=newProof
+            elseif eq(ready,true) and current(q,state,receipt)
+                and eq(call(Q.IsOnQuest,q),true) and current(q,state,receipt) then
+                if not state then state={rows={}};fresh[q]=state end
+                -- Loading with an empty old queue normally retires its
+                -- timer. A newly rebound receipt must still honor the
+                -- original same-audience native spacing deadline. Never
+                -- renew it or carry the old callback/message.
+                local now=call(GetTime)
+                if not sendPending and number(now) and number(deadline) and now<deadline
+                    and (not number(sendBlocked) or sendBlocked<deadline) then
+                    sendBlocked,sendBlockedArm=deadline,nil
+                end
+                if receipt.freshIncomplete then
+                    -- The prior ordinary incomplete receipt has an actual
+                    -- same-audience interrupted wake and a positively
+                    -- revalidated current held Ready after loading.
+                    state.completed,state.readyKnown=true,true
+                    state.quietReady,state.quietReadyWhole=nil,nil
+                    if current(q,state,receipt) then finalMessage(q,state);sendNext() end
+                else
+                state.completed,state.readyKnown=nil,false
+                state.quietReady=receipt.at
+                state.quietReadyWhole={proof=newProof,roster=key,acceptance=receipt.acceptance}
+                if receipt.wake then
+                    local whole=state.quietReadyWhole
+                    local function wakeCurrent()
+                        return current(q,state,receipt) and state.quietReadyWhole==whole
+                            and eq(call(Q.IsOnQuest,q),true)
+                    end
+                    if wakeCurrent() and observe(q,true,nil,true,nil,nil,wakeCurrent,nil,nil,true)==false then return end
+                    if active and transfer==transaction and prior==fresh and rosterKey==key
+                        and partyChat() and rosterIdentity()==key then sendNext() end
+                end
+                end
             end
         end
     end
@@ -3387,7 +4873,7 @@ do
         if active and (not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char)) then reset() end
         if type(partyChat())~="function" then
             if event=="PLAYER_ENTERING_WORLD" then reset();return end
-            pause(event=="QUEST_LOG_UPDATE" or event=="UNIT_QUEST_LOG_CHANGED",event=="BAG_UPDATE_DELAYED")
+            pause(event=="QUEST_LOG_UPDATE" or event=="UNIT_QUEST_LOG_CHANGED",event=="BAG_UPDATE_DELAYED",event=="QUEST_COMPLETE")
             if unknownPause then
                 if event=="GROUP_ROSTER_UPDATE" then reset();return end
                 local qid=event=="QUEST_ACCEPTED" and (id(b) and b or a) or a
@@ -3401,8 +4887,9 @@ do
             end
             -- Record only the ID and prior ordinary owner of a blocked
             -- native wake. Never read quest progress during the pause.
-            if paused and (event=="QUEST_WATCH_UPDATE" or event=="QUEST_LOG_CRITERIA_UPDATE")
-                and id(a) and prior[a] and not prior[a].completed and not prior[a].inertProof
+            if paused and id(a) and prior[a] and (event=="QUEST_WATCH_UPDATE" or event=="QUEST_LOG_CRITERIA_UPDATE"
+                or event=="QUEST_AUTOCOMPLETE" and (prior[a].quietReadyWhole or rowlessIncomplete(prior[a]) or lateCountedCurrent(a,prior[a]) or prior[a].loadingEarned or prior[a].queuedWhole))
+                and (not prior[a].completed or lateCountedCurrent(a,prior[a]) or prior[a].loadingEarned or prior[a].queuedWhole) and not prior[a].inertProof
                 and not accepting[a] and not departed[a] and type(rosterKey)=="string"
                 and (paused==true or not paused.ids[a]) and sameProof(sessionProof) then
                 local now=call(GetTime)
@@ -3423,17 +4910,18 @@ do
                     retireQuest(qid,nil,true);removedProof[qid]=nil
                     prior[qid],accepting[qid],departed[qid]=nil,nil,nil
                 elseif departed[qid]~="turned-in" then
-                    local proof=knownPaidWitness(qid,event=="QUEST_TURNED_IN" and b,description) or removedProof[qid]
+                    local proof=knownPaidWitness(qid,event=="QUEST_TURNED_IN" and b,description,nil,event=="QUEST_TURNED_IN") or removedProof[qid]
                     local complete=prior[qid] and prior[qid].completed and not proof
                     retireQuest(qid)
                     prior[qid],accepting[qid]=nil,nil
                     if event=="QUEST_REMOVED" then
                         if not departed[qid] then
                             rememberRemoved(qid,proof)
-                            departed[qid]=complete and "removed-complete" or "removed"
+                            departed[qid]=proof and proof.requiresPositive and "removed-aged-unattempted"
+                                or complete and "removed-complete" or "removed"
                         end
                     else
-                        if departed[qid]~="removed-complete" then queuePaid(qid,proof) end
+                        if departed[qid]~="removed-complete" then queuePaid(qid,proof,b,description) end
                         removedProof[qid]=nil;departed[qid]="turned-in"
                     end
                 end
@@ -3453,15 +4941,90 @@ do
             if type(live)~="string" or live~=rosterKey then reset()
             else resumed,paused=paused,nil end
         end
+        -- A blocked actual own quest notification owns its exact whole
+        -- Ready receipt, not the identity of the first readable event.
+        -- Reconcile only these recorded IDs before an unrelated event can
+        -- discard the paused receipt. A new acceptance/removal/payout of
+        -- this ID still owns its normal retirement path.
+        if type(resumed)=="table" and event~="PLAYER_ENTERING_WORLD" then
+            local live=rosterIdentity()
+            local now=call(GetTime)
+            if type(live)=="string" and live==rosterKey and resumed.proof==sessionProof
+                and number(now) and number(resumed.at) and now>=resumed.at and now-resumed.at<=120 then
+                local changedID=event=="QUEST_ACCEPTED" and (id(b) and b or a) or a
+                local reconciled
+                for qid,state in pairs(resumed.items or {}) do
+                    local late=not resumed.ids[qid] and lateCountedCurrent(qid,state)
+                    local earned=not resumed.ids[qid] and state.loadingEarned
+                    local queued=not resumed.ids[qid] and state.queuedWhole
+                    local retirement=(event=="QUEST_ACCEPTED" or event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN")
+                        and eq(changedID,qid)
+                    if (late and (late.ready==false or late.itemRows) or earned or queued) and not retirement then
+                        local function current()
+                            return active and not paused and live==rosterKey and resumed.proof==sessionProof
+                                and prior[qid]==state and not departed[qid] and not accepting[qid]
+                                and sameProof(resumed.proof) and rosterIdentity()==live and partyChat()
+                                and (late and lateCountedCurrent(qid,state)==late or earned and state.loadingEarned==earned
+                                    or queued and state.queuedWhole==queued)
+                        end
+                        if current() then
+                            if observe(qid,true,nil,true,nil,nil,current,true,nil,false)==false then return end
+                            reconciled=true
+                        end
+                        resumed.items[qid]=nil
+                    end
+                end
+                for qid,state in pairs(resumed.ids) do
+                    local whole=state.quietReadyWhole
+                    -- An actual paused own log can also refer to a fresh
+                    -- ordinary held incomplete baseline with no rows. It
+                    -- owns no prior completion, only its positive source.
+                    local rowless=rowlessIncomplete(state)
+                    local counted=not whole and state.readyKnown==false and not state.completed and not state.inertProof
+                        and state.exitSource==resumed.proof and next(state.rows or {})
+                    local late=lateCountedCurrent(qid,state)
+                    local earned=state.loadingEarned
+                    local queued=state.queuedWhole
+                    local retirement=(event=="QUEST_ACCEPTED" or event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") and eq(changedID,qid)
+                    if (whole or rowless or counted or late or earned or queued) and not retirement then
+                        local function current()
+                            return active and not paused and live==rosterKey and resumed.proof==sessionProof
+                                and sameProof(resumed.proof) and rosterIdentity()==live and partyChat()
+                                and prior[qid]==state and state.quietReadyWhole==whole
+                                and (whole or rowlessIncomplete(state) or counted and state.readyKnown==false
+                                    and state.exitSource==resumed.proof and not state.inertProof or late and lateCountedCurrent(qid,state)==late or earned and state.loadingEarned==earned or queued and state.queuedWhole==queued)
+                                and not departed[qid] and not accepting[qid] and (not state.completed or late or earned or queued)
+                                and eq(call(Q.IsOnQuest,qid),true)
+                        end
+                        if current() then
+                            if observe(qid,true,nil,true,nil,nil,current,nil,nil,true)==false then return end
+                            reconciled=true
+                        end
+                        if resumed.items and resumed.items[qid]==state and lateCountedCurrent(qid,state) then
+                            local function bagCurrent()
+                                return active and not paused and prior[qid]==state and live==rosterKey
+                                    and resumed.proof==sessionProof and sameProof(resumed.proof)
+                                    and rosterIdentity()==live and partyChat() and not departed[qid] and not accepting[qid]
+                                    and lateCountedCurrent(qid,state)
+                            end
+                            if bagCurrent() and observe(qid,true,nil,true,nil,nil,bagCurrent,true,nil,false)==false then return end
+                            resumed.items[qid]=nil
+                        end
+                        resumed.ids[qid]=nil
+                    end
+                end
+                if reconciled and active and not paused and live==rosterKey and partyChat() and rosterIdentity()==live then sendNext() end
+            end
+        end
         if event=="QUEST_LOG_CRITERIA_UPDATE" and not eq(call(Q.IsOnQuest,a),true) then return end
         if active and event=="PLAYER_ENTERING_WORLD" and eq(a,false) and eq(b,false)
             and scanPending and scanPending.logWake and not resumed and not queue[1] and not sendBlocked then
-            pendingLogEntry(scanPending)
+            enterWorld(true,nil,scanPending)
             transfer=nil
             return
         end
         if active and event=="PLAYER_ENTERING_WORLD" and eq(a,false) and eq(b,false) then
-            enterWorld(not resumed)
+            enterWorld(not resumed,resumed)
             transfer=nil
             return
         end
@@ -3588,12 +5151,26 @@ do
                 local removed=removedProof[a]
                 if removed and (removed.logExit or not paidCurrent(removed,10)) then removed=nil end
                 local state=prior[a] or removed or {}
-                if departed[a]~="removed-complete" and (not state.completed or state.lateReady)
+                local paid=knownPaidWitness(a,b,description,true)
+                if departed[a]~="removed-complete" and (not state.completed or state.lateReady or lateCountedCurrent(a,state) or paid and paid.earnedWhole)
+                    and (not (departed[a]=="removed-aged-unattempted" or removed and removed.requiresPositive) or paid)
                     and (not accepting[a] or state.readyKnown==false and acceptedCurrent(accepting[a])) then
-                    local entry=announceCompletion(a,state,"Quest complete!",true)
-                    if removed and removed.finalText and removed.source==sessionProof and sameProof(sessionProof) then
+                    local entry=announceCompletion(a,state,"Quest complete!",true,nil,paid and paid.earnedWhole)
+                    if removed and removed.finalText and removed.source==sessionProof and sameProof(sessionProof)
+                        and paidCurrent(removed,10,true) then
                         entry.message=removed.finalText
+                        if paid then paid.detailAt,paid.detailClock=removed.detailAt,removed.detailClock end
                     end
+                    if paid then paid.finalText=entry.message;entry.paid=paid end
+                elseif paid and paid.queuedWhole then
+                    -- This actual positive native payout independently
+                    -- owns the exact existing unattempted final slot.
+                    -- Retire its tied undelivered rows without replacing
+                    -- the slot, renewing old detail, or double-sending.
+                    local entry=paid.queuedWhole
+                    paid.queuedWhole=nil
+                    retireQuest(a,true)
+                    entry.paid=paid
                 end
                 departed[a],prior[a],accepting[a],removedProof[a]="turned-in",nil,nil,nil
                 sendNext()
@@ -3603,11 +5180,14 @@ do
             if id(a) and not departed[a] then
                 -- Removal alone cancels unsent work. Only a separate paid
                 -- event may reuse a witnessed final row for this audience.
+                local aged
                 if prior[a] and prior[a].completed and queue[1] then
                     local proof=knownPaidWitness(a)
-                    if proof and proof.finalText then rememberRemoved(a,proof) end
+                    if proof and (proof.finalText or proof.requiresPositive) then
+                        rememberRemoved(a,proof);aged=proof.requiresPositive
+                    end
                 end
-                retireQuest(a);departed[a]="removed"
+                retireQuest(a);departed[a]=aged and "removed-aged-unattempted" or "removed"
             end
             return
         end
@@ -3618,6 +5198,9 @@ do
                 for qid,ticket in pairs(accepting) do
                     if event~="QUEST_WATCH_UPDATE" and event~="QUEST_AUTOCOMPLETE" and event~="QUEST_LOG_CRITERIA_UPDATE"
                         or id(a) and a==qid then ticket.progress=true end
+                    if event=="QUEST_LOG_UPDATE" or event=="UNIT_QUEST_LOG_CHANGED" or event=="QUEST_COMPLETE"
+                        or (event=="QUEST_WATCH_UPDATE" or event=="QUEST_AUTOCOMPLETE" or event=="QUEST_LOG_CRITERIA_UPDATE")
+                            and id(a) and a==qid then ticket.wholeWake=true end
                     -- A native log publication can be the only ordinary
                     -- incomplete witness before the next ready event.
                     -- A cold event needs only the ordinary held predicate.
@@ -3707,6 +5290,7 @@ do
             if event=="QUEST_COMPLETE" then scanPending.finalWake=true end
             if playerLog then scanPending.playerLog=true end
             if logWake then scanPending.logWake=true end
+            if event=="BAG_UPDATE_DELAYED" then scanPending.bagWake=true end
             -- An exact criteria-only wake must not authorize unrelated
             -- progress. A normal own log update can promote it to the
             -- existing full-log transaction; other criteria coalesce.
@@ -3719,7 +5303,7 @@ do
             return
         end
         if not (C_Timer and C_Timer.After) then
-            if event~="QUEST_LOG_CRITERIA_UPDATE" then activeQuestScan(true) end
+            if event~="QUEST_LOG_CRITERIA_UPDATE" then activeQuestScan(true,logWake,playerLog or event=="QUEST_COMPLETE") end
             return
         end
         local now=call(GetTime)
@@ -3730,11 +5314,12 @@ do
         end
         local ticket=announcementTicket(.2)
         ticket.logWake=logWake
+        ticket.bagWake=event=="BAG_UPDATE_DELAYED"
         ticket.playerLog=playerLog
         ticket.finalWake=event=="QUEST_COMPLETE"
         if event=="QUEST_LOG_CRITERIA_UPDATE" then ticket.criteria={[a]=true};ticket.criteriaCount=1 end
         local function scan()
-            if not ticket.criteria then activeQuestScan(true,ticket.logWake,ticket.finalWake);return end
+            if not ticket.criteria then activeQuestScan(true,ticket.logWake,ticket.finalWake or ticket.playerLog);return end
             for qid in pairs(ticket.criteria) do
                 if observe(qid,true,nil,true)==false then return end
             end
@@ -3747,7 +5332,7 @@ do
             if type(partyChat())=="function" then
                 if rosterIdentity()~=rosterKey then reset();return end
                 scan()
-            else pause(ticket.playerLog,ticket.logWake) end
+            else pause(ticket.playerLog,ticket.bagWake,ticket.finalWake) end
         end) and scanPending==ticket then
             scanPending=nil
             -- Rejected/inline registration cannot strand the current
@@ -3800,7 +5385,18 @@ do
             "PLAYER_REGEN_ENABLED","ADDON_RESTRICTION_STATE_CHANGED","ZONE_CHANGED_NEW_AREA","QUEST_WATCH_LIST_CHANGED","QUEST_DATA_LOAD_RESULT"}) do
             pcall(f.RegisterEvent,f,event)
         end
-        f:SetScript("OnEvent",onEvent)
+        f:SetScript("OnEvent",function(frame,event,...)
+            if event~="QUEST_ACCEPTED" and event~="QUEST_REMOVED" and event~="QUEST_TURNED_IN" then
+                return onEvent(frame,event,...)
+            end
+            local previous,token=diagnostic.dispatchHold,{}
+            diagnostic.dispatchHold=token
+            local ok,result=pcall(onEvent,frame,event,...)
+            if diagnostic.dispatchHold==token then diagnostic.dispatchHold=previous end
+            if not ok then error(result,0) end
+            if not diagnostic.dispatchHold and active and not paused and not unknownPause and queue[1] then sendNext() end
+            return result
+        end)
         AT.RefreshRankQuestAnnouncements()
     end
 end
