@@ -161,6 +161,37 @@ local function nearbyPOIs(zoneID,legacyView)
     end
     return ids
 end
+-- A native map root can legitimately have no child rows while a party
+-- instance/UI chart is settling. Only an ordinary empty native response
+-- earns a short negative cache; never retain a failed/opaque/nil result.
+-- This is bounded to one receipt for each requested native index.
+function lifecycle.readNativeIndexChildren(root,kind,auxiliary)
+    if not is(M,"table") or not is(M.GetMapChildrenInfo,"function") then return end
+    local reader,info,clock=M.GetMapChildrenInfo,M.GetMapInfo,GetTime
+    local now=is(clock,"function") and call(clock)
+    local timed=is(now,"number") and now==now and now>=0 and now<math.huge
+        and ordinary(C_Map) and ordinary(info) and ordinary(auxiliary)
+    local epoch=lifecycle.emptyNativeEpoch
+    local bank=lifecycle.emptyNativeIndices
+    local old=bank and bank[kind]
+    if timed and old and root==old.root and M==C_Map and M==old.maps
+        and rawequal(reader,old.reader) and rawequal(info,old.info)
+        and rawequal(clock,old.clock) and rawequal(auxiliary,old.auxiliary)
+        and now>=old.at and now-old.at<5 then return old.rows end
+    if old then bank[kind]=nil end
+    local ok,rows=pcall(reader,root,kind,true)
+    if not ok or not ordinary(rows) then return end
+    if timed and is(rows,"table") and next(rows)==nil and ordinary(C_Map) and M==C_Map
+        and epoch==lifecycle.emptyNativeEpoch and bank==lifecycle.emptyNativeIndices
+        and ordinary(M.GetMapChildrenInfo) and ordinary(M.GetMapInfo) and ordinary(GetTime)
+        and rawequal(reader,M.GetMapChildrenInfo) and rawequal(info,M.GetMapInfo)
+        and rawequal(clock,GetTime) then
+        if not bank then bank={};lifecycle.emptyNativeIndices=bank end
+        bank[kind]={root=root,maps=M,reader=reader,info=info,clock=clock,
+            auxiliary=auxiliary,at=now,rows=rows}
+    end
+    return rows
+end
 local dungeonIndex={}
 local function nativeDungeon(map)
     local resolved,name
@@ -215,7 +246,7 @@ local function nativeDungeonIndex()
     if dungeonIndex[root] then return dungeonIndex[root] end
     local names,raidNames={},{}
     local mapTypes=Enum and Enum.UIMapType
-    local children=call(M and M.GetMapChildrenInfo,root,mapTypes and mapTypes.Dungeon or 4,true)
+    local children=lifecycle.readNativeIndexChildren(root,mapTypes and mapTypes.Dungeon or 4,EJ_GetInstanceByIndex)
     if is(children,"table") then
         for i=1,math.min(1500,#children) do
             local item=children[i]
@@ -228,6 +259,9 @@ local function nativeDungeonIndex()
             end
         end
     end
+    -- The optional raid catalogue can only exclude an existing dungeon
+    -- label. With no admitted labels there is nothing to compare.
+    if not next(names) then return names end
     -- An optional Encounter Journal (where available) identifies exact raid
     -- names without trying to infer raid status from size or difficulty.
     if type(EJ_GetInstanceByIndex)=="function" then
@@ -408,7 +442,7 @@ local function nativeZoneNames()
     if namedZoneCache[root] then return namedZoneCache[root] end
     local names={}
     local maps=Enum and Enum.UIMapType
-    local rows=call(M.GetMapChildrenInfo,root,maps and maps.Zone or 3,true)
+    local rows=lifecycle.readNativeIndexChildren(root,maps and maps.Zone or 3)
     if is(rows,"table") then
         for i=1,math.min(#rows,1600) do
             local n,k=field(rows[i],"name"),field(rows[i],"mapID")
@@ -11461,6 +11495,11 @@ function AT.InitQuestHUD()
         "QUEST_ITEM_UPDATE","QUEST_FINISHED","QUEST_DETAIL","QUEST_PROGRESS","QUEST_GREETING",
         "PLAYER_MONEY","QUEST_WATCH_UPDATE","BAG_UPDATE_DELAYED","BANKFRAME_OPENED","BANKFRAME_CLOSED","PLAYERBANKSLOTS_CHANGED","GET_ITEM_INFO_RECEIVED","ITEM_DATA_LOAD_RESULT","GROUP_ROSTER_UPDATE","QUEST_DATA_LOAD_RESULT","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","SCENARIO_UPDATE","SCENARIO_CRITERIA_UPDATE","UNIT_AURA","TRACKED_ACHIEVEMENT_LIST_CHANGED","TRACKED_ACHIEVEMENT_UPDATE","PLAYER_LEVEL_UP","PLAYER_MAP_CHANGED","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","SUPER_TRACKING_CHANGED","GLOBAL_MOUSE_DOWN","CHAT_MSG_SYSTEM","UI_ERROR_MESSAGE","UNIT_QUEST_LOG_CHANGED","PLAYER_TARGET_CHANGED","UNIT_PORTRAIT_UPDATE"}
     lifecycle.eventHandler=function(_,event,first,second)
+        if event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_NEW_AREA"
+            or event=="PLAYER_MAP_CHANGED" or event=="ZONE_CHANGED_INDOORS" or event=="ZONE_CHANGED" then
+            lifecycle.emptyNativeIndices=nil
+            lifecycle.emptyNativeEpoch=(lifecycle.emptyNativeEpoch or 0)+1
+        end
         if event=="EDIT_MODE_LAYOUTS_UPDATED" then deferStockLayoutSync();return end
         if event=="GET_ITEM_INFO_RECEIVED" or event=="ITEM_DATA_LOAD_RESULT" then
             -- Most item-cache broadcasts belong to other addons. Leave
