@@ -1,0 +1,8 @@
+PASS GATHERER V12 FRESH	pending-cap-before-known-retire
+PASS GATHERER V12 FRESH	known-priority-repeated-pending-pressure
+PASS GATHERER V12 FRESH	all-known-overflow-direct-recovery
+PASS GATHERER V12 FRESH	overflow-fallback-fresh-loading-add
+PASS GATHERER V12 FRESH	overflow-next-world-reset
+PASS GATHERER V12 FRESH	overflow-two-eligible-ambiguity
+PASS GATHERER V12 FRESH	overflow-npc-lifecycle-then-actual-herb
+PASS GATHERER V12 FRESH	pending-pressure-not-blocking-unrelated-ordinary-object

@@ -1566,9 +1566,11 @@ function preferredRole.build(card)
     local buttons,observed={},{}
     local pending
     local lifecycle=0
-    local groupState,worldSeen,roleDeferred,roleBlockedTicket,roleDBMTime
+    local groupState,worldSeen,roleDeferred,roleBlockedTicket,roleDBMTime,roleDBMQueue
+    local joinedGroups,leftGroups={},{}
+    local groupBoundaryPending
     local function cancelReapply()
-        lifecycle=lifecycle+1;roleDeferred=nil;roleBlockedTicket=nil;roleDBMTime=nil
+        lifecycle=lifecycle+1;roleDeferred=nil;roleBlockedTicket=nil;roleDBMTime=nil;roleDBMQueue=nil
     end
     local function roleDBMAuto()
         local dbm=roleRead(_G,"DBM")
@@ -1602,13 +1604,35 @@ function preferredRole.build(card)
             miniRead(timer,6.5,attempt)
         else attempt() end
     end
+    -- Native 71619 GROUP_JOINED/GROUP_LEFT carry category and party
+    -- identity even when IsInGroup() stays true (home/instance handoff).
+    -- Deduplicate the same ordinary receipt; never learn from opaque IDs.
+    local function nativeGroupBoundary(event,category,guid)
+        if event~="GROUP_JOINED" and event~="GROUP_LEFT" then return false end
+        local home,instance=roleRead(_G,"LE_PARTY_CATEGORY_HOME"),roleRead(_G,"LE_PARTY_CATEGORY_INSTANCE")
+        if not rolePublic(category) or type(category)~="number" or (category~=home and category~=instance)
+            or not rolePublic(guid) or type(guid)~="string" or guid=="" then return false end
+        if event=="GROUP_JOINED" then
+            if joinedGroups[category]==guid then return false end
+            joinedGroups[category]=guid;leftGroups[category]=nil
+        else
+            if leftGroups[category]==guid or joinedGroups[category] and joinedGroups[category]~=guid then return false end
+            joinedGroups[category]=nil;leftGroups[category]=guid
+        end
+        return true
+    end
     local function groupLifecycle(event,initial,reload)
+        local boundary=nativeGroupBoundary(event,initial,reload)
+        if boundary then
+            groupBoundaryPending=true
+            pending=nil;observed.pick=nil
+        end
         local grouped=miniRead(IsInGroup)
         if type(grouped)~="boolean" then return end
         local first=event=="PLAYER_ENTERING_WORLD" and (not worldSeen or initial==true or reload==true)
         if event=="PLAYER_ENTERING_WORLD" then worldSeen=true end
-        if first or grouped~=groupState then
-            groupState=grouped
+        if first or grouped~=groupState or groupBoundaryPending then
+            groupState=grouped;groupBoundaryPending=nil
             if grouped then reapplyOnJoin()
             else
                 cancelReapply()
@@ -1790,15 +1814,43 @@ function preferredRole.build(card)
             local assigned=roleAssigned()
             if not assigned or assigned==key then return end
             local now=miniNumber(miniRead(GetTime))
-            if not now or roleDBMTime and now-roleDBMTime<8 then return end
-            roleDBMTime=now
+            if not now then return end
+            local timer=C_Timer and C_Timer.After
+            if type(timer)~="function" then return end
             local function reconcile()
                 local still,dbmNow=roleDBMAuto()
                 if still and rawequal(dbmNow,dbm) then tryRole(ticket,owner,key) end
             end
+            -- One had already been requested within the bounded writer
+            -- cooldown. Preserve *one* late reconciliation for this
+            -- positively observed competing DBM assignment, never a loop.
+            if roleDBMTime and now-roleDBMTime<8 then
+                if roleDBMQueue then return end
+                local queued={ticket=ticket,owner=owner,key=key}
+                roleDBMQueue=queued
+                local function late()
+                    if roleDBMQueue~=queued then return end
+                    roleDBMQueue=nil
+                    if lifecycle~=ticket or not rawequal(owner,AT.char) or AT.GetPreferredRole()~=key
+                        or not AT.db or AT.db.enabled~=true or pending or roleBlockedTicket==ticket
+                        or miniRead(IsInGroup)~=true then return end
+                    local still,dbmNow=roleDBMAuto()
+                    if not still or not rawequal(dbmNow,dbm) then return end
+                    local when=miniNumber(miniRead(GetTime))
+                    if not when or miniRead(InCombatLockdown)==true then
+                        if miniRead(InCombatLockdown)==true then roleDeferred=ticket end
+                        return
+                    end
+                    local current=roleAssigned()
+                    if current and current~=key then roleDBMTime=when;tryRole(ticket,owner,key) end
+                end
+                miniRead(timer,8-(now-roleDBMTime)+.25,late)
+                return
+            end
+            roleDBMTime=now;roleDBMQueue=nil
             -- The original callback has completed; allow native role
             -- readback to settle once before asking for the saved role.
-            if C_Timer and type(C_Timer.After)=="function" then miniRead(C_Timer.After,.25,reconcile) end
+            miniRead(timer,.25,reconcile)
         end)
         if ok then observed.dbm=dbm end
     end
@@ -1816,14 +1868,17 @@ function preferredRole.build(card)
         buttons[key]=setupButton(card,roleKeys[key],146,13+(i-1)*160,30,function()
             pending=nil
             save(AT.char,key)
-            if AT.db and AT.db.enabled==true then requestSelfRole(key) end
+            -- Use the same lifecycle gate for the explicit user choice.
+            -- In combat the saved role is deferred until native regen.
+            if AT.db and AT.db.enabled==true then tryRole(lifecycle,AT.char,key) end
             draw()
         end,false,"Save one preferred Finder role and request it in an eligible group. Click again to reapply. This does not sign you up.")
     end
     card:HookScript("OnShow",draw)
     card:SetScript("OnEvent",function(_,event,changed,source,old,new)
         if event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_REGEN_DISABLED" then observed.pick=nil end
-        if event=="PLAYER_ENTERING_WORLD" or event=="GROUP_ROSTER_UPDATE" or event=="PLAYER_ROLES_ASSIGNED" then
+        if event=="PLAYER_ENTERING_WORLD" or event=="GROUP_ROSTER_UPDATE" or event=="PLAYER_ROLES_ASSIGNED"
+            or event=="GROUP_JOINED" or event=="GROUP_LEFT" then
             groupLifecycle(event,changed,source)
         end
         if event~="ADDON_LOADED" and card:IsVisible() and type(IsInGroup)=="function" then draw() end
@@ -1867,7 +1922,7 @@ function preferredRole.build(card)
             if rolePublic(player) and changed==player and roleAssigned()==receipt.key then save(receipt.owner,receipt.key,receipt.groupOnly) end
         else pending=nil end
     end)
-    for _,event in ipairs({"ADDON_LOADED","PLAYER_REGEN_ENABLED","ROLE_CHANGED_INFORM","PLAYER_ENTERING_WORLD","GROUP_ROSTER_UPDATE","PLAYER_ROLES_ASSIGNED","LFG_LIST_ROLE_UPDATE","PLAYER_REGEN_DISABLED"}) do
+    for _,event in ipairs({"ADDON_LOADED","PLAYER_REGEN_ENABLED","ROLE_CHANGED_INFORM","PLAYER_ENTERING_WORLD","GROUP_ROSTER_UPDATE","GROUP_JOINED","GROUP_LEFT","PLAYER_ROLES_ASSIGNED","LFG_LIST_ROLE_UPDATE","PLAYER_REGEN_DISABLED"}) do
         pcall(card.RegisterEvent,card,event)
     end
     connect()

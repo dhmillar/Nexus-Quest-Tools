@@ -1,0 +1,7 @@
+PASS GATHERER V7 FRESH	explicit-feed-off-login-existing-plate
+PASS GATHERER V7 FRESH	explicit-feed-off-after-normal-startup
+PASS GATHERER V7 FRESH	borrowed-gamepad-switch
+PASS GATHERER V7 FRESH	borrowed-stable-hover
+PASS GATHERER V7 FRESH	world-transition-same-native-frame-reuse
+PASS GATHERER V7 FRESH	borrowed-quest-loot-settings
+PASS GATHERER V7 FRESH	explicit-feed-confirmed-combat-then-gamepad

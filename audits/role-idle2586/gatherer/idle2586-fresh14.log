@@ -1,0 +1,10 @@
+PASS GATHERER V14 FRESH	art-refusal-direct-host-then-alias-missing
+PASS GATHERER V14 FRESH	cursor-refusal-direct-host-then-alias-missing
+PASS GATHERER V14 FRESH	unlearned-herb-while-mining-known
+PASS GATHERER V14 FRESH	retired-pending-direct-stale-census
+PASS GATHERER V14 FRESH	pending-two-eligible-hosts-ambiguity
+PASS GATHERER V14 FRESH	pending-direct-parent-hide-and-restore
+PASS GATHERER V14 FRESH	pending-direct-overflow-add-remove
+PASS GATHERER V14 FRESH	pending-direct-world-reset
+STATIONARY	700	800	100	4
+PASS GATHERER V14 FRESH	stationary-direct-repeated-reads

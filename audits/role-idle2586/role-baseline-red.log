@@ -1,0 +1,25 @@
+RED manual-combat-preference [string "<python>"]:267: saved explicit combat preference not applied on combat end
+stack traceback:
+	[string "<python>"]:285: in main chunk
+	[string "<python>"]:267: in function 'expect'
+	[C]: in function 'assert'
+RED active-group-replaced [string "<python>"]:267: native new party while grouped never started role lifecycle
+stack traceback:
+	[string "<python>"]:290: in main chunk
+	[string "<python>"]:267: in function 'expect'
+	[C]: in function 'assert'
+RED dbm-repeat-override [string "<python>"]:267: second ordinary delayed DBM writer escaped cooldown and remained Tank
+stack traceback:
+	[string "<python>"]:298: in main chunk
+	[string "<python>"]:267: in function 'expect'
+	[C]: in function 'assert'
+PASS ROLE	login	DAMAGER	DAMAGER	2	1	1
+PASS ROLE	reload	DAMAGER	DAMAGER	2	1	1
+PASS ROLE	solo-join	DAMAGER	DAMAGER	1	1	0
+PASS ROLE	native-combat-deferred	DAMAGER	DAMAGER	1	1	0
+PASS ROLE	native-refusal	TANK	DAMAGER	1	1	1
+PASS ROLE	late-group-native-ready	DAMAGER	DAMAGER	1	1	0
+PASS ROLE	manual-stock-role	HEALER	HEALER	3	2	1
+PASS ROLE	manual-poll-role	HEALER	HEALER	2	2	0
+PASS ROLE	default-poll-not-manual	TANK	DAMAGER	2	1	0
+PASS ROLE	unknown-identity	TANK	DAMAGER	0	0	0

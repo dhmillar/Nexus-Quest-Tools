@@ -264,6 +264,8 @@ local cvars = {
     {"SoftTargetNameplateInteract","1",retired=true,optional=true},
     {"nameplateGameObjectMaxDistance","60",true,optional=true,clamp=true},
 }
+cvars.managedKeys={}
+for _,spec in ipairs(cvars) do cvars.managedKeys[spec[1]:lower()]=true end
 local cvarNotes={}
 local function cvarNote(spec,state,value,skip)
     cvarNotes[spec[1]]={state=state,value=value,skip=skip==true}
@@ -2291,6 +2293,17 @@ local function evaluate()
     world.busy=false
     if not ok or not visible then Release() end
 end
+-- A fresh explicitly unchecked feed with no observed/owned or pending
+-- state has no native ownership work. Keep the .12s object poll, and
+-- wake managed settings, input and profession events exactly as before.
+function cvars.idleFeedOff()
+    if not AT.db or not ordinary(AT.db.gathererObjectFeed) or AT.db.gathererObjectFeed~=false or not started or sessionPaused
+        or initialRetry or retryDormant or retryHadUnready or retryBaseline or pendingRestore
+        or restorePendingNotice or cvars.objectAttempted or cvars.feedOptionRequest
+        or (cvars.feedDeferrals or 0)>0 or next(cvarNotes) or next(startupRestores) then return false end
+    local ledger=AT.db.gathererCVarRestore
+    return ordinary(ledger) and (ledger==nil or type(ledger)=="table" and next(ledger)==nil)
+end
 local function tick(_,dt)
     if not enabled() or not inWorld then
         if glow.retirementPending then
@@ -2305,7 +2318,9 @@ local function tick(_,dt)
     if professionElapsed>=2 and not (learnedGathering.herb or learnedGathering.ore) or professionElapsed>=10 then professionDirty=true end
     if cvarElapsed>=.5 then
         cvarElapsed=0
-        if not lueurConflict() then
+        if cvars.idleFeedOff() then
+            -- No ownership receipts or requests can settle in this state.
+        elseif not lueurConflict() then
             settleStartupRestores()
             retryReadiness()
             if sessionPaused and nativeAvailable() then sessionPaused=false end
@@ -2560,6 +2575,11 @@ function AT.InitGatherer()
     watch=CreateFrame("Frame")
     watch:SetScript("OnEvent",function(_,event,unit,newTarget)
         if event=="CVAR_UPDATE" then
+            -- Ordinary unrelated native settings are not a feed change.
+            -- Keep unknown notices and any disabled pending rollback.
+            local ledger=AT.db and AT.db.gathererCVarRestore
+            if ordinary(unit) and type(unit)=="string" and not cvars.managedKeys[unit:lower()]
+                and (enabled() or ordinary(ledger) and ledger==nil) then return end
             if not changing and inWorld then observeNativeChoices(unit) end
             if not changing and not enabled() and AT.db and AT.db.gathererCVarRestore then restore() end
             if not changing and AT.RefreshGathererFeedStatus and ordinary(unit) and type(unit)=="string" then

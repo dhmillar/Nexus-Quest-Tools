@@ -1,0 +1,9 @@
+TOTAL 8 GREEN 0 RED
+PASS ROLE	independent-role-combat-party-change	HEALER	HEALER	2	2	0
+PASS ROLE	independent-dbm-late-group-leave	DAMAGER	DAMAGER	3	1	2
+PASS ROLE	independent-dbm-late-addon-disable	DAMAGER	DAMAGER	3	1	2
+PASS ROLE	independent-dbm-late-native-restriction	DAMAGER	DAMAGER	3	1	2
+PASS ROLE	independent-native-preference-after-refusal	HEALER	HEALER	3	2	1
+PASS ROLE	independent-other-player-native-event	DAMAGER	DAMAGER	1	1	0
+PASS ROLE	independent-dual-party-solo-then-rejoin	HEALER	HEALER	2	2	0
+PASS ROLE	independent-dbm-late-manual-stock	HEALER	HEALER	3	2	2

@@ -1,0 +1,25 @@
+OPTIONS SHA256 2382b5348a0dd91ec6e3e7fe18b2e69b3f09aac6102ed0b0a17873263976454c
+TOTAL 23 green 0 red
+PASS ROLE	active-group-replaced	DAMAGER	DAMAGER	2	1	0
+PASS ROLE	dbm-repeat-override	DAMAGER	DAMAGER	3	1	2
+PASS ROLE	default-poll-not-manual	TANK	DAMAGER	2	1	0
+PASS ROLE	fresh-dbm-disabled-before-queued-wake	DAMAGER	DAMAGER	3	1	2
+PASS ROLE	fresh-dbm-native-refusal-final	TANK	DAMAGER	2	1	11
+PASS ROLE	fresh-dbm-overrides-coalesced-burst	DAMAGER	DAMAGER	3	1	31
+PASS ROLE	fresh-dbm-queue-manual-new-preference	HEALER	HEALER	3	2	2
+PASS ROLE	fresh-dbm-queued-combat-deferral	DAMAGER	DAMAGER	3	1	2
+PASS ROLE	fresh-duplicate-join-receipt	DAMAGER	DAMAGER	1	1	0
+PASS ROLE	fresh-instance-leave-home-remains	DAMAGER	DAMAGER	2	1	0
+PASS ROLE	fresh-latest-combat-preference	HEALER	HEALER	2	2	0
+PASS ROLE	fresh-native-join-group-state-unavailable	DAMAGER	DAMAGER	2	1	0
+PASS ROLE	fresh-stale-and-opaque-native-group-receipts	DAMAGER	DAMAGER	2	1	0
+PASS ROLE	late-group-native-ready	DAMAGER	DAMAGER	1	1	0
+PASS ROLE	login	DAMAGER	DAMAGER	2	1	1
+PASS ROLE	manual-combat-preference	DAMAGER	DAMAGER	1	1	0
+PASS ROLE	manual-poll-role	HEALER	HEALER	2	2	0
+PASS ROLE	manual-stock-role	HEALER	HEALER	3	2	1
+PASS ROLE	native-combat-deferred	DAMAGER	DAMAGER	1	1	0
+PASS ROLE	native-refusal	TANK	DAMAGER	1	1	1
+PASS ROLE	reload	DAMAGER	DAMAGER	2	1	1
+PASS ROLE	solo-join	DAMAGER	DAMAGER	1	1	0
+PASS ROLE	unknown-identity	TANK	DAMAGER	0	0	0
