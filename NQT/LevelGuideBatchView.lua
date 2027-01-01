@@ -12206,6 +12206,12 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         if self.remoteGiverCheck then return end
         local p=self:RemoteGiverCandidate(self.area,self.item)
         if not sameRemoteGiver(shown,p) or not self:IsVisible() or self.census~=w.result then return end
+        if AT.EnsureTerrainLoaded and not AT.EnsureTerrainLoaded() then
+            self.remoteGiverNotice={quest=p.quest,snapshot=p.snapshot,text="Walking terrain is unavailable right now."}
+            frame:Update();return
+        end
+        if not sameRemoteGiver(shown,self:RemoteGiverCandidate(self.area,self.item))
+            or not self:IsVisible() or self.census~=w.result then return end
         local from,wx,wy,z,tx,ty=remotePose(p)
         local started=read(GetTime)
         local goal={map=p.map,x=p.x,y=p.y}

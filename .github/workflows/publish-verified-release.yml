@@ -25,6 +25,8 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           fetch-depth: 0
+      - name: Validate verified addon manifest contract
+        run: python3 release-gate/package.py --check-gate
       - name: Verify package and publish draft
         env:
           GH_TOKEN: ${{ github.token }}

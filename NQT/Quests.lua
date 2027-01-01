@@ -7041,6 +7041,14 @@ function AT.ReportRankQuestTurnIns()
     end
 end
 
+-- The signed Stormwind checker is registered by the terrain module.
+-- Refresh only after the native loader has positively completed it.
+function AT.OnTerrainModuleReady()
+    if type(AT.CheckSW71542)=="function" then
+        runtime.selectedPaint,runtime.selectedCheck=AT.IsCurrentSelectedSW71542,AT.CheckSW71542
+    end
+end
+
 function AT.InitQuests()
     if initialized then return end
     runtime.selectedPaint,runtime.selectedCheck=AT.IsCurrentSelectedSW71542,AT.CheckSW71542

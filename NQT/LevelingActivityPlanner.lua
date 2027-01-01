@@ -733,7 +733,8 @@ end
 -- Cheap admission only. Do not acquire an atlas provider or start a route
 -- unless the player explicitly asks to compare both short dry approaches.
 function AT.LevelingApproachRequest(c,comparison)
-    if type(AT.GetBundledWalkingAPI)~="function" or not comparison then return end
+    if not comparison or type(AT.GetBundledWalkingAPI)~="function"
+        and not (AT.CanLoadTerrain and AT.CanLoadTerrain()) then return end
     local origin=walkScene(c)
     local a,b=approachTarget(comparison.reference),approachTarget(comparison.candidate)
     local o=physical(origin)
@@ -759,6 +760,8 @@ function AT.LevelingApproachesFor(c,evidence)
 end
 function AT.CheckLevelingWalkApproaches(request,visible,report)
     if not request or not visible() or not freshApproach(request.context,request) then return end
+    if AT.EnsureTerrainLoaded and not AT.EnsureTerrainLoaded() then report(nil);return end
+    if not visible() or not freshApproach(request.context,request) then return end
     local started=get(GetTime)
     if not finite(started,2147483647) then return end
     local active,stop,done,costs=0,nil,false,{}

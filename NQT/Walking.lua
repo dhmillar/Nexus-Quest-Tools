@@ -9188,6 +9188,13 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic,X,
         AT.CancelQuestWalking()
         return nil,nil,"position"
     end
+    if AT.EnsureTerrainLoaded and not (AT.IsTerrainLoaded and AT.IsTerrainLoaded()) then
+        local suspended=travelSuspension()
+        if suspended then return nil,nil,suspended end
+        local ready,reason=AT.EnsureTerrainLoaded()
+        if not ready then return nil,nil,reason or "loading" end
+        if not active(quest) then return nil,nil,"position" end
+    end
     if AT.ReadExplicit71427Route then
         local handled,path,pin,reason=AT.ReadExplicit71427Route(quest,from,X,Y,Z,W)
         if handled then return path,pin,reason end

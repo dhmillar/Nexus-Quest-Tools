@@ -5477,6 +5477,13 @@ function AT.RequestTransitJourney(request,callback)
     if side~="Horde" and side~="Alliance" then return nil,"faction_unavailable" end
     local guid=safe(UnitGUID,"player")
     if not ordinary(guid) or type(guid)~="string" or guid=="" then return nil,"character_unavailable" end
+    if AT.EnsureTerrainLoaded and not (AT.IsTerrainLoaded and AT.IsTerrainLoaded()) then
+        if request.isCurrent and safe(request.isCurrent)~=true then return nil,"stale" end
+        local ready,why=AT.EnsureTerrainLoaded()
+        if not ready then return nil,why or "ground_provider_missing" end
+        if previousJob~=lastJob or previousActive~=active or request.jobID<=lastJob
+            or request.isCurrent and safe(request.isCurrent)~=true then return nil,"stale" end
+    end
     local walkCost=request.walkCost or AT.RequestTransitGroundCosts
     if type(walkCost)~="function" then return nil,"ground_provider_missing" end
     local speed=request.speedYardsPerSecond

@@ -1,0 +1,2 @@
+# Nexus Quest Tools: Terrain companion
+The original derived terrain and solver payload is relocated unchanged from the previous NQT monolithic manifest. Full original GPL-3.0-or-later attribution, source references, verification and reproduction notes are retained in RouteData.Notice.md and RouteData.License.txt. Historical paths in those notices refer to the former NQT folder; the exact relocated runtime payload and original order are listed in NQT_Terrain.toc. The main NQT folder retains the original reproduction scripts and source manifests.

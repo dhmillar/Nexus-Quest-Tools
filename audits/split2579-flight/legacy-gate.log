@@ -1,0 +1,17 @@
+PASS separate legacy fixture flight-booking-session-fixture.lua normal Flying to Thunder Bluff, Mulgore | Estimated time remaining | ~3:44
+PASS separate legacy fixture flight-booking-session-fixture.lua nativeLegacyNoGlobal Flying to Thunder Bluff, Mulgore | Estimated endpoint time remaining | ~3:44
+PASS separate legacy fixture flight-booking-session-fixture.lua tbd Flying to Rog'mar, Riverglades | TBD · recording flight | Elapsed 0:00 / saved 71619:Horde:0:endpoint:13>3203=80.2 / next Flying to Rog'mar, Riverglades | Estimated time remaining | ~1:20
+PASS separate legacy fixture flight-booking-session-fixture.lua opaque Flying to Thunder Bluff, Mulgore | Duration unavailable | Elapsed 0:00
+PASS separate legacy fixture flight-booking-session-fixture.lua classicambiguous Flying to Thunder Bluff, Mulgore | Duration unavailable | Elapsed 0:00
+PASS separate legacy fixture flight-booking-session-fixture.lua hopconflict Flying to Thunder Bluff, Mulgore | Duration unavailable | Elapsed 0:00
+PASS separate legacy fixture flight-booking-session-fixture.lua nativeMultiEndpointOverride Flying to Theramore, Dustwallow Marsh | Estimated time remaining | ~13:00
+PASS separate legacy fixture flight-booking-session-fixture.lua nativeMultiEndpointTBD Flying to Thorium Point, Searing Gorge | TBD · recording flight | Elapsed 0:00 / saved 71619:Alliance:0:2>5>3276>71>74=80.2 / next Flying to Thorium Point, Searing Gorge | Time remaining | 1:20
+PASS separate legacy fixture flight-booking-session-fixture-2572.lua nativeDisplayColdNoCount Flying to Thunder Bluff, Mulgore | Estimated endpoint time remaining | ~3:44 / saved 
+PASS separate legacy fixture flight-booking-session-fixture-2572.lua nativeHoverLate Flying to Orgrimmar, Durotar | Estimated time remaining | ~7:56 / saved 
+PASS separate legacy fixture flight-booking-session-fixture-2572.lua nativeHoverCopy Flying to Orgrimmar, Durotar | Estimated time remaining | ~7:56 / saved 
+PASS separate legacy fixture flight-booking-session-fixture-2572.lua nativeHoverNever Flying to Orgrimmar, Durotar | TBD · recording flight | Elapsed 0:00 / saved 71619:Horde:0:endpoint:42>23=80.2
+PASS separate legacy fixture flight-booking-session-fixture-2572.lua nativeSelectedProviderChanged Flying to Bloodvenom Post, Felwood | Estimated time remaining | ~4:15 / saved 
+PASS separate legacy fixture flight-booking-session-fixture-2572.lua reloadRide Flying to Thunder Bluff, Mulgore | Estimated time remaining | ~3:14 / next Flying to Thunder Bluff, Mulgore | Estimated time remaining | ~3:04 / saved  / active false
+PASS separate legacy fixture flight-booking-session-fixture-2572.lua reloadRideOtherOwner Flight Path | Destination unavailable · Duration unavailable | Since reload 0:00 / next Flight Path | Destination unavailable · Duration unavailable | Since reload 0:10 / saved  / active false
+PASS separate legacy fixture flight-booking-session-fixture-2572.lua nativeSinglePartialTBD Flying to Rog'mar, Riverglades | TBD · duration unknown | Elapsed 0:00 / saved 
+PASS 16 independent existing legacy flight scenarios, exact full split DB, zero Terrain demands

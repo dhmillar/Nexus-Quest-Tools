@@ -38,13 +38,9 @@ if has_asset "$claim"; then
 fi
 gh release download "$tag" -R "$repo" --pattern "$asset" --dir "$tmp"
 printf '%s  %s\n' "$digest" "$tmp/$asset" | sha256sum --check
-python3 - "$tmp/$asset" "$version" <<'PY'
-import re, sys, zipfile
-with zipfile.ZipFile(sys.argv[1]) as archive:
-    toc = archive.read("NQT/NQT.toc").decode("utf-8-sig")
-    assert re.findall(r"^## Interface:\s*([0-9]+)[ \t\r]*$", toc, re.M) == ["16001"]
-    assert re.findall(r"^## Version:\s*([0-9.]+)[ \t\r]*$", toc, re.M) == [sys.argv[2]]
-PY
+# Verify every bundled member and all companion TOCs against the exact
+# release gate before considering the mirror. No additional upload asset.
+python3 release-gate/package.py --verify-archive "$tmp/$asset"
 # Do not forward the token on redirects, use environment only in this step, and never print API bodies.
 api() {
   local url=$1 output=$2 status

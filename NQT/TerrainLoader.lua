@@ -1,0 +1,113 @@
+-- Native LoadOnDemand saves cold idle memory. Once loaded, the client's
+-- Lua module remains resident until reload; existing route cache release
+-- is still responsible for decoded/temporary search data.
+local _,AT=...
+local name="NQT_Terrain"
+local loading,attempts,lastAttempt,ready=false,0,nil,false
+local function ordinary(v)
+    return not issecretvalue or not issecretvalue(v)
+end
+local function read(fn,...)
+    if not ordinary(fn) or type(fn)~="function" then return end
+    local ok,a,b=pcall(fn,...)
+    if ok and ordinary(a) and ordinary(b) then return a,b end
+end
+local function addonProvider()
+    local api=C_AddOns
+    if ordinary(api) and type(api)=="table" then return api end
+end
+local function completed(api,stage,atlas)
+    if not api or C_AddOns~=api or not stage then return false end
+    local a,b=read(api.IsAddOnLoaded,name)
+    return a==true and b==true
+        and read(api.DoesAddOnHaveLoadError,name)==false
+        and rawget(stage,"NQTTerrainModuleReady")==true
+        and AT.NQTDatabaseModuleReady==true and AT.NQTDB==atlas
+        and rawget(stage,"NQTDB")==atlas and C_AddOns==api
+end
+function AT.IsTerrainLoaded()
+    -- Loading can reenter the package's normal native event listeners.
+    -- Do not publish a solver in that nested callback before registration.
+    return ready==true and not loading
+end
+function AT.CanLoadTerrain()
+    if AT.IsTerrainLoaded() then return true end
+    local api=addonProvider()
+    return api~=nil and AT.NQTDatabaseModuleReady==true
+        and read(api.IsAddOnLoadOnDemand,name)==true
+        and read(api.IsAddOnLoadable,name,"0",true)==true
+end
+-- Demand is issued by a positively selected walking route or explicit
+-- Guide computation, never from login, idle poll, or settings inspection.
+-- No timers needed: the existing navigation event/poll can retry safely.
+function AT.EnsureTerrainLoaded()
+    if AT.IsTerrainLoaded() then return true end
+    if loading then return false,"loading" end
+    if not AT.db or AT.db.enabled==false or AT.NQTDatabaseModuleReady~=true then
+        return false,"provider_missing"
+    end
+    if read(InCombatLockdown)~=false or read(IsInInstance)~=false or read(UnitOnTaxi,"player")~=false then return false,"loading" end
+    local api=addonProvider()
+    if not api or read(api.IsAddOnLoadOnDemand,name)~=true then return false,"provider_missing" end
+    local a,b=read(api.IsAddOnLoaded,name)
+    if a==true then return false,b==true and "provider_missing" or "loading" end
+    if a~=false or b~=false then return false,"provider_missing" end
+    if read(api.IsAddOnLoadable,name,"0",true)~=true then return false,"provider_missing" end
+    local now=read(GetTime)
+    if type(now)~="number" or now<0 or now~=now or now==math.huge then return false,"loading" end
+    if attempts>=3 then return false,"provider_missing" end
+    if lastAttempt and now>=lastAttempt and now-lastAttempt<5 then return false,"loading" end
+    local load=api.LoadAddOn
+    if type(load)~="function" or not ordinary(load) or C_AddOns~=api or api.LoadAddOn~=load
+        or read(InCombatLockdown)~=false or read(IsInInstance)~=false or read(UnitOnTaxi,"player")~=false then return false,"loading" end
+    if _G.NQTInternalTerrainAttach~=nil then return false,"provider_missing" end
+    local atlas=AT.NQTDB
+    if type(atlas)~="table" then return false,"provider_missing" end
+    -- The original solver closes over this exact NQTDB table. The terrain
+    -- files add disjoint top-level graph fields to it; preserve existing
+    -- references and remove only any additions if native loading fails.
+    for _,key in ipairs({"RouteTiles","RouteWorlds","DryComponents","DryLandmarks",
+        "Current71542Worlds","Zephras71542","ZephrasTransit71542"}) do
+        if rawget(atlas,key)~=nil then return false,"provider_missing" end
+    end
+    local existing={}
+    for k,v in pairs(atlas) do existing[k]=v end
+    attempts=attempts+1;lastAttempt=now;loading=true
+    local stage
+    local function attach(addon,terrain)
+        local first,second=read(api.IsAddOnLoaded,name)
+        if not loading or stage or addon~=name or not ordinary(terrain) or type(terrain)~="table"
+            or terrain==AT or getmetatable(terrain)~=nil or next(terrain)~=nil
+            or C_AddOns~=api or first~=true or second~=false then return false end
+        stage=terrain
+        -- Read the canonical Core and DB, but stage top-level providers
+        -- privately. Do not expose a partially initialized solver.
+        setmetatable(terrain,{__index=AT})
+        return true
+    end
+    _G.NQTInternalTerrainAttach=attach
+    local loaded=read(load,name)
+    if _G.NQTInternalTerrainAttach==attach then _G.NQTInternalTerrainAttach=nil end
+    local valid=loaded==true and completed(api,stage,atlas)
+    if valid then
+        -- No terrain export may overwrite a Core function or DB value.
+        for k,v in pairs(stage) do
+            if rawget(AT,k)~=nil and rawget(AT,k)~=v then valid=false;break end
+        end
+    end
+    if valid then
+        for k,v in pairs(stage) do AT[k]=v;stage[k]=nil end
+        setmetatable(stage,{__index=AT,__newindex=AT})
+        ready=true;loading=false
+        if type(AT.OnTerrainModuleReady)=="function" then AT.OnTerrainModuleReady() end
+        return true
+    end
+    for k in pairs(atlas) do if existing[k]==nil then atlas[k]=nil end end
+    for k,v in pairs(existing) do atlas[k]=v end
+    if stage then
+        for k in pairs(stage) do stage[k]=nil end
+        setmetatable(stage,nil)
+    end
+    loading=false
+    return false,attempts>=3 and "provider_missing" or "loading"
+end

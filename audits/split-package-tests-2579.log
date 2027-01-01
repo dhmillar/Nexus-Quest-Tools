@@ -1,0 +1,15 @@
+test_case_collisions_and_inventory_never_under_runtime (__main__.PackageTests.test_case_collisions_and_inventory_never_under_runtime) ... ok
+test_changed_same_size_and_stale_extra_file_refuse (__main__.PackageTests.test_changed_same_size_and_stale_extra_file_refuse) ... ok
+test_legacy_cannot_omit_existing_companion (__main__.PackageTests.test_legacy_cannot_omit_existing_companion) ... ok
+test_legacy_exact_archive_bytes_and_existing_asset (__main__.PackageTests.test_legacy_exact_archive_bytes_and_existing_asset) ... ok
+test_manifest_digest_and_exact_manifest_files (__main__.PackageTests.test_manifest_digest_and_exact_manifest_files) ... ok
+test_missing_wrong_case_symlink_and_alternate_toc (__main__.PackageTests.test_missing_wrong_case_symlink_and_alternate_toc) ... ok
+test_no_overwrite_existing_unverified_output (__main__.PackageTests.test_no_overwrite_existing_unverified_output) ... ok
+test_split_exact_three_folders_and_per_file_content (__main__.PackageTests.test_split_exact_three_folders_and_per_file_content) ... ok
+test_toc_wrong_interface_lod_dependencies_sv_and_namespace (__main__.PackageTests.test_toc_wrong_interface_lod_dependencies_sv_and_namespace) ... ok
+test_unsafe_archive_even_if_digest_changed_gate (__main__.PackageTests.test_unsafe_archive_even_if_digest_changed_gate) ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 1.877s
+
+OK

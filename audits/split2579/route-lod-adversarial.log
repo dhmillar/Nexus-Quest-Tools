@@ -1,0 +1,36 @@
+PASS terrain-viewport stock
+PASS terrain-viewport openmap-own
+PASS terrain-cold-combat stock
+PASS terrain-cold-combat openmap-own
+PASS terrain-cold-taxi stock
+PASS terrain-cold-taxi openmap-own
+PASS terrain-cold-instance stock
+PASS terrain-cold-instance openmap-own
+PASS terrain-cold-refusal stock
+PASS terrain-cold-refusal openmap-own
+PASS terrain-owner-change stock
+PASS terrain-owner-change openmap-own
+initial	routed	routed	12	2
+PASS native split idle then positive Route demand real 71619-compatible terrain solve 121.9 yd / 13 vertices, five moving provider gaps, complete replacement	65.613070646766	8
+initial	routed	routed	12	2
+PASS native split idle then positive Route demand real 71619-compatible terrain solve 121.9 yd / 13 vertices, five moving provider gaps, complete replacement	65.613070646766	8
+initial	routed	routed	12	2
+PASS native split idle then positive Route demand real 71619-compatible terrain solve 121.9 yd / 13 vertices, five moving provider gaps, complete replacement	65.613070646766	8
+initial	routed	routed	12	2
+PASS native split idle then positive Route demand real 71619-compatible terrain solve 121.9 yd / 13 vertices, five moving provider gaps, complete replacement	65.613070646766	8
+initial	routed	routed	12	2
+PASS native split idle then positive Route demand real 71619-compatible terrain solve 121.9 yd / 13 vertices, five moving provider gaps, complete replacement	65.613070646766	8
+initial	routed	routed	12	2
+PASS native split idle then positive Route demand real 71619-compatible terrain solve 121.9 yd / 13 vertices, five moving provider gaps, complete replacement	65.613070646766	8
+initial	routed	routed	12	2
+PASS native split idle then positive Route demand real 71619-compatible terrain solve 121.9 yd / 13 vertices, five moving provider gaps, complete replacement	65.613070646766	8
+initial	routed	routed	12	2
+PASS native split idle then positive Route demand real 71619-compatible terrain solve 121.9 yd / 13 vertices, five moving provider gaps, complete replacement	65.613070646766	8
+initial	routed	routed	12	2
+PASS native split idle then positive Route demand real 71619-compatible terrain solve 121.9 yd / 13 vertices, five moving provider gaps, complete replacement	65.613070646766	8
+initial	routed	routed	12	2
+PASS native split idle then positive Route demand real 71619-compatible terrain solve 121.9 yd / 13 vertices, five moving provider gaps, complete replacement	65.613070646766	8
+initial	routed	routed	12	2
+PASS native split idle then positive Route demand real 71619-compatible terrain solve 121.9 yd / 13 vertices, five moving provider gaps, complete replacement	65.613070646766	8
+initial	routed	routed	12	2
+PASS native split idle then positive Route demand real 71619-compatible terrain solve 121.9 yd / 13 vertices, five moving provider gaps, complete replacement	65.613070646766	8

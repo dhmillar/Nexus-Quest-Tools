@@ -1,0 +1,38 @@
+test_actual_cli_preflight_install_rollback (__main__.InstallerTests.test_actual_cli_preflight_install_rollback) ... ok
+test_destination_wrong_root_and_forbidden_paths_refused (__main__.InstallerTests.test_destination_wrong_root_and_forbidden_paths_refused) ... ok
+test_failed_old_move_restores_every_changed_folder (__main__.InstallerTests.test_failed_old_move_restores_every_changed_folder) ... ok
+test_failed_partial_new_first_migration_preserved_and_rolled_back (__main__.InstallerTests.test_failed_partial_new_first_migration_preserved_and_rolled_back) ... ok
+test_first_migration_and_explicit_rollback (__main__.InstallerTests.test_first_migration_and_explicit_rollback) ... ok
+test_manifest_and_archive_tamper_no_move (__main__.InstallerTests.test_manifest_and_archive_tamper_no_move) ... ok
+test_partial_split_update_rolls_back_all_three (__main__.InstallerTests.test_partial_split_update_rolls_back_all_three) ... ok
+test_repeat_three_folder_update (__main__.InstallerTests.test_repeat_three_folder_update) ... ok
+test_symlink_wrong_case_and_inside_interface_staging_refused (__main__.InstallerTests.test_symlink_wrong_case_and_inside_interface_staging_refused) ... ok
+test_unexpected_satellite_and_stale_extra_directory_refuse_before_moves (__main__.InstallerTests.test_unexpected_satellite_and_stale_extra_directory_refuse_before_moves) ... ok
+test_unresolved_lock_never_moves_anything (__main__.InstallerTests.test_unresolved_lock_never_moves_anything) ... ok
+
+----------------------------------------------------------------------
+Ran 11 tests in 0.521s
+
+OK
+1991fd823d983eeaed8fd4024466b09b744c04b114c3d4d75f6107d36780c5c4  /tmp/tmprj00wk89/1.5.2577.manifest.json
+f774a73b1961db90c5a2994ae25baa74fcd96011c8c426237934f2b018be7894  /tmp/tmprj00wk89/1.5.2578.manifest.json
+1991fd823d983eeaed8fd4024466b09b744c04b114c3d4d75f6107d36780c5c4  /tmp/tmph0avu8gl/1.5.2577.manifest.json
+f774a73b1961db90c5a2994ae25baa74fcd96011c8c426237934f2b018be7894  /tmp/tmph0avu8gl/1.5.2578.manifest.json
+6aa149c3e2103a4a631b5da10a56c89aea80633eb53c0afd469e939510fb7e82  /tmp/tmpq3mhq_es/1.5.2577.manifest.json
+f774a73b1961db90c5a2994ae25baa74fcd96011c8c426237934f2b018be7894  /tmp/tmpq3mhq_es/1.5.2578.manifest.json
+1991fd823d983eeaed8fd4024466b09b744c04b114c3d4d75f6107d36780c5c4  /tmp/tmp3flvpyb1/1.5.2577.manifest.json
+f774a73b1961db90c5a2994ae25baa74fcd96011c8c426237934f2b018be7894  /tmp/tmp3flvpyb1/1.5.2578.manifest.json
+1991fd823d983eeaed8fd4024466b09b744c04b114c3d4d75f6107d36780c5c4  /tmp/tmpxh07vqkv/1.5.2577.manifest.json
+f774a73b1961db90c5a2994ae25baa74fcd96011c8c426237934f2b018be7894  /tmp/tmpxh07vqkv/1.5.2578.manifest.json
+1991fd823d983eeaed8fd4024466b09b744c04b114c3d4d75f6107d36780c5c4  /tmp/tmpr_2st5n8/1.5.2577.manifest.json
+f774a73b1961db90c5a2994ae25baa74fcd96011c8c426237934f2b018be7894  /tmp/tmpr_2st5n8/1.5.2578.manifest.json
+6aa149c3e2103a4a631b5da10a56c89aea80633eb53c0afd469e939510fb7e82  /tmp/tmpnzi8ouvk/1.5.2577.manifest.json
+f774a73b1961db90c5a2994ae25baa74fcd96011c8c426237934f2b018be7894  /tmp/tmpnzi8ouvk/1.5.2578.manifest.json
+6aa149c3e2103a4a631b5da10a56c89aea80633eb53c0afd469e939510fb7e82  /tmp/tmpzjnbvmpq/1.5.2577.manifest.json
+f774a73b1961db90c5a2994ae25baa74fcd96011c8c426237934f2b018be7894  /tmp/tmpzjnbvmpq/1.5.2578.manifest.json
+1991fd823d983eeaed8fd4024466b09b744c04b114c3d4d75f6107d36780c5c4  /tmp/tmpz5fbsoup/1.5.2577.manifest.json
+f774a73b1961db90c5a2994ae25baa74fcd96011c8c426237934f2b018be7894  /tmp/tmpz5fbsoup/1.5.2578.manifest.json
+1991fd823d983eeaed8fd4024466b09b744c04b114c3d4d75f6107d36780c5c4  /tmp/tmpkhmjv4gr/1.5.2577.manifest.json
+f774a73b1961db90c5a2994ae25baa74fcd96011c8c426237934f2b018be7894  /tmp/tmpkhmjv4gr/1.5.2578.manifest.json
+1991fd823d983eeaed8fd4024466b09b744c04b114c3d4d75f6107d36780c5c4  /tmp/tmpe85wbvm6/1.5.2577.manifest.json
+f774a73b1961db90c5a2994ae25baa74fcd96011c8c426237934f2b018be7894  /tmp/tmpe85wbvm6/1.5.2578.manifest.json

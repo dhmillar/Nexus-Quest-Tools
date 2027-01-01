@@ -27,13 +27,21 @@ def v(s):
 if v(sys.argv[2]) <= v(sys.argv[1]): raise SystemExit("Refusing to publish an older version over latest")
 PY
 patch=release-gate/source.patch
-if ! git apply --reverse --check --include='NQT/*' "$patch" 2>/dev/null; then
-  git apply --check --include='NQT/*' "$patch"
-  git apply --include='NQT/*' "$patch"
+# The verified gate owns the exact package folder allow-list; legacy
+# releases still select only NQT, while schema 2 selects all three.
+addon_list=$(python3 release-gate/package.py --folders)
+mapfile -t addon_dirs <<< "$addon_list"
+include_args=()
+for folder in "${addon_dirs[@]}"; do
+  include_args+=(--include="$folder/*")
+done
+if ! git apply --reverse --check "${include_args[@]}" "$patch" 2>/dev/null; then
+  git apply --check "${include_args[@]}" "$patch"
+  git apply "${include_args[@]}" "$patch"
 fi
 archive=$(python3 release-gate/package.py)
 printf '%s  %s\n' "$digest" "$archive" | sha256sum --check
-git add -- NQT
+git add -- "${addon_dirs[@]}"
 git fetch origin refs/heads/main:refs/remotes/origin/main
 if git diff --cached --quiet; then
   test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
@@ -42,7 +50,7 @@ elif test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"; then
   git push origin HEAD:refs/heads/main
 else
   test "$(git rev-parse origin/main^)" = "$(git rev-parse HEAD)"
-  git diff --cached --exit-code origin/main -- NQT
+  git diff --cached --exit-code origin/main -- "${addon_dirs[@]}"
   git switch --detach origin/main
 fi
 target=$(git rev-parse HEAD)

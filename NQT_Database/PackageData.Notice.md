@@ -1,0 +1,2 @@
+# Nexus Quest Tools: Database companion
+These are the existing NQT reference tables and their original source headers/attribution, relocated without altering source content. The main NQT folder retains the complete original notices and reproduction sources. The ClassicDB.* and RouteData.* notices are also included here for data they cover. References in earlier notices to NQT/<file> describe the previously monolithic source location; the relocated runtime payload is listed in NQT_Database.toc.

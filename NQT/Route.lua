@@ -1842,6 +1842,21 @@ local function data(quest,diagnostic)
     if watchedSwitch.chartIdentityConflict(maps,call(maps.GetBestMapForUnit,"player")) then
         return nil,"position_conflict"
     end
+    -- An ordinary navigation owner reached this verified walking demand.
+    -- Never enter the terrain solver or fall back through absent terrain
+    -- before the native module has completely loaded.
+    if AT.EnsureTerrainLoaded and not (AT.IsTerrainLoaded and AT.IsTerrainLoaded()) then
+        local source=selectionSource
+        local ready,reason=AT.EnsureTerrainLoaded()
+        if not ready then return nil,reason or "loading" end
+        -- Loading dispatches native ADDON_LOADED synchronously. A new
+        -- owner or travel phase may have arrived during that callback.
+        local q,kind=call(AT.GetWalkingNavigationID or AT.GetQuestNavigationID or AT.GetFocusedQuestID)
+        if not ordinary(q) or not ordinary(kind) or q~=quest or kind~=source or C_Map~=maps
+            or call(AT.GetWalkingTravelSuspension) then
+            return nil,"loading"
+        end
+    end
     -- Layered routes are resolved against the physical 3-D body before the
     -- stock outdoor-only chart guard. No direct fallback through a cave wall.
     if AT.GetCaveQuestWalkingData then

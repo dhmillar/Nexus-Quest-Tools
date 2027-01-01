@@ -1,0 +1,185 @@
+initial	routed	routed	3	3
+initial	routed	routed	3	3
+initial	routed	routed	3	3
+PASS taxi	primary	walk/render changes	2	2	landing
+initial	routed	routed	3	3
+PASS taxi	primary	walk/render changes	2	2	landing
+initial	routed	routed	3	3
+PASS taxi	zone	walk/render changes	2	2	landing
+initial	routed	routed	3	3
+PASS taxi	zone	walk/render changes	2	2	landing
+initial	routed	routed	3	3
+PASS taxi	native-events	walk/render changes	2	2	landing
+initial	routed	routed	3	3
+PASS taxi	native-events	walk/render changes	2	2	landing
+initial	routed	routed	3	3
+PASS taxi	queued	walk/render changes	2	2	landing
+initial	routed	routed	3	3
+PASS taxi	queued	walk/render changes	2	2	landing
+initial	routed	routed	3	3
+PASS taxi	canvas	walk/render changes	2	2	landing
+initial	routed	routed	3	3
+PASS taxi	canvas	walk/render changes	2	2	landing
+initial	routed	routed	3	3
+PASS taxi	uncertain	walk/render changes	2	2	landing
+initial	routed	routed	3	3
+PASS taxi	uncertain	walk/render changes	2	2	landing
+initial	nil	not_walking	0	0
+PASS taxi	cold	walk/render changes	2	2	landing
+initial	nil	not_walking	0	0
+PASS taxi	cold	walk/render changes	2	2	landing
+initial	routed	routed	3	3
+PASS taxi	missed-control	walk/render changes	1	1	landing
+initial	routed	routed	3	3
+PASS taxi	missed-control	walk/render changes	1	1	landing
+initial	routed	routed	3	3
+PASS taxi	frame-fallback	walk/render changes	1	1	landing
+initial	routed	routed	3	3
+PASS taxi	frame-fallback	walk/render changes	1	1	landing
+initial	routed	routed	3	3
+PASS taxi	disabled	walk/render changes	2	2	landing
+initial	routed	routed	3	3
+PASS taxi	disabled	walk/render changes	2	2	landing
+initial	routed	routed	3	3
+PASS taxi	diagnostic	walk/render changes	2	2	landing
+initial	routed	routed	3	3
+PASS taxi	diagnostic	walk/render changes	2	2	landing
+initial	routed	routed	3	3
+stable1	routed	routed	3	3
+stable2	routed	routed	3	3
+stable3	routed	routed	3	3
+provider pending	routed	loading	3	3
+replacement viewport refused	routed	loading	3	3
+replacement refused	routed	loading	3	3
+replacement accepted	routed	routed	2	3
+PASS complete replacement 2/3 new physical strokes before every old native body retirement	6
+PASS 180 actual moving refreshes including 60 planning gaps; zero blank native hide transitions
+PASS 9.9/10.1-yard corridor boundary with prior route held through new solve
+PASS closed/open map, chart change, and explicit clear withdrawal
+initial	routed	routed	3	3
+stable1	routed	routed	3	3
+stable2	routed	routed	3	3
+stable3	routed	routed	3	3
+provider pending	routed	loading	3	3
+adversarial canvas-rectangle	routed	loading	3	3
+actual fault invocations	canvas-rectangle	1
+replacement accepted	routed	routed	2	3
+PASS complete replacement 2/3 new physical strokes before every old native body retirement	6
+PASS 180 actual moving refreshes including 60 planning gaps; zero blank native hide transitions
+PASS 9.9/10.1-yard corridor boundary with prior route held through new solve
+PASS closed/open map, chart change, and explicit clear withdrawal
+initial	routed	routed	3	3
+stable1	routed	routed	3	3
+stable2	routed	routed	3	3
+stable3	routed	routed	3	3
+provider pending	routed	loading	3	3
+adversarial canvas-dimensions	routed	loading	3	3
+actual fault invocations	canvas-dimensions	1
+replacement accepted	routed	routed	2	3
+PASS complete replacement 2/3 new physical strokes before every old native body retirement	6
+PASS 180 actual moving refreshes including 60 planning gaps; zero blank native hide transitions
+PASS 9.9/10.1-yard corridor boundary with prior route held through new solve
+PASS closed/open map, chart change, and explicit clear withdrawal
+initial	routed	routed	3	3
+stable1	routed	routed	3	3
+stable2	routed	routed	3	3
+stable3	routed	routed	3	3
+provider pending	routed	loading	3	3
+adversarial world-reveal	routed	loading	3	3
+actual fault invocations	world-reveal	2
+replacement accepted	routed	routed	2	3
+PASS complete replacement 2/3 new physical strokes before every old native body retirement	6
+PASS 180 actual moving refreshes including 60 planning gaps; zero blank native hide transitions
+PASS 9.9/10.1-yard corridor boundary with prior route held through new solRED verified stock ...release2576-taxi/source/tests/taxi-pause-fixture.lua:236: baseline changed map 6 -> 96
+RED verified openmap-own ...release2576-taxi/source/tests/taxi-pause-fixture.lua:236: baseline changed map 6 -> 96
+PASS prior physical route regression stock primary
+PASS prior physical route regression stock canvas-rectangle
+PASS prior physical route regression stock canvas-dimensions
+PASS prior physical route regression stock world-reveal
+PASS prior physical route regression stock minimap-reveal
+PASS prior physical route regression stock terrain-viewport
+PASS prior physical route regression openmap-own primary
+PASS prior physical route regression openmap-own canvas-rectangle
+PASS prior physical route regression openmap-own canvas-dimensions
+PASS prior physical route regression openmap-own world-reveal
+PASS prior physical route regression openmap-own minimap-reveal
+PASS prior physical route regression openmap-own terrain-viewport
+PASS 2 reproduced reds, 22 taxi cases, 12 prior route regressions
+ve
+PASS closed/open map, chart change, and explicit clear withdrawal
+initial	routed	routed	3	3
+stable1	routed	routed	3	3
+stable2	routed	routed	3	3
+stable3	routed	routed	3	3
+provider pending	routed	loading	3	3
+adversarial minimap-reveal	routed	loading	3	3
+actual fault invocations	minimap-reveal	4
+replacement accepted	routed	routed	2	3
+PASS complete replacement 2/3 new physical strokes before every old native body retirement	6
+PASS 180 actual moving refreshes including 60 planning gaps; zero blank native hide transitions
+PASS 9.9/10.1-yard corridor boundary with prior route held through new solve
+PASS closed/open map, chart change, and explicit clear withdrawal
+initial	routed	routed	12	2
+PASS actual 71619-compatible terrain solve 121.9 yd / 13 vertices, five moving provider gaps, replacement	65.613070646766	8
+initial	routed	routed	3	3
+stable1	routed	routed	3	3
+stable2	routed	routed	3	3
+stable3	routed	routed	3	3
+provider pending	routed	loading	3	3
+replacement viewport refused	routed	loading	3	3
+replacement refused	routed	loading	3	3
+replacement accepted	routed	routed	2	3
+PASS complete replacement 2/3 new physical strokes before every old native body retirement	6
+PASS 180 actual moving refreshes including 60 planning gaps; zero blank native hide transitions
+PASS 9.9/10.1-yard corridor boundary with prior route held through new solve
+PASS closed/open map, chart change, and explicit clear withdrawal
+initial	routed	routed	3	3
+stable1	routed	routed	3	3
+stable2	routed	routed	3	3
+stable3	routed	routed	3	3
+provider pending	routed	loading	3	3
+adversarial canvas-rectangle	routed	loading	3	3
+actual fault invocations	canvas-rectangle	1
+replacement accepted	routed	routed	2	3
+PASS complete replacement 2/3 new physical strokes before every old native body retirement	6
+PASS 180 actual moving refreshes including 60 planning gaps; zero blank native hide transitions
+PASS 9.9/10.1-yard corridor boundary with prior route held through new solve
+PASS closed/open map, chart change, and explicit clear withdrawal
+initial	routed	routed	3	3
+stable1	routed	routed	3	3
+stable2	routed	routed	3	3
+stable3	routed	routed	3	3
+provider pending	routed	loading	3	3
+adversarial canvas-dimensions	routed	loading	3	3
+actual fault invocations	canvas-dimensions	1
+replacement accepted	routed	routed	2	3
+PASS complete replacement 2/3 new physical strokes before every old native body retirement	6
+PASS 180 actual moving refreshes including 60 planning gaps; zero blank native hide transitions
+PASS 9.9/10.1-yard corridor boundary with prior route held through new solve
+PASS closed/open map, chart change, and explicit clear withdrawal
+initial	routed	routed	3	3
+stable1	routed	routed	3	3
+stable2	routed	routed	3	3
+stable3	routed	routed	3	3
+provider pending	routed	loading	3	3
+adversarial world-reveal	routed	loading	3	3
+actual fault invocations	world-reveal	2
+replacement accepted	routed	routed	2	3
+PASS complete replacement 2/3 new physical strokes before every old native body retirement	6
+PASS 180 actual moving refreshes including 60 planning gaps; zero blank native hide transitions
+PASS 9.9/10.1-yard corridor boundary with prior route held through new solve
+PASS closed/open map, chart change, and explicit clear withdrawal
+initial	routed	routed	3	3
+stable1	routed	routed	3	3
+stable2	routed	routed	3	3
+stable3	routed	routed	3	3
+provider pending	routed	loading	3	3
+adversarial minimap-reveal	routed	loading	3	3
+actual fault invocations	minimap-reveal	4
+replacement accepted	routed	routed	2	3
+PASS complete replacement 2/3 new physical strokes before every old native body retirement	6
+PASS 180 actual moving refreshes including 60 planning gaps; zero blank native hide transitions
+PASS 9.9/10.1-yard corridor boundary with prior route held through new solve
+PASS closed/open map, chart change, and explicit clear withdrawal
+initial	routed	routed	12	2
+PASS actual 71619-compatible terrain solve 121.9 yd / 13 vertices, five moving provider gaps, replacement	65.613070646766	8
