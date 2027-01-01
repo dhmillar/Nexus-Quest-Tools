@@ -1,56 +1,155 @@
 diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
 --- a/NQT/Gatherer.lua
 +++ b/NQT/Gatherer.lua
-@@ -264,6 +264,8 @@
-     {"SoftTargetNameplateInteract","1",retired=true,optional=true},
-     {"nameplateGameObjectMaxDistance","60",true,optional=true,clamp=true},
- }
-+cvars.managedKeys={}
-+for _,spec in ipairs(cvars) do cvars.managedKeys[spec[1]:lower()]=true end
- local cvarNotes={}
- local function cvarNote(spec,state,value,skip)
-     cvarNotes[spec[1]]={state=state,value=value,skip=skip==true}
-@@ -2291,6 +2293,17 @@
-     world.busy=false
-     if not ok or not visible then Release() end
+@@ -1669,8 +1669,8 @@
+ local function resolveTarget()
+     world.borrowed=nil
+     local exists,softUnit,softObject=SoftTargetExists()
+-    if exists==false then world.pendingSoft=nil;world.hostReason="no-soft-target";return nil end
+-    if softObject~=true and softUnit==true then world.pendingSoft=nil;world.hostReason="direct-non-object";return nil end
++    if exists==false then world.pendingSoft=nil;world.confirmedFallback=nil;world.hostReason="no-soft-target";return nil end
++    if softObject~=true and softUnit==true then world.pendingSoft=nil;world.confirmedFallback=nil;world.hostReason="direct-non-object";return nil end
+     local plate=GetNamePlate(SOFT)
+     if plate and softObject==true then
+         local pending=world.pendingRebind
+@@ -1693,10 +1693,11 @@
+         end
+     end
+     world.hostReason="fallback-no-eligible-object"
++    local selectionEpoch=world.epoch
+     local validCount,rejectedCount=0,0
+     world.seedVisibleObjects()
+     local unit,chosenPlate,count,category,blocked
+-    local alias,aliasPlate,aliasCount,aliasCategory,aliasBlocked
++    local alias,aliasPlate,aliasCount,aliasCategory,aliasBlocked,confirmedToken
+     count,aliasCount=0,0
+     -- Lueur's event-owned fallback accepts an ordinary exposed object
+     -- independently of a successful UnitIsUnit comparison. Narrow to
+@@ -1704,11 +1705,15 @@
+     -- No hidden identity is inferred; ambiguity does not select a plate.
+     for u in pairs(world.activeUnits) do
+         if SafeCall(UnitIsGameObject,u)==true then
++            -- A confirmed ordinary selection remains authoritative even
++            -- when its native drawing host or eligible cursor is pending.
++            -- Never substitute a different unknown-comparator object.
++            local same,negative=sameSoftUnit(u)
++            if same==true then aliasCount=aliasCount+1;confirmedToken=u end
+             local p=GetNamePlate(u)
+             if p and world.validHost(p,u) and method(p,"IsVisible")==true
+                 and not world.removalBlocks(p,u) then
+                 validCount=validCount+1
+-                local same,negative=sameSoftUnit(u)
+                 local pending=world.pendingSoft
+                 local old=pending and pending.plate==p and (pending.unit==u or pending.token==u)
+                 if old and negative and same~=true then pending.negative=true end
+@@ -1719,7 +1724,7 @@
+                         count=count+1
+                         if not blockedOld then unit,chosenPlate,category,blocked=u,p,k,b else rejectedCount=rejectedCount+1 end
+                         if same==true then
+-                            alias,aliasPlate,aliasCategory,aliasBlocked=u,p,k,b;aliasCount=aliasCount+1
++                            alias,aliasPlate,aliasCategory,aliasBlocked=u,p,k,b
+                         end
+                     end
+                 end
+@@ -1728,8 +1733,21 @@
+             world.activeUnits[u]=nil;world.count=world.count-1
+         end
+     end
+-    if aliasCount==1 then world.hostReason="fallback-confirmed";return alias,aliasPlate,aliasCategory,aliasBlocked end
+-    if aliasCount==0 and count==1 and unit then world.hostReason="fallback-independent";return unit,chosenPlate,category,blocked end
++    if world.epoch~=selectionEpoch then return nil end
++    if aliasCount==1 then
++        world.confirmedFallback=confirmedToken
++        if alias then world.hostReason="fallback-confirmed";return alias,aliasPlate,aliasCategory,aliasBlocked end
++        world.hostReason="fallback-confirmed-ineligible";return nil
++    elseif aliasCount>1 then world.confirmedFallback=false;world.hostReason="fallback-ambiguous";return nil end
++    -- This bounded observation only suppresses substitution. It never
++    -- makes a candidate eligible or proves an identity if comparison
++    -- becomes unavailable before another actual soft-target change.
++    if aliasCount==0 and count==1 and unit then
++        if world.confirmedFallback~=nil and world.confirmedFallback~=unit then
++            world.hostReason="fallback-selection-pending";return nil
++        end
++        world.hostReason="fallback-independent";return unit,chosenPlate,category,blocked
++    end
+     if count>1 then world.hostReason="fallback-ambiguous"
+     elseif validCount>0 and validCount==rejectedCount then world.hostReason="fallback-selection-mismatch"
+     elseif validCount>0 then world.hostReason="fallback-cursor-or-profession"
+@@ -1905,7 +1923,7 @@
+     return true
  end
-+-- A fresh explicitly unchecked feed with no observed/owned or pending
-+-- state has no native ownership work. Keep the .12s object poll, and
-+-- wake managed settings, input and profession events exactly as before.
-+function cvars.idleFeedOff()
-+    if not AT.db or not ordinary(AT.db.gathererObjectFeed) or AT.db.gathererObjectFeed~=false or not started or sessionPaused
-+        or initialRetry or retryDormant or retryHadUnready or retryBaseline or pendingRestore
-+        or restorePendingNotice or cvars.objectAttempted or cvars.feedOptionRequest
-+        or (cvars.feedDeferrals or 0)>0 or next(cvarNotes) or next(startupRestores) then return false end
-+    local ledger=AT.db.gathererCVarRestore
-+    return ordinary(ledger) and (ledger==nil or type(ledger)=="table" and next(ledger)==nil)
-+end
- local function tick(_,dt)
-     if not enabled() or not inWorld then
-         if glow.retirementPending then
-@@ -2305,7 +2318,9 @@
-     if professionElapsed>=2 and not (learnedGathering.herb or learnedGathering.ore) or professionElapsed>=10 then professionDirty=true end
-     if cvarElapsed>=.5 then
-         cvarElapsed=0
--        if not lueurConflict() then
-+        if cvars.idleFeedOff() then
-+            -- No ownership receipts or requests can settle in this state.
-+        elseif not lueurConflict() then
-             settleStartupRestores()
-             retryReadiness()
-             if sessionPaused and nativeAvailable() then sessionPaused=false end
-@@ -2560,6 +2575,11 @@
-     watch=CreateFrame("Frame")
-     watch:SetScript("OnEvent",function(_,event,unit,newTarget)
-         if event=="CVAR_UPDATE" then
-+            -- Ordinary unrelated native settings are not a feed change.
-+            -- Keep unknown notices and any disabled pending rollback.
-+            local ledger=AT.db and AT.db.gathererCVarRestore
-+            if ordinary(unit) and type(unit)=="string" and not cvars.managedKeys[unit:lower()]
-+                and (enabled() or ordinary(ledger) and ledger==nil) then return end
-             if not changing and inWorld then observeNativeChoices(unit) end
-             if not changing and not enabled() and AT.db and AT.db.gathererCVarRestore then restore() end
-             if not changing and AT.RefreshGathererFeedStatus and ordinary(unit) and type(unit)=="string" then
+ local hide=Release
+-function world.reset()
++function world.reset(keepConfirmedFallback)
+     world.epoch=(world.epoch or 0)+1
+     Release()
+     world.activeUnits,world.count={},0
+@@ -1913,6 +1931,7 @@
+     world.loading=nil;world.transitionRemoved=nil;world.transitionRemovedCount=0
+     world.transitionOverflow=nil;world.transitionAdmitted=nil;world.transitionAdmittedCount=0
+     world.removed,world.retarget,world.censusDone=nil,nil,nil
++    if not keepConfirmedFallback then world.confirmedFallback=nil end
+     world.pendingRebind=nil;world.pendingSoft=nil;world.rebindCheck=nil;world.directMismatch=nil;world.directCursorMismatch=nil;world.borrowed=nil
+     world.censusAttempts,world.censusAt=nil,nil
+     world.censusProvider,world.censusGetter,world.censusPositive,world.censusRearm,world.censusEpoch=nil,nil,nil,nil,nil
+@@ -1931,6 +1950,7 @@
+ end
+ function world.change(unit,add)
+     world.epoch=(world.epoch or 0)+1
++    if world.confirmedFallback==unit then world.confirmedFallback=false end
+     if add then
+         if world.pendingDirect and world.pendingDirect[unit] then
+             world.pendingDirect[unit]=nil;world.pendingDirectCount=world.pendingDirectCount-1
+@@ -2205,6 +2225,7 @@
+ end
+ -- Lueur Present: reattach only when target/category/style changes.
+ local function Present(plate,unit,category,state)
++    local epoch=world.epoch
+     local style=AT.GetGathererStyle()
+     if not current(unit,plate) then return end
+     local level=method(plate,"GetFrameLevel")
+@@ -2234,6 +2255,22 @@
+     if unit==SOFT and token and not world.activeUnits[token] and SafeCall(UnitIsGameObject,token)==true and GetNamePlate(token)==plate
+         and world.validHost(plate,token) and plateToken(plate)==token and not world.removalBlocks(plate,token) then
+         world.remember(token,true)
++    end
++    local previous=world.confirmedFallback
++    local borrowed=world.borrowed
++    if previous~=nil and token and previous~=token and world.epoch==epoch
++        and (unit==SOFT or borrowed and borrowed.plate==plate and borrowed.token==unit) then
++        -- A newer independently verified direct drawing supersedes only
++        -- the old suppression. It does not prove alias equality.
++        local receipt,provider=world.receipt,C_NamePlate
++        local getter=skillField(provider,"GetNamePlateForUnit")
++        if GetNamePlate(SOFT)==plate and SafeCall(UnitIsGameObject,token)==true and GetNamePlate(token)==plate
++            and world.validHost(plate,token) and method(plate,"IsVisible")==true and plateToken(plate)==token
++            and not world.removalBlocks(plate,token) and current(unit,plate)
++            and world.epoch==epoch and world.receipt==receipt and world.confirmedFallback==previous
++            and rawequal(C_NamePlate,provider) and rawequal(skillField(provider,"GetNamePlateForUnit"),getter) then
++            world.confirmedFallback=token
++        end
+     end
+     world.activeRoot,activePlate,activeUnit,activeStyle=marker,plate,unit,style
+     return true
+@@ -2533,7 +2570,9 @@
+     end
+     hide()
+     if not enabled() then
+-        world.reset()
++        -- Same-world UI pause keeps only suppression, not native
++        -- marker/roster ownership. A real target event still clears it.
++        world.reset(inWorld)
+         glow.retireElapsed=0
+         syncUpdate(glow.retirementPending==true and inWorld,reset==true);restore();return
+     end
+@@ -2614,6 +2653,7 @@
+             local previous=world.receipt
+             if previous then world.pendingSoft={plate=previous.plate,unit=previous.unit,token=previous.token} end
+             world.epoch=(world.epoch or 0)+1
++            world.confirmedFallback=nil
+             world.retarget=true
+             if world.censusDone and not world.censusPositive then world.censusRearm=true end
+         end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -58,142 +157,11 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2585
-+## Version: 1.5.2586
+-## Version: 1.5.2586
++## Version: 1.5.2587
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Options.lua b/NQT/Options.lua
---- a/NQT/Options.lua
-+++ b/NQT/Options.lua
-@@ -1566,9 +1566,11 @@
-     local buttons,observed={},{}
-     local pending
-     local lifecycle=0
--    local groupState,worldSeen,roleDeferred,roleBlockedTicket,roleDBMTime
-+    local groupState,worldSeen,roleDeferred,roleBlockedTicket,roleDBMTime,roleDBMQueue
-+    local joinedGroups,leftGroups={},{}
-+    local groupBoundaryPending
-     local function cancelReapply()
--        lifecycle=lifecycle+1;roleDeferred=nil;roleBlockedTicket=nil;roleDBMTime=nil
-+        lifecycle=lifecycle+1;roleDeferred=nil;roleBlockedTicket=nil;roleDBMTime=nil;roleDBMQueue=nil
-     end
-     local function roleDBMAuto()
-         local dbm=roleRead(_G,"DBM")
-@@ -1602,13 +1604,35 @@
-             miniRead(timer,6.5,attempt)
-         else attempt() end
-     end
-+    -- Native 71619 GROUP_JOINED/GROUP_LEFT carry category and party
-+    -- identity even when IsInGroup() stays true (home/instance handoff).
-+    -- Deduplicate the same ordinary receipt; never learn from opaque IDs.
-+    local function nativeGroupBoundary(event,category,guid)
-+        if event~="GROUP_JOINED" and event~="GROUP_LEFT" then return false end
-+        local home,instance=roleRead(_G,"LE_PARTY_CATEGORY_HOME"),roleRead(_G,"LE_PARTY_CATEGORY_INSTANCE")
-+        if not rolePublic(category) or type(category)~="number" or (category~=home and category~=instance)
-+            or not rolePublic(guid) or type(guid)~="string" or guid=="" then return false end
-+        if event=="GROUP_JOINED" then
-+            if joinedGroups[category]==guid then return false end
-+            joinedGroups[category]=guid;leftGroups[category]=nil
-+        else
-+            if leftGroups[category]==guid or joinedGroups[category] and joinedGroups[category]~=guid then return false end
-+            joinedGroups[category]=nil;leftGroups[category]=guid
-+        end
-+        return true
-+    end
-     local function groupLifecycle(event,initial,reload)
-+        local boundary=nativeGroupBoundary(event,initial,reload)
-+        if boundary then
-+            groupBoundaryPending=true
-+            pending=nil;observed.pick=nil
-+        end
-         local grouped=miniRead(IsInGroup)
-         if type(grouped)~="boolean" then return end
-         local first=event=="PLAYER_ENTERING_WORLD" and (not worldSeen or initial==true or reload==true)
-         if event=="PLAYER_ENTERING_WORLD" then worldSeen=true end
--        if first or grouped~=groupState then
--            groupState=grouped
-+        if first or grouped~=groupState or groupBoundaryPending then
-+            groupState=grouped;groupBoundaryPending=nil
-             if grouped then reapplyOnJoin()
-             else
-                 cancelReapply()
-@@ -1790,15 +1814,43 @@
-             local assigned=roleAssigned()
-             if not assigned or assigned==key then return end
-             local now=miniNumber(miniRead(GetTime))
--            if not now or roleDBMTime and now-roleDBMTime<8 then return end
--            roleDBMTime=now
-+            if not now then return end
-+            local timer=C_Timer and C_Timer.After
-+            if type(timer)~="function" then return end
-             local function reconcile()
-                 local still,dbmNow=roleDBMAuto()
-                 if still and rawequal(dbmNow,dbm) then tryRole(ticket,owner,key) end
-             end
-+            -- One had already been requested within the bounded writer
-+            -- cooldown. Preserve *one* late reconciliation for this
-+            -- positively observed competing DBM assignment, never a loop.
-+            if roleDBMTime and now-roleDBMTime<8 then
-+                if roleDBMQueue then return end
-+                local queued={ticket=ticket,owner=owner,key=key}
-+                roleDBMQueue=queued
-+                local function late()
-+                    if roleDBMQueue~=queued then return end
-+                    roleDBMQueue=nil
-+                    if lifecycle~=ticket or not rawequal(owner,AT.char) or AT.GetPreferredRole()~=key
-+                        or not AT.db or AT.db.enabled~=true or pending or roleBlockedTicket==ticket
-+                        or miniRead(IsInGroup)~=true then return end
-+                    local still,dbmNow=roleDBMAuto()
-+                    if not still or not rawequal(dbmNow,dbm) then return end
-+                    local when=miniNumber(miniRead(GetTime))
-+                    if not when or miniRead(InCombatLockdown)==true then
-+                        if miniRead(InCombatLockdown)==true then roleDeferred=ticket end
-+                        return
-+                    end
-+                    local current=roleAssigned()
-+                    if current and current~=key then roleDBMTime=when;tryRole(ticket,owner,key) end
-+                end
-+                miniRead(timer,8-(now-roleDBMTime)+.25,late)
-+                return
-+            end
-+            roleDBMTime=now;roleDBMQueue=nil
-             -- The original callback has completed; allow native role
-             -- readback to settle once before asking for the saved role.
--            if C_Timer and type(C_Timer.After)=="function" then miniRead(C_Timer.After,.25,reconcile) end
-+            miniRead(timer,.25,reconcile)
-         end)
-         if ok then observed.dbm=dbm end
-     end
-@@ -1816,14 +1868,17 @@
-         buttons[key]=setupButton(card,roleKeys[key],146,13+(i-1)*160,30,function()
-             pending=nil
-             save(AT.char,key)
--            if AT.db and AT.db.enabled==true then requestSelfRole(key) end
-+            -- Use the same lifecycle gate for the explicit user choice.
-+            -- In combat the saved role is deferred until native regen.
-+            if AT.db and AT.db.enabled==true then tryRole(lifecycle,AT.char,key) end
-             draw()
-         end,false,"Save one preferred Finder role and request it in an eligible group. Click again to reapply. This does not sign you up.")
-     end
-     card:HookScript("OnShow",draw)
-     card:SetScript("OnEvent",function(_,event,changed,source,old,new)
-         if event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_REGEN_DISABLED" then observed.pick=nil end
--        if event=="PLAYER_ENTERING_WORLD" or event=="GROUP_ROSTER_UPDATE" or event=="PLAYER_ROLES_ASSIGNED" then
-+        if event=="PLAYER_ENTERING_WORLD" or event=="GROUP_ROSTER_UPDATE" or event=="PLAYER_ROLES_ASSIGNED"
-+            or event=="GROUP_JOINED" or event=="GROUP_LEFT" then
-             groupLifecycle(event,changed,source)
-         end
-         if event~="ADDON_LOADED" and card:IsVisible() and type(IsInGroup)=="function" then draw() end
-@@ -1867,7 +1922,7 @@
-             if rolePublic(player) and changed==player and roleAssigned()==receipt.key then save(receipt.owner,receipt.key,receipt.groupOnly) end
-         else pending=nil end
-     end)
--    for _,event in ipairs({"ADDON_LOADED","PLAYER_REGEN_ENABLED","ROLE_CHANGED_INFORM","PLAYER_ENTERING_WORLD","GROUP_ROSTER_UPDATE","PLAYER_ROLES_ASSIGNED","LFG_LIST_ROLE_UPDATE","PLAYER_REGEN_DISABLED"}) do
-+    for _,event in ipairs({"ADDON_LOADED","PLAYER_REGEN_ENABLED","ROLE_CHANGED_INFORM","PLAYER_ENTERING_WORLD","GROUP_ROSTER_UPDATE","GROUP_JOINED","GROUP_LEFT","PLAYER_ROLES_ASSIGNED","LFG_LIST_ROLE_UPDATE","PLAYER_REGEN_DISABLED"}) do
-         pcall(card.RegisterEvent,card,event)
-     end
-     connect()
 diff --git a/NQT_Database/NQT_Database.toc b/NQT_Database/NQT_Database.toc
 --- a/NQT_Database/NQT_Database.toc
 +++ b/NQT_Database/NQT_Database.toc
@@ -201,8 +169,8 @@ diff --git a/NQT_Database/NQT_Database.toc b/NQT_Database/NQT_Database.toc
  ## Title: Nexus Quest Tools - Database
  ## Notes: Shared quest, item, creature and flight reference data for NQT.
  ## Author: Dennis
--## Version: 1.5.2585
-+## Version: 1.5.2586
+-## Version: 1.5.2586
++## Version: 1.5.2587
  ## DefaultState: enabled
  ## LoadOnDemand: 1
  EscortOfferData.lua
@@ -213,8 +181,8 @@ diff --git a/NQT_Terrain/NQT_Terrain.toc b/NQT_Terrain/NQT_Terrain.toc
  ## Title: Nexus Quest Tools - Terrain
  ## Notes: Native load-on-demand walking terrain and routing evidence.
  ## Author: Dennis
--## Version: 1.5.2585
-+## Version: 1.5.2586
+-## Version: 1.5.2586
++## Version: 1.5.2587
  ## RequiredDep: NQT
  ## DefaultState: enabled
  ## LoadOnDemand: 1

@@ -1,0 +1,8 @@
+PASS GATHERER V9 FRESH	combat-migration
+PASS GATHERER V9 FRESH	gamepad-migration
+PASS GATHERER V9 FRESH	late-cvar-readiness-migration
+PASS GATHERER V9 FRESH	user-already-restored-npc
+PASS GATHERER V9 FRESH	unowned-native-npc
+PASS GATHERER V9 FRESH	native-host-recycled-off
+PASS GATHERER V9 FRESH	off-enable-gatherer-not-feed
+PASS GATHERER V9 FRESH	off-native-icon-unavailable-reappears

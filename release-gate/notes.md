@@ -1,5 +1,4 @@
-## Nexus Quest Tools 1.5.2586
-- Preserve explicitly selected character group role through eligible group transitions, combat-deferred preference application, and a bounded delayed check after known DBM role conflicts.
-- Reduce Gatherer idle native workload while retaining positive object-feed recovery and marker evidence.
-- Route, WorldRoute, Walking, Quests and gather-route overlay modules unchanged from .2585. The separate route CPU/ownership candidate is not included.
-- Exact three-folder package and offline source/event tests verified; actual game visuals and performance require owner testing.
+## Nexus Quest Tools 1.5.2587
+- Correct Gatherer native object selection and fallback selection transitions to avoid reusing stale direct-target art on another eligible object.
+- Preserve exact current route, minimap, overlay, role settings and other runtime code. Unqualified route changes are excluded.
+- Exact offline native fixture tests and three-folder package verified; actual in-game markers and performance require owner testing.

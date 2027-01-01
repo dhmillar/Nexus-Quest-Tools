@@ -1669,8 +1669,8 @@ end
 local function resolveTarget()
     world.borrowed=nil
     local exists,softUnit,softObject=SoftTargetExists()
-    if exists==false then world.pendingSoft=nil;world.hostReason="no-soft-target";return nil end
-    if softObject~=true and softUnit==true then world.pendingSoft=nil;world.hostReason="direct-non-object";return nil end
+    if exists==false then world.pendingSoft=nil;world.confirmedFallback=nil;world.hostReason="no-soft-target";return nil end
+    if softObject~=true and softUnit==true then world.pendingSoft=nil;world.confirmedFallback=nil;world.hostReason="direct-non-object";return nil end
     local plate=GetNamePlate(SOFT)
     if plate and softObject==true then
         local pending=world.pendingRebind
@@ -1693,10 +1693,11 @@ local function resolveTarget()
         end
     end
     world.hostReason="fallback-no-eligible-object"
+    local selectionEpoch=world.epoch
     local validCount,rejectedCount=0,0
     world.seedVisibleObjects()
     local unit,chosenPlate,count,category,blocked
-    local alias,aliasPlate,aliasCount,aliasCategory,aliasBlocked
+    local alias,aliasPlate,aliasCount,aliasCategory,aliasBlocked,confirmedToken
     count,aliasCount=0,0
     -- Lueur's event-owned fallback accepts an ordinary exposed object
     -- independently of a successful UnitIsUnit comparison. Narrow to
@@ -1704,11 +1705,15 @@ local function resolveTarget()
     -- No hidden identity is inferred; ambiguity does not select a plate.
     for u in pairs(world.activeUnits) do
         if SafeCall(UnitIsGameObject,u)==true then
+            -- A confirmed ordinary selection remains authoritative even
+            -- when its native drawing host or eligible cursor is pending.
+            -- Never substitute a different unknown-comparator object.
+            local same,negative=sameSoftUnit(u)
+            if same==true then aliasCount=aliasCount+1;confirmedToken=u end
             local p=GetNamePlate(u)
             if p and world.validHost(p,u) and method(p,"IsVisible")==true
                 and not world.removalBlocks(p,u) then
                 validCount=validCount+1
-                local same,negative=sameSoftUnit(u)
                 local pending=world.pendingSoft
                 local old=pending and pending.plate==p and (pending.unit==u or pending.token==u)
                 if old and negative and same~=true then pending.negative=true end
@@ -1719,7 +1724,7 @@ local function resolveTarget()
                         count=count+1
                         if not blockedOld then unit,chosenPlate,category,blocked=u,p,k,b else rejectedCount=rejectedCount+1 end
                         if same==true then
-                            alias,aliasPlate,aliasCategory,aliasBlocked=u,p,k,b;aliasCount=aliasCount+1
+                            alias,aliasPlate,aliasCategory,aliasBlocked=u,p,k,b
                         end
                     end
                 end
@@ -1728,8 +1733,21 @@ local function resolveTarget()
             world.activeUnits[u]=nil;world.count=world.count-1
         end
     end
-    if aliasCount==1 then world.hostReason="fallback-confirmed";return alias,aliasPlate,aliasCategory,aliasBlocked end
-    if aliasCount==0 and count==1 and unit then world.hostReason="fallback-independent";return unit,chosenPlate,category,blocked end
+    if world.epoch~=selectionEpoch then return nil end
+    if aliasCount==1 then
+        world.confirmedFallback=confirmedToken
+        if alias then world.hostReason="fallback-confirmed";return alias,aliasPlate,aliasCategory,aliasBlocked end
+        world.hostReason="fallback-confirmed-ineligible";return nil
+    elseif aliasCount>1 then world.confirmedFallback=false;world.hostReason="fallback-ambiguous";return nil end
+    -- This bounded observation only suppresses substitution. It never
+    -- makes a candidate eligible or proves an identity if comparison
+    -- becomes unavailable before another actual soft-target change.
+    if aliasCount==0 and count==1 and unit then
+        if world.confirmedFallback~=nil and world.confirmedFallback~=unit then
+            world.hostReason="fallback-selection-pending";return nil
+        end
+        world.hostReason="fallback-independent";return unit,chosenPlate,category,blocked
+    end
     if count>1 then world.hostReason="fallback-ambiguous"
     elseif validCount>0 and validCount==rejectedCount then world.hostReason="fallback-selection-mismatch"
     elseif validCount>0 then world.hostReason="fallback-cursor-or-profession"
@@ -1905,7 +1923,7 @@ local function Release()
     return true
 end
 local hide=Release
-function world.reset()
+function world.reset(keepConfirmedFallback)
     world.epoch=(world.epoch or 0)+1
     Release()
     world.activeUnits,world.count={},0
@@ -1913,6 +1931,7 @@ function world.reset()
     world.loading=nil;world.transitionRemoved=nil;world.transitionRemovedCount=0
     world.transitionOverflow=nil;world.transitionAdmitted=nil;world.transitionAdmittedCount=0
     world.removed,world.retarget,world.censusDone=nil,nil,nil
+    if not keepConfirmedFallback then world.confirmedFallback=nil end
     world.pendingRebind=nil;world.pendingSoft=nil;world.rebindCheck=nil;world.directMismatch=nil;world.directCursorMismatch=nil;world.borrowed=nil
     world.censusAttempts,world.censusAt=nil,nil
     world.censusProvider,world.censusGetter,world.censusPositive,world.censusRearm,world.censusEpoch=nil,nil,nil,nil,nil
@@ -1931,6 +1950,7 @@ function world.admitTransition(unit)
 end
 function world.change(unit,add)
     world.epoch=(world.epoch or 0)+1
+    if world.confirmedFallback==unit then world.confirmedFallback=false end
     if add then
         if world.pendingDirect and world.pendingDirect[unit] then
             world.pendingDirect[unit]=nil;world.pendingDirectCount=world.pendingDirectCount-1
@@ -2205,6 +2225,7 @@ local function Attach(anchor,category,state,style)
 end
 -- Lueur Present: reattach only when target/category/style changes.
 local function Present(plate,unit,category,state)
+    local epoch=world.epoch
     local style=AT.GetGathererStyle()
     if not current(unit,plate) then return end
     local level=method(plate,"GetFrameLevel")
@@ -2234,6 +2255,22 @@ local function Present(plate,unit,category,state)
     if unit==SOFT and token and not world.activeUnits[token] and SafeCall(UnitIsGameObject,token)==true and GetNamePlate(token)==plate
         and world.validHost(plate,token) and plateToken(plate)==token and not world.removalBlocks(plate,token) then
         world.remember(token,true)
+    end
+    local previous=world.confirmedFallback
+    local borrowed=world.borrowed
+    if previous~=nil and token and previous~=token and world.epoch==epoch
+        and (unit==SOFT or borrowed and borrowed.plate==plate and borrowed.token==unit) then
+        -- A newer independently verified direct drawing supersedes only
+        -- the old suppression. It does not prove alias equality.
+        local receipt,provider=world.receipt,C_NamePlate
+        local getter=skillField(provider,"GetNamePlateForUnit")
+        if GetNamePlate(SOFT)==plate and SafeCall(UnitIsGameObject,token)==true and GetNamePlate(token)==plate
+            and world.validHost(plate,token) and method(plate,"IsVisible")==true and plateToken(plate)==token
+            and not world.removalBlocks(plate,token) and current(unit,plate)
+            and world.epoch==epoch and world.receipt==receipt and world.confirmedFallback==previous
+            and rawequal(C_NamePlate,provider) and rawequal(skillField(provider,"GetNamePlateForUnit"),getter) then
+            world.confirmedFallback=token
+        end
     end
     world.activeRoot,activePlate,activeUnit,activeStyle=marker,plate,unit,style
     return true
@@ -2533,7 +2570,9 @@ function AT.RefreshGatherer(reset)
     end
     hide()
     if not enabled() then
-        world.reset()
+        -- Same-world UI pause keeps only suppression, not native
+        -- marker/roster ownership. A real target event still clears it.
+        world.reset(inWorld)
         glow.retireElapsed=0
         syncUpdate(glow.retirementPending==true and inWorld,reset==true);restore();return
     end
@@ -2614,6 +2653,7 @@ function AT.InitGatherer()
             local previous=world.receipt
             if previous then world.pendingSoft={plate=previous.plate,unit=previous.unit,token=previous.token} end
             world.epoch=(world.epoch or 0)+1
+            world.confirmedFallback=nil
             world.retarget=true
             if world.censusDone and not world.censusPositive then world.censusRearm=true end
         end
