@@ -4390,7 +4390,11 @@ local function walk(d, scale, xLimit, yLimit, mask)
                 or d.metricWitness or nearbyIncomplete or d.recoveredOrigin or d.coldGround
                 or d.path.caveLayered or d.path.nearbyApproach or d.path.measuredFloorOrigin
                 or d.path.surveyedNarrowOrigin or d.path.freewindApproach or d.path.gromgolApproach or d.caveStaging)
-            and ink.questSource(selectionSource) and ink.detourCurrent(old,d,scopeQuest,true,true) then
+            and ink.questSource(selectionSource) then
+            -- This branch only returns a candidate; it performs no new
+            -- native painter write. holdMovementDetour independently
+            -- proves the full owner/ground/marker/component before any
+            -- reproject setter and rechecks it before public state.
             d.movementFit=best
             projectionWaitAt=nil
             return nil,"corridor-hold"
@@ -7164,12 +7168,28 @@ end
 -- and current bodies are on the same signed ordinary dry component and
 -- the old provider, native target, chart and projection remain current.
 -- No old path is adopted, moved, trimmed, connected or assigned an ETA.
-function watchedSwitch.ink.detourCurrent(p,d,quest,movementOnly,reproject)
+function watchedSwitch.ink.detourCurrent(p,d,quest,movementOnly,reproject,switchDisplay)
     local t=p and p.atomicInk
     local snap=p and p.snapshot
     local path=snap and snap.path
     local goal=snap and snap.selected
     local from=d and d.origin
+    local ink=watchedSwitch.ink
+    -- Only an already positively admitted ordinary movement display
+    -- may retain its ORIGINAL signed old quest while a distinct new held
+    -- quest is independently native-positive. This does not extend any
+    -- private marker/credit gap or native-pin receipt beyond 10 yards.
+    local switched=movementOnly and switchDisplay and ink.switchFront==switchDisplay and p and p.movementHold
+        and switchDisplay.movementFront==true and switchDisplay.p==p and switchDisplay.r==ink.presentation
+        and switchDisplay.r.quest==quest and finite(switchDisplay.quest) and switchDisplay.quest>0
+        and (switchDisplay.quest~=quest or switchDisplay.movementReturn==true and goal
+            and switchDisplay.x==goal.x and switchDisplay.y==goal.y)
+        and not switchDisplay.pinOwner and ink.questSource(switchDisplay.source)
+        and switchDisplay.source~="turn-in" and switchDisplay.source~="nearby-turn-in"
+        and (scopeQuest==switchDisplay.quest and selectionSource==switchDisplay.source
+            or scopeQuest==switchDisplay.from and selectionSource==switchDisplay.source
+            or switchDisplay.pendingScope==true and scopeQuest==switchDisplay.from and selectionSource==switchDisplay.fromSource)
+    if switchDisplay and not switched then return false end
     if movementOnly and not (d and d.path==path and quest>0 and p==watchedSwitch.ink.committed
         and not (scopeWaypoint or scopeGuide or scopeTurnIn or d.displayOnly or d.atomicPending or d.blankXY or d.blankChart
             or d.ownerGap or d.dualGap or d.markerGap or d.recoveredOrigin or d.metricWitness or d.coldGround)
@@ -7177,8 +7197,8 @@ function watchedSwitch.ink.detourCurrent(p,d,quest,movementOnly,reproject)
         and not (path.caveLayered or path.signedAlternative or path.measuredFloorOrigin or path.surveyedNarrowOrigin
             or path.nearbyApproach or path.freewindApproach or path.gromgolApproach)) then return false end
     if not (t and snap and path and goal and p.minimapData and from
-        and finite(quest) and snap.quest==quest and t.quest==quest and scopeQuest==quest
-        and t.source==selectionSource and p.status=="routed"
+        and finite(quest) and snap.quest==quest and t.quest==quest and (switched or scopeQuest==quest)
+        and (switched or t.source==selectionSource) and p.status=="routed"
         and path.current71542Graph==true and not path.caveLayered and type(t.displayLease)=="function"
         and not (scopeGuide or scopeTurnIn or exteriorWake or p.bodyX or p.cornerX or p.shortVisible or p.coldGround
             or d.metricWitness or d.recoveredOrigin or d.coldGround or d.blankChart or d.blankXY or d.ownerGap or d.dualGap)
@@ -7200,7 +7220,8 @@ function watchedSwitch.ink.detourCurrent(p,d,quest,movementOnly,reproject)
         and (movementOnly and reproject or watchedSwitch.ink.frozenProjection(p))
         and call(AT.CheckPersistentDryDisplayInk,path,quest,from,goal,t.displayLease)==true) then return false end
     local ok,q,source=pcall(t.nav)
-    if not (ok and finite(q) and q==quest and ordinary(source) and source==t.source)
+    if not (ok and finite(q) and q==(switched and switchDisplay.quest or quest) and ordinary(source)
+        and source==(switched and switchDisplay.source or t.source))
         or call(AT.GetWalkingTravelSuspension)~=nil or call(IsIndoors)~=false or call(IsInInstance)~=false
         or call(IsSwimming)~=false or call(IsFlying)~=false or call(IsFalling)~=false
         or call(UnitOnTaxi,"player")~=false or call(UnitInVehicle,"player")~=false
@@ -7286,7 +7307,7 @@ function watchedSwitch.ink.detourCurrent(p,d,quest,movementOnly,reproject)
         and AT.GetCaveWorldReaders==t.reader and AT.IsRecoveredWaypointOriginGround==t.detourGround
         and AT.GetNQTCaveLayerConnectivityReader==t.detourLayer) then return false end
     t.detourReceipt=r
-    return true
+    return not switched or ink.switchFront==switchDisplay and ink.committed==p and p.movementHold==true
 end
 function watchedSwitch.ink.holdDetour(p,d,quest,movementOnly)
     local ink=watchedSwitch.ink
@@ -8034,7 +8055,27 @@ end
 function watchedSwitch.ink.holdMovementDetour(p,d,quest)
     local ink=watchedSwitch.ink
     if not (p and ink.reprojectPrivateMinimap(ink.presentation,d)
-        and ink.holdDetour(p,d,quest,true)) then return false end
+        and ink.holdDetour(p,d,quest,true)) then
+        -- A real native owner event can invalidate the old movement
+        -- proof synchronously before the next scope refresh. Capture
+        -- the independently positive held successor BEFORE any generic
+        -- old-route withdrawal. This is only the original admitted
+        -- signed physical front; no old target or metric is published.
+        if p and p.movementHold==true and p==ink.committed and p.atomicInk and not ink.switchFront
+            and scopeQuest==quest and p.atomicInk.quest==quest and not (scopeWaypoint or scopeGuide or scopeTurnIn) then
+            local q,source=call(AT.GetWalkingNavigationID)
+            if finite(q) and q>0 and q~=quest and ordinary(source) and ink.questSource(source)
+                and ink.captureSwitchFront(quest,p.atomicInk.source,q,source,true)
+                and ink.holdSwitchFront("walk-projection-wait","unproved") then
+                -- Drop only that exact old published path; if the latest
+                -- job already exists, the provider's identity check
+                -- deliberately leaves it alone.
+                call(AT.ReplanQuestWalking,d.path)
+                return true
+            end
+        end
+        return false
+    end
     p.movementHold=true
     distanceSource=nil
     if meter then call(meter.Hide,meter) end
@@ -9064,6 +9105,32 @@ function watchedSwitch.ink.pinClearQuestCurrent(s)
         and c.epochReader==AT.GetSignedOverviewPinEpoch and c.selected==c.stock.GetSuperTrackedQuestID
         and c.tracking==c.stock.IsSuperTrackingQuest
 end
+function watchedSwitch.ink.movementSwitchCorridor(s,from)
+    local r,p=s and s.r,s and s.p
+    local data=p and p.minimapData
+    local snap=p and p.snapshot
+    if not (s and s.movementFront==true and not s.pinOwner and p and p.movementHold and r and snap and snap.path==r.path
+        and data and finite(data.w) and data.w>0 and finite(data.h) and data.h>0
+        and from and from.map==r.map and frac(from.x,from.y)) then return false end
+    local center=p.minimapSegment or snap.segment
+    local points=r.path.waypoints
+    if not (ordinary(points) and type(points)=="table" and finite(center) and center>=1) then return false end
+    local fit
+    for i=math.max(1,center-32),math.min(#points-1,center+48) do
+        local a,b=points[i],points[i+1]
+        if a.map==r.map and b.map==r.map and frac(a.x,a.y) and frac(b.x,b.y) then
+            local X,Y=(from.x-a.x)*data.w,(from.y-a.y)*data.h
+            local dx,dy=(b.x-a.x)*data.w,(b.y-a.y)*data.h
+            local n=dx*dx+dy*dy
+            if n>0 then
+                local f=math.max(0,math.min(1,(X*dx+Y*dy)/n))
+                if (X-f*dx)^2+(Y-f*dy)^2<=50^2+.000001 then fit=true;break end
+            end
+        end
+    end
+    return fit==true and watchedSwitch.ink.detourCurrent(p,{quest=r.quest,path=r.path,selected=snap.selected,
+        rawPlayerChart=r.map,origin=from},r.quest,true,true,s)
+end
 function watchedSwitch.ink.switchFrontCurrent(s,initial)
     local ink=watchedSwitch.ink
     local r,p=s and s.r,s and s.p
@@ -9155,24 +9222,31 @@ function watchedSwitch.ink.switchFrontCurrent(s,initial)
         if not (ordinaryRetarget or completedRetarget) then return false end
     elseif s.pinClearQuest and marker~="current" then return false
     elseif not (marker=="current" or marker=="gap" or marker=="credit-gap") then return false end
+    local positiveSuccessor
     if not s.pinOwner then
         local a,G,X,Y=pcall(t.next,s.quest)
         local b,U,V=pcall(t.scoped,s.quest,r.map)
         local ok,kind,m,x,y=pcall(AT.ClassifyRouteObjectiveMarker,r.map,s.x,s.y,a,G,X,Y,b,U,V)
-        if not ok or not (kind=="current" or kind=="empty"
-            or kind=="changed" and m==r.map and frac(x,y)) then return false end
+        positiveSuccessor=ok and (kind=="current" or kind=="changed" and m==r.map and frac(x,y))
+        if s.movementReturn and (not positiveSuccessor or kind~="current"
+            or marker~="current" or s.quest~=r.quest or s.x~=p.snapshot.selected.x or s.y~=p.snapshot.selected.y) then return false end
+        if not ok or not (positiveSuccessor or kind=="empty") then return false end
     end
     local got,pos=pcall(t.position,r.map,"player")
     local u,v
     if got and ordinary(pos) and pos then u,v=call(pos.GetXY,pos)
     elseif got and ordinary(pos) and pos==nil then u,v=ink.creditCorridorBodyXY(t,r.map) end
-    if not (frac(u,v) and ink.creditCorridor(p,{map=r.map,x=u,y=v})
+    local from={map=r.map,x=u,y=v}
+    local closeFit=not s.movementReturn and frac(u,v) and ink.creditCorridor(p,from)
+    local widerFit=not closeFit and frac(u,v) and positiveSuccessor and s.movementFront
+        and ink.movementSwitchCorridor(s,from)
+    if not ((closeFit or widerFit)
         and ink.receipt(frame.GetParent,frame,Minimap) and ink.receipt(frame.IsVisible,frame,true)
         and ink.pairVisible(frame) and call(ink.privateLocalBodies,frame,lines,lines.used,false)==true
         and call(ink.visibleBodies,lines,lines.used,ink.pairVisible)==true) then return false end
     local world=WorldMapFrame
     local closed=world and ink.receipt(world.IsShown,world,false) and ink.receipt(world.IsVisible,world,false)
-    local visible,bank
+    local visible,bank,closedReobserved
     s.worldVisible=false;s.worldParked=false
     if closed then
         -- The physical minimap remains a front while the world map is
@@ -9184,6 +9258,15 @@ function watchedSwitch.ink.switchFrontCurrent(s,initial)
         visible,bank=call(AT.HasVisibleRouteSwitchWorldBank,p.snapshot,r.quest,s.worldBank)
         if visible==true and bank and (not s.worldBank or s.worldBank==bank) then
             s.worldBank=bank;s.worldVisible=true
+        elseif s.movementFront==true and world and world==WorldMapFrame
+            and ink.receipt(world.IsShown,world,false) and ink.receipt(world.IsVisible,world,false) then
+            -- The original native visible-world read itself can close
+            -- that exact map. Its previously proven old mini remains a
+            -- real visible surface; never claim the world is visible or
+            -- reveal a previously parked layer on this transition.
+            s.closedWorld=world;closedReobserved=true
+            local parked,prior=call(AT.HasParkedRouteSwitchWorldBank,p.snapshot,r.quest,s.worldBank)
+            if parked==true and prior then s.worldBank=prior;s.worldParked=true end
         elseif s.closedWorld==world and world and ink.receipt(world.IsShown,world,true) then
             -- The chart reopened while the new solve was pending. Keep
             -- the already visible mini only; never Show old-owner world
@@ -9211,6 +9294,19 @@ function watchedSwitch.ink.switchFrontCurrent(s,initial)
         completedMap,completedX,completedY=map,x,y
     elseif s.pinClearQuest and not (s.retarget or s.oldRetarget)
         and ink.markerCurrent(t,p.snapshot.selected,false,false)~="current" then return false end
+    -- Only the wider ordinary movement lineage must re-prove its exact
+    -- current body/ground/positive old and new native owner after all
+    -- actual world/minimap readbacks. Never use that extension for a
+    -- private marker gap or a body that crossed the 50-yard corridor.
+    if widerFit then
+        if not ink.movementSwitchCorridor(s,from) then return false end
+        local a,G,X,Y=pcall(t.next,s.quest)
+        local b,U,V=pcall(t.scoped,s.quest,r.map)
+        local ok,kind,m,x,y=pcall(AT.ClassifyRouteObjectiveMarker,r.map,s.x,s.y,a,G,X,Y,b,U,V)
+        if not (ok and (kind=="current" or not s.movementReturn and kind=="changed" and m==r.map and frac(x,y))) then return false end
+    end
+    if closedReobserved and not (world==WorldMapFrame and ink.receipt(world.IsShown,world,false)
+        and ink.receipt(world.IsVisible,world,false)) then return false end
     local current=ink.switchFront==s and ink.presentation==r and ink.committed==p and ink.livePath==r.path
         and lines==r.bank and frame==r.frame and Minimap==r.host and owner()
         and incomplete(r.quest) and (s.pinOwner or incomplete(s.quest)) and chartCurrent() and (not s.pinOwner or ink.nativeSwitchEpochCurrent(r,s))
@@ -9238,42 +9334,59 @@ function watchedSwitch.ink.privateClosedDifferentChart(r,p)
     local shown=call(receipt.map.GetMapID,receipt.map)
     if finite(shown) and shown~=r.map and receipt.map==WorldMapFrame and r.privateWorldClose==receipt then return receipt.map end
 end
-function watchedSwitch.ink.captureSwitchFront(old,oldSource,new,source)
+function watchedSwitch.ink.captureSwitchFront(old,oldSource,new,source,pendingMovement)
     local ink=watchedSwitch.ink
     local prior=ink.switchFront
     local r=prior and prior.r or ink.presentation
     local p=prior and prior.p or ink.committed
+    local movementPrior=prior and prior.movementFront==true or not prior and p and p.movementHold==true
+    if pendingMovement and not (not prior and p and p.movementHold==true and r and r.quest==old
+        and finite(new) and new>0 and new~=old and ink.questSource(source)) then return false end
     if not (r and p and p.atomicInk and p.snapshot and r.path==p.snapshot.path
         and (prior or r.quest==old and p.atomicInk.source==oldSource)
         and finite(new) and (new>0 and (prior or new~=r.quest) and ink.questSource(source)
             or new==-1 and source=="waypoint")
         and source~="turn-in" and source~="nearby-turn-in"
         and p.snapshot.path.current71542Graph==true and not p.snapshot.path.caveLayered) then
-        ink.switchFront=nil;return false
+        ink.switchFront=nil;return false,nil,movementPrior==true
     end
     local t=p.atomicInk
     local x,y,pinOwner,pinEpoch,pinReader,pinHas,pinNative,pinEpochReader
     if new==-1 then
         local point
         point,pinOwner,pinEpoch,pinReader,pinHas,pinNative,pinEpochReader=ink.nativeSwitchPoint(r)
-        if not point then ink.switchFront=nil;return false end
+        if not point then ink.switchFront=nil;return false,nil,movementPrior==true end
         x,y=point.x,point.y
     else
         local a,G,X,Y=pcall(t.next,new)
         local b,U,V=pcall(t.scoped,new,r.map)
         local ok,kind,m,u,v=pcall(AT.ClassifyRouteObjectiveMarker,r.map,0,0,a,G,X,Y,b,U,V)
-        if not (ok and kind=="changed" and m==r.map and frac(u,v)) then ink.switchFront=nil;return false end
+        if not (ok and kind=="changed" and m==r.map and frac(u,v)) then ink.switchFront=nil;return false,nil,movementPrior==true end
         x,y=u,v
     end
     local s={r=r,p=p,from=scopeQuest,quest=new,source=source,x=x,y=y,worldBank=prior and prior.worldBank,
+        pendingScope=pendingMovement==true or nil,fromSource=pendingMovement and oldSource or nil,
         pinOwner=pinOwner,pinEpoch=pinEpoch,pinReader=pinReader,pinHas=pinHas,pinNative=pinNative,pinEpochReader=pinEpochReader,
         oldRetarget=prior and (prior.retarget or prior.oldRetarget),
         oldCompletionGap=prior and (prior.completionGap or prior.oldCompletionGap),
+        movementFront=new>0 and (prior and prior.movementFront==true or not prior and p.movementHold==true) or nil,
+        -- Returning from a distinct pending owner to the original held
+        -- quest is positive native ownership, not a no-owner clear.
+        -- Only inherit a genuinely admitted ordinary movement front;
+        -- its original exact marker/body are re-proved below.
+        movementReturn=prior and prior.movementFront==true and new==r.quest
+            and (prior.quest~=r.quest or prior.movementReturn==true) or nil,
         closedWorld=prior and prior.closedWorld or ink.privateClosedDifferentChart(r,p)}
     ink.switchFront=s
     if ink.switchFrontCurrent(s,true) then return true end
+    -- A genuine native selection may be delivered by one of the
+    -- original world's readbacks. Never publish the now stale outer
+    -- owner. One bounded latest positive movement receipt may retain
+    -- the SAME original physical buffer and current ground proof.
+    local latest=s.movementFront and ink.recheckMovementSuccessor(s)
+    if latest then return true,latest end
     ink.switchFront=nil
-    return false
+    return false,nil,movementPrior==true
 end
 function watchedSwitch.ink.captureRetargetFront(quest,source,onlyCompletionGap)
     local ink=watchedSwitch.ink
@@ -9338,7 +9451,7 @@ function watchedSwitch.ink.rebindPendingNativeSwitch(s)
     ink.switchFront=s
     return false
 end
-function watchedSwitch.ink.advanceSwitchOwner(s,clearedPin)
+function watchedSwitch.ink.advanceSwitchOwner(s,clearedPin,noMovementRetry)
     local ink=watchedSwitch.ink
     local r,p=s.r,s.p
     local t=p and p.atomicInk
@@ -9380,11 +9493,43 @@ function watchedSwitch.ink.advanceSwitchOwner(s,clearedPin)
         x=x,y=y,worldBank=s.worldBank,retarget=q==r.quest and (originalGap or s.retarget or s.oldRetarget),
         completionGap=originalGap==true,
         oldRetarget=s.retarget or s.oldRetarget,oldCompletionGap=s.completionGap or s.oldCompletionGap,
+        movementFront=not clearedPin and s.movementFront==true or nil,
+        movementReturn=not clearedPin and s.movementFront==true and q==r.quest
+            and (s.quest~=r.quest or s.movementReturn==true) or nil,
         closedWorld=s.closedWorld,pinClearQuest=clearedPin}
     ink.switchFront=current
     if ink.switchFrontCurrent(current) then return true end
+    if current.movementFront and not noMovementRetry then
+        local latest=ink.recheckMovementSuccessor(current)
+        if latest then return true,latest end
+    end
     ink.switchFront=s
     return false
+end
+-- No stale cached owner or recursive retry. Only a newly and positively
+-- observed held quest can supersede an in-flight ordinary movement
+-- receipt. The complete current signed old ground/marker and actual
+-- both-surface proof is repeated by switchFrontCurrent before retention.
+function watchedSwitch.ink.recheckMovementSuccessor(prior)
+    local ink=watchedSwitch.ink
+    local r,p=prior and prior.r,prior and prior.p
+    local s=ink.switchFront
+    if not (prior and prior.movementFront==true and not prior.pinOwner and s and s.movementFront==true
+        and not s.pinOwner and r and p and p.movementHold==true and s.r==r and s.p==p
+        and ink.presentation==r and ink.committed==p and ink.livePath==r.path) then return end
+    local ok,q,source=pcall(r.nav)
+    if not (ok and finite(q) and q>0 and ordinary(source) and ink.questSource(source)
+        and source~="turn-in" and source~="nearby-turn-in") then return end
+    if s~=prior then
+        if q==s.quest and source==s.source and ink.switchFrontCurrent(s)==true then return s end
+        return
+    end
+    if q==s.quest and source==s.source then return end
+    if ink.advanceSwitchOwner(s,nil,true)==true then
+        local current=ink.switchFront
+        if current and current~=s and current.movementFront==true and current.r==r and current.p==p
+            and current.quest==q and current.source==source then return current end
+    end
 end
 function watchedSwitch.ink.rebindPendingPinClearToQuest(s)
     local ink=watchedSwitch.ink
@@ -9422,8 +9567,8 @@ end
 function watchedSwitch.ink.switchSuccessorCurrent(prior)
     local ink=watchedSwitch.ink
     local s=ink.switchFront
-    return s and s~=prior and s.pinOwner and s.r==prior.r and s.p==prior.p
-        and ink.switchFrontCurrent(s)==true
+    return s and s~=prior and (s.pinOwner or prior.movementFront==true and s.movementFront==true)
+        and s.r==prior.r and s.p==prior.p and ink.switchFrontCurrent(s)==true
 end
 function watchedSwitch.ink.holdSwitchFront(reason,authority)
     local ink=watchedSwitch.ink
@@ -9685,6 +9830,27 @@ local function draw(diagnostic)
         painted,mapRoute,travelDetail,currentPath=nil,nil,nil,nil
         hide("switch-front-invalid","display-only receipt revoked")
         call(AT.HideWorldQuestRoute,"switch-front-invalid")
+        if priorSwitch.movementFront==true then
+            -- Its unrendered successor solve may have sampled a marker
+            -- which the invalidating native callback just revoked. Do
+            -- not let that unpublished cached solve become new current
+            -- geometry after the old physical front is withdrawn.
+            call(AT.CancelQuestWalking)
+            -- Actual native callbacks during the prior switch proof can
+            -- invalidate its pixels AND supersede the earlier owner
+            -- sample. Never start that old outer Walking scope after
+            -- retirement. One ordinary current native observation is
+            -- sufficient for planner reconciliation, not old display.
+            local epoch=inkSwitch.nativeOwnerEpoch or 0
+            local ok,q,kind=pcall(source)
+            if ok and ordinary(q) and ordinary(kind) and epoch==(inkSwitch.nativeOwnerEpoch or 0)
+                and (finite(q) and q>0 and inkSwitch.questSource(kind)
+                    or q==-1 and kind=="waypoint" or finite(q) and q>0 and kind=="guide") then
+                quest,origin,navOK,uncertain=q,kind,true,false
+            else
+                quest,origin,navOK,uncertain=nil,nil,false,false
+            end
+        end
     end
     local old,oldSource,oldPaint,oldPose=scopeQuest,selectionSource,painted,newFocusPose
     local retainedData
@@ -9774,14 +9940,51 @@ local function draw(diagnostic)
     local turnIn=not waypoint and quest and AT.IsQuestTurnInNavigation and AT.IsQuestTurnInNavigation(quest) or false
     local guide=origin=="guide"
     if retireChartHold or swSwitch or quest~=scopeQuest or turnIn~=scopeTurnIn or guide~=scopeGuide or waypoint~=scopeWaypoint then
+        local keepMovementScope=false
         local clearedSwitch=scopeWaypoint and not (waypoint or turnIn or guide) and inkSwitch.switchFront
         clearedSwitch=clearedSwitch and clearedSwitch.pinClearQuest and clearedSwitch.quest==quest
             and clearedSwitch.source==origin and call(inkSwitch.switchFrontCurrent,clearedSwitch,true)==true and clearedSwitch or nil
         if not clearedSwitch then
             if navOK and quest~=scopeQuest and not (turnIn or guide or scopeTurnIn or scopeGuide or scopeWaypoint) then
-                watchedSwitch.ink.captureSwitchFront(old,oldSource,quest,origin)
+                local captured,latest,movementRefused=inkSwitch.captureSwitchFront(old,oldSource,quest,origin)
+                -- Never begin the superseded outer Walking scope after a
+                -- verified current native selection arrived inside the
+                -- physical old-world proof. Only that exact latest held
+                -- positive receipt owns the next ordinary planner.
+                if captured and latest and latest==inkSwitch.switchFront and latest.movementFront==true then
+                    -- Keep the receipt's pending scope coherent through
+                    -- the exact ordinary native source assignment; a
+                    -- subsequent actual scope change still revokes it.
+                    if latest.pendingScope==true and latest.from==scopeQuest then latest.fromSource=latest.source end
+                    quest,origin,selectionSource=latest.quest,latest.source,latest.source
+                    waypoint,turnIn,guide=false,false,false
+                    -- Returning to the exact already active intermediate
+                    -- owner did not change its Walking job. The confirmed
+                    -- original display still has the current latest owner.
+                    keepMovementScope=quest==scopeQuest and origin==oldSource and not retireChartHold and not swSwitch
+                        and not (scopeWaypoint or scopeGuide or scopeTurnIn)
+                elseif movementRefused and not captured then
+                    -- The old movement pixels are no longer authorised.
+                    -- A native callback can still have superseded the
+                    -- OUTER selection while proving their retirement.
+                    -- Reconcile the planner once from the actual ordinary
+                    -- current owner, never from the old signed path.
+                    local epoch=inkSwitch.nativeOwnerEpoch or 0
+                    local ok,q,kind=pcall(source)
+                    if not (ok and ordinary(q) and ordinary(kind) and q==quest and kind==origin
+                        and epoch==(inkSwitch.nativeOwnerEpoch or 0)) then
+                        local role
+                        if ok and finite(q) and q>0 and ordinary(kind) and inkSwitch.questSource(kind)
+                            and kind~="turn-in" and kind~="nearby-turn-in" then role=call(AT.IsQuestTurnInNavigation,q) end
+                        if ordinary(role) and role==false and epoch==(inkSwitch.nativeOwnerEpoch or 0) then
+                            quest,origin,selectionSource=q,kind,kind
+                        else quest,origin,selectionSource=nil,nil,nil end
+                        waypoint,turnIn,guide=false,false,false
+                    end
+                end
             else watchedSwitch.ink.switchFront=nil end
         end
+        if not keepMovementScope then
         watchedSwitch.pending,watchedSwitch.wake,watchedSwitch.list=nil,nil,nil
         -- Only the exact new native selection can carry its own proof
         -- through retiring the old quest. Neither the old path nor its
@@ -9800,6 +10003,7 @@ local function draw(diagnostic)
         end
         lastWalkAt,lastWalkMap=nil,nil
         painted,taskArrivalAt,currentPath=nil,nil,nil
+        end
     elseif exteriorWake and origin~=exteriorWake.source then
         -- A deliberate HUD/world selection of the same quest keeps its
         -- ID and role. Retire only the queued automatic job, then render
