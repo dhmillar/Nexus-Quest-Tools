@@ -30290,7 +30290,11 @@ end
             w.openCensus=nil;cover:Hide()
             if onReady then onReady(result) else update(nil,reopenArt,nil,nil,result) end
         end,function(reason)
-            w.openCensus=nil;cover.note:SetText("Guide data unavailable. Reopen to retry.")
+            w.openCensus=nil
+            -- A failed refresh must release the input shield. An existing
+            -- coherent pane remains usable; only a cold open needs the notice.
+            if background then cover:Hide()
+            else cover.note:SetText("Guide data unavailable. Reopen to retry.") end
             error(reason)
         end)
     end

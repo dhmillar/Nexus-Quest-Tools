@@ -807,7 +807,9 @@ local function sendReady(row)
     return true,"Ready-check whisper submitted."
 end
 -- Group Finder's stock Search, category selection, results provider,
--- native buttons, layouts and search scripts are intentionally left untouched.
+-- native button handlers and search scripts are left untouched. Only the
+-- ordinary native side-tab presentation may move; a reserved gutter is
+-- used instead when the stock anchor cannot be safely changed.
 -- This independent panel only reads successful results and does not
 -- click a stock row or trigger a search, even from a hardware event.
 local repaint
@@ -1001,6 +1003,14 @@ local function classSymbol(key)
     end
     return ""
 end
+local restoreSideTab
+local function themeAtlas(texture,atlas,r,g,b,a)
+    -- The exact stock Browse XML supplies these ordinary atlas names.
+    -- If the game cannot resolve one, preserve a readable warm fallback.
+    local info=call(C_Texture and C_Texture.GetAtlasInfo,atlas)
+    if type(info)=="table" and accepted(method(texture,"SetAtlas"),texture,atlas) then return end
+    texture:SetColorTexture(r,g,b,a or 1)
+end
 local function makePanel()
     local f=CreateFrame("Frame",nil,UIParent,"BasicFrameTemplateWithInset")
     f:Hide()
@@ -1009,6 +1019,23 @@ local function makePanel()
     local barY=160+count*rowPitch
     f:SetSize(panelWidth,barY+67)
     f:EnableMouse(true);f:EnableMouseWheel(true)
+    -- Match LFGBrowseFrame's stone filter header, dark Group Finder list
+    -- backing and native warm divider art, rather than purple flat rows.
+    local artwork=f:CreateTexture(nil,"BACKGROUND",nil,1)
+    artwork:SetPoint("TOPLEFT",f,"TOPLEFT",5,-26)
+    artwork:SetPoint("BOTTOMRIGHT",f,"BOTTOMRIGHT",-5,5)
+    themeAtlas(artwork,"groupfinder-background",.10,.075,.044,1)
+    local stone=f:CreateTexture(nil,"BACKGROUND",nil,2)
+    stone:SetPoint("TOPLEFT",f,"TOPLEFT",5,-27)
+    stone:SetPoint("BOTTOMRIGHT",f,"TOPRIGHT",-5,-147)
+    themeAtlas(stone,"groupfinder-Stat-StoneBG",.12,.095,.075,1)
+    for _,y in ipairs({-146,-barY+4}) do
+        local line=f:CreateTexture(nil,"ARTWORK")
+        line:SetPoint("TOPLEFT",f,"TOPLEFT",6,y)
+        line:SetPoint("TOPRIGHT",f,"TOPRIGHT",-6,y)
+        line:SetHeight(3)
+        themeAtlas(line,"groupfinder-ScrollLine",.42,.30,.16,1)
+    end
     f.offset=1;f.rows={};f.buttons={};f.allowed={"ALL"}
     local function label(font,x,y)
         local l=f:CreateFontString(nil,"OVERLAY",font)
@@ -1024,7 +1051,7 @@ local function makePanel()
         return b
     end
     local title=f.TitleText
-    title:SetText("Group Finder Filters");larger(title)
+    title:SetText("Group Finder Filters");larger(title);title:SetTextColor(1,.82,0)
     local close=f.CloseButton
     close:SetScript("OnClick",function() if not active() then return end;f.dismissed=true;hideOwn(f) end)
     f.subtitle=label("GameFontHighlightSmall",16,-44)
@@ -1098,8 +1125,10 @@ local function makePanel()
         local b=CreateFrame("Button",nil,f)
         b:SetPoint("TOPLEFT",f,"TOPLEFT",14,-151-(i-1)*rowPitch)
         b:SetSize(632,rowPitch-2);b:EnableMouseWheel(true);b:SetScript("OnMouseWheel",wheel)
-        local back=b:CreateTexture(nil,"BACKGROUND");back:SetAllPoints();back:SetColorTexture(.13,.11,.15,.68)
-        local selected=b:CreateTexture(nil,"ARTWORK");selected:SetAllPoints(b);selected:SetColorTexture(.35,.44,.65,.70);selected:Hide()
+        local back=b:CreateTexture(nil,"BACKGROUND");back:SetAllPoints()
+        themeAtlas(back,"groupfinder-highlightbar",.13,.09,.055,.88)
+        local selected=b:CreateTexture(nil,"ARTWORK");selected:SetAllPoints(b)
+        themeAtlas(selected,"groupfinder-highlightbar-yellow",.34,.24,.078,.82);selected:Hide()
         b.selectionArt=selected
         local hover=b:CreateTexture(nil,"HIGHLIGHT");hover:SetAllPoints();hover:SetColorTexture(.49,.34,.20,.38)
         local icons=b:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
@@ -1157,6 +1186,7 @@ local function makePanel()
     f.footer=label("GameFontDisableSmall",17,-barY-42)
     f.footer:SetWidth(650);f.footer:SetWordWrap(false)
     f:SetScript("OnHide",function()
+        if restoreSideTab then restoreSideTab(f) end
         f.raidLeaderHints=nil
         accepted(method(f.search,"ClearFocus"),f.search)
     end)
@@ -1164,8 +1194,66 @@ local function makePanel()
     return f
 end
 
--- Only the NQT side owns a point. Native movement follows the relative
--- anchor immediately. Scale and edge selection use the existing Browse watch.
+-- Exact stock 71619 side rail: the three actual native tabs follow the
+-- first tab, which owns one TOPLEFT -> LFGParentFrame TOPRIGHT point at
+-- (0,-60). No native script, size, parent, mouse action or result is modified.
+local function nativePoint(frame)
+    if not frame or observed(frame,"GetNumPoints")~=1 then return end
+    local get=method(frame,"GetPoint")
+    if type(get)~="function" then return end
+    local ok,a,b,c,x,y=pcall(get,frame,1)
+    if ok and public(a) and public(b) and public(c) and public(x) and public(y)
+        and type(a)=="string" and type(c)=="string" and finite(x) and finite(y) then
+        return a,b,c,x,y
+    end
+end
+local function ownsPoint(frame,parent,relative,x,y)
+    local a,b,c,px,py=nativePoint(frame)
+    return a=="TOPLEFT" and b==parent and c==relative
+        and math.abs(px-x)<.0001 and math.abs(py-y)<.0001
+end
+local function ordinaryTab(tab,parent)
+    return public(tab) and tab and tab~=false and observed(tab,"GetParent")==parent
+        and observed(tab,"IsForbidden")==false and observed(tab,"CanBeAccessedInContext")==true
+end
+local function writableTab(tab,parent)
+    if not ordinaryTab(tab,parent) or observed(tab,"IsProtected")~=false
+        or observed(tab,"CanChangeProtectedState")~=true
+        or observed(tab,"IsAnchoringRestricted")~=false or observed(tab,"IsAnchoringSecret")~=false then return end
+    local setter=method(tab,"SetPoint")
+    if type(setter)~="function" or type(issecurevariable)=="function"
+        and call(issecurevariable,tab,"SetPoint")~=true then return end
+    return setter
+end
+local function sideRail(parent)
+    local first,second,third=method(parent,"ListingTab"),method(parent,"BrowsingTab"),method(parent,"WhoListingTab")
+    if not ordinaryTab(first,parent) or not ordinaryTab(second,parent) or not ordinaryTab(third,parent) then return end
+    if observed(first,"GetID")~=1 or observed(second,"GetID")~=2 or observed(third,"GetID")~=3
+        or not ownsPoint(second,first,"BOTTOMLEFT",0,-2)
+        or not ownsPoint(third,second,"BOTTOMLEFT",0,-2) then return end
+    return first,second,third
+end
+restoreSideTab=function(f)
+    local r=f.sideRailReceipt
+    if not r then return true end
+    -- Restore only the exact point this addon owns. A foreign/native
+    -- reanchor retires the receipt, rather than fighting another owner.
+    if method(r.parent,"ListingTab")~=r.tab or not ordinaryTab(r.tab,r.parent) then
+        f.sideRailReceipt=nil;return false
+    end
+    if ownsPoint(r.tab,r.parent,"TOPRIGHT",0,-60) then f.sideRailReceipt=nil;return true end
+    if not ownsPoint(r.tab,r.parent,"TOPRIGHT",r.x,-60) then
+        if nativePoint(r.tab) then f.sideRailReceipt=nil end
+        return false
+    end
+    local setter=writableTab(r.tab,r.parent)
+    if not setter then return false end
+    -- Restoring this exact ordinary, non-protected presentation point is
+    -- permitted only if the native accessor positively allows the write.
+    accepted(setter,r.tab,"TOPLEFT",r.parent,"TOPRIGHT",0,-60)
+    if not ownsPoint(r.tab,r.parent,"TOPRIGHT",0,-60) then return false end
+    f.sideRailReceipt=nil;return true
+end
 local function dock(f,parent)
     if not public(parent) or not parent or not writable(f)
         or observed(parent,"IsAnchoringRestricted")~=false or observed(parent,"IsAnchoringSecret")~=false then return end
@@ -1179,33 +1267,109 @@ local function dock(f,parent)
     local ratio=ps/us
     left,right,top=left*ratio,right*ratio,top*ratio
     if left>=w or right<=0 or top<=8 or top>h+0.5 then return end
-    local room=w-right-8
+    local first,second,third=sideRail(parent)
+    local railScale=first and observed(first,"GetEffectiveScale")
+    railScale=finite(railScale) and railScale>0 and railScale/us or nil
+    local r=f.sideRailReceipt
+    if r and (r.parent~=parent or r.tab~=first or not ownsPoint(r.tab,r.parent,"TOPRIGHT",r.x,-60)) then
+        restoreSideTab(f);r=f.sideRailReceipt
+    end
+    local combat=call(InCombatLockdown)~=false
+    local version,build=call(GetBuildInfo)
+    local deny=f.sideRailDenied
+    local refused=deny and deny.parent==parent and deny.tab==first and deny.setter==method(first,"SetPoint")
+    local movable=not refused and version=="1.60.1" and tonumber(build)==71619 and first and railScale and writableTab(first,parent)
+        and (ownsPoint(first,parent,"TOPRIGHT",0,-60) or r and r.parent==parent and r.tab==first)
+        and (not combat or r~=nil)
+    local rail=0
+    -- Reserve the measured native tab/atlas envelope (with a small art
+    -- margin); opaque/restricted tab geometry has a conservative gutter.
+    for _,key in ipairs({"ListingTab","BrowsingTab","WhoListingTab"}) do
+        local tab=method(parent,key)
+        if tab and tab~=false then
+            local ts=observed(tab,"GetEffectiveScale")
+            ts=finite(ts) and ts>0 and ts/us or ratio
+            local tw=observed(tab,"GetWidth")
+            local bg=method(tab,"Background")
+            local bw=bg and observed(bg,"GetWidth")
+            local width=math.max(finite(tw) and tw or 70,finite(bw) and bw or 0,0)*ts+8*ratio
+            local tr=observed(tab,"GetRight")
+            if not movable and finite(tr) then width=math.max(width,tr*ts-right+8*ratio) end
+            rail=math.max(rail,width)
+        end
+    end
+    -- Right-side room always accounts for the native rail, whether the
+    -- actual tab can move to the outer edge or must remain in its gutter.
+    local room=w-right-8-rail
     local a,b="TOPLEFT","TOPRIGHT"
-    -- Mirror only when the right side is cramped and the other edge is wider.
     if room<panelWidth*ratio*.65 and left-8>room then
-        room=left-8
-        a,b="TOPRIGHT","TOPLEFT"
+        room=left-8;a,b="TOPRIGHT","TOPLEFT"
     end
     local scale=math.min(ratio,height*ratio/535,room/panelWidth,(top-8)/535)
-    if not finite(scale) or scale<=0 then return end
-    local function attached()
+    if not finite(scale) or scale<=0 then restoreSideTab(f);return end
+    local function attached(x)
         if observed(f,"GetNumPoints")~=1 then return false end
-        local ok,p,owner,q,x,y=pcall(method(f,"GetPoint"),f,1)
-        return ok and public(p) and public(owner) and public(q) and public(x) and public(y)
-            and p==a and owner==parent and q==b and x==0 and y==0
+        local p,owner,q,px,py=nativePoint(f)
+        return p==a and owner==parent and q==b and finite(px) and math.abs(px-x)<.0001 and py==0
     end
-    local actual=observed(f,"GetScale")
-    if not attached() or not finite(actual) or math.abs(actual-scale)>.0001 then
-        if call(InCombatLockdown)~=false then return end
-        if not attached() then
+    local function position(x)
+        local actual=observed(f,"GetScale")
+        if not attached(x) or not finite(actual) or math.abs(actual-scale)>.0001 then
+            if combat then return end
+            -- Hide before changing either frame's geometry, so even a
+            -- refused relocation can never paint over the native rail.
             if not hideOwn(f) then return end
-            if observed(f,"GetNumPoints")~=0 and not ownWrite(f,"ClearAllPoints") then return end
-            if observed(f,"GetNumPoints")~=0 or not ownWrite(f,"SetPoint",a,parent,b,0,0) or not attached() then return end
+            if not ownWrite(f,"SetScale",scale) then return end
+            actual=observed(f,"GetScale")
+            if not finite(actual) or math.abs(actual-scale)>.0001 then return end
+            if not attached(x) then
+                if observed(f,"GetNumPoints")~=0 and not ownWrite(f,"ClearAllPoints") then return end
+                if observed(f,"GetNumPoints")~=0 or not ownWrite(f,"SetPoint",a,parent,b,x,0) or not attached(x) then return end
+            end
         end
-        if not ownWrite(f,"SetScale",scale) then return end
-        actual=observed(f,"GetScale")
-        if not finite(actual) or math.abs(actual-scale)>.0001 then return end
+        return true
     end
+    if a=="TOPLEFT" and movable then
+        local x=panelWidth*scale/railScale
+        if position(0) then
+            local setter=writableTab(first,parent)
+            if setter and (ownsPoint(first,parent,"TOPRIGHT",0,-60)
+                or f.sideRailReceipt and f.sideRailReceipt.tab==first
+                and ownsPoint(first,parent,"TOPRIGHT",f.sideRailReceipt.x,-60)) then
+                local placed=ownsPoint(first,parent,"TOPRIGHT",x,-60)
+                if not placed and not combat then
+                    placed=accepted(setter,first,"TOPLEFT",parent,"TOPRIGHT",x,-60)
+                end
+                if ownsPoint(first,parent,"TOPRIGHT",x,-60) then
+                    -- A changed readback from a refused setter is owned
+                    -- only for rollback, never proof that relocation is usable.
+                    f.sideRailReceipt={tab=first,parent=parent,x=x}
+                    if placed and public(LFGParentFrame) and parent==LFGParentFrame and browseVisible() then
+                        f.dockOwner=parent;return true
+                    end
+                end
+            end
+        end
+        -- A rejected/changed native point must not become an overlapping
+        -- own panel; restore our receipt and reserve the live gutter.
+        if not combat then
+            -- A refused native relocation stays in the measured gutter for
+            -- this visible session; never flash/retry once per watch tick.
+            f.sideRailDenied={parent=parent,tab=first,setter=method(first,"SetPoint")}
+        end
+        restoreSideTab(f)
+    else restoreSideTab(f) end
+    if a=="TOPLEFT" then
+        for _,key in ipairs({"ListingTab","BrowsingTab","WhoListingTab"}) do
+            local tab=method(parent,key)
+            local ts=tab and observed(tab,"GetEffectiveScale")
+            local tr=tab and observed(tab,"GetRight")
+            if finite(ts) and ts>0 and finite(tr) then rail=math.max(rail,tr*ts/us-right+8*ratio) end
+        end
+        room=w-right-8-rail
+        scale=math.min(scale,room/panelWidth)
+    end
+    if not finite(scale) or scale<=0 or not position(a=="TOPLEFT" and rail/scale or 0) then return end
     if not public(LFGParentFrame) or parent~=LFGParentFrame or not browseVisible() then return end
     f.dockOwner=parent
     return true
@@ -1404,7 +1568,7 @@ local function observe(force)
                 clearListingSelection(panel)
                 for _,row in ipairs(panel.rows) do retireListingRow(row,panel) end
             end
-            hideOwn(panel);panel.dockOwner=nil
+            hideOwn(panel);restoreSideTab(panel);panel.sideRailDenied=nil;panel.dockOwner=nil
         end
         return
     end
@@ -1444,6 +1608,7 @@ local function observe(force)
         if force or changed or stateChanged or not wasShown or expired then repaint(true) end
     else
         if shown(f) then repaint(true);hideOwn(f) end
+        restoreSideTab(f);f.sideRailDenied=nil
     end
 end
 local enableHint="Select Enable LFG Filters in NQT Settings under General."
@@ -1452,7 +1617,7 @@ function AT.OpenDungeonFinderTools()
     if not enabled() then AT.Say(enableHint);return end
     if not knownBrowse() then AT.Say("Open Browse in Group Finder to show filters.");return end
     if not panel then panel=makePanel() end
-    panel.dismissed=nil
+    panel.dismissed=nil;panel.sideRailDenied=nil
     if wakeWatch then wakeWatch() end
     observe(true)
 end
@@ -1668,13 +1833,19 @@ stopWatch=function()
     end
     if pending then accepted(method(watch,"UnregisterAllEvents"),watch) end
     watchPending,watchRetryAt=false,nil
+    -- A disabled pane normally retires all listeners. If an earlier
+    -- ordinary tab point becomes restricted, listen only for regen and
+    -- attempt the exact owned restore again; no idle scanning or bypass.
+    if panel and panel.sideRailReceipt and not restoreSideTab(panel) then
+        accepted(method(watch,"RegisterEvent"),watch,"PLAYER_REGEN_ENABLED")
+    end
 end
 function AT.RefreshDungeonFinderTools()
     if not enabled() then
         if watch then stopWatch() end
         clock,dirty,lastBrowseCategory=0,false,nil
         local f=panel
-        if f then hideOwn(f) end
+        if f then hideOwn(f);restoreSideTab(f);f.sideRailDenied=nil end
         if f and not f.paused then
             f.paused=true
             -- Retain choices only. A listing ID can be reused by a new search.
