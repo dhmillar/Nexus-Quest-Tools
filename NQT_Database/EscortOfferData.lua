@@ -142,6 +142,7 @@ AT.EscortOfferKnownRanges={
  {99602,99602},{99670,99670},{100360,100363},
 }
 AT.EscortOfferPartyStart={
+ [2992]=true, -- Current authored divination ritual and exact group-start flag.
  [28]=true,[29]=true,[155]=true,[219]=true,[309]=true,[435]=true,[452]=true,[590]=true,[648]=true,[660]=true,[665]=true,[667]=true,
  [731]=true,[754]=true,[758]=true,[760]=true,[836]=true,[863]=true,[898]=true,[938]=true,[945]=true,[976]=true,[994]=true,[995]=true,
  [1086]=true,[1090]=true,[1144]=true,[1173]=true,[1222]=true,[1249]=true,[1270]=true,[1273]=true,[1324]=true,[1393]=true,[1440]=true,[1447]=true,
@@ -172,6 +173,7 @@ AT.EscortOfferObjectiveWitness={
   [94556]=true,[94969]=true,[96204]=true,[96811]=true,[97331]=true,[98430]=true,[99053]=true,[99123]=true,[99144]=true,[99435]=true,
  },
  [71619]={
+  [94963]=true, -- Fuzzle: escape Sunnyglade; source objective 469473.
   -- Explicit authored movement/escort objectives and type-2 event records.
   -- Do not promote stationary defense events, ordinary deliveries or NYI.
   [309]=true,[976]=true,[1560]=true,[2078]=true,[2969]=true,[3367]=true,[4265]=true,
@@ -181,5 +183,33 @@ AT.EscortOfferObjectiveWitness={
   [3525]=true,[4121]=true,[4245]=true,[4261]=true,[4770]=true,[4901]=true,[4904]=true,[5321]=true,[5821]=true,[5943]=true,
   [5944]=true,[6132]=true,[6403]=true,[6482]=true,[6544]=true,[6641]=true,[87491]=true,[88857]=true,[91696]=true,[93572]=true,
   [93585]=true,[94556]=true,[94969]=true,[96811]=true,[98430]=true,[99053]=true,[99144]=true,[99435]=true,
+ },
+}
+
+-- Exact 71619 objective/description witnesses; no current offer/availability claim.
+-- These quests require going to an escort site or releasing the escorted actor.
+-- At acceptance the escort need not have started.
+AT.EscortOfferLaterEscortWitness={
+ [71619]={
+  [2078]=true,[4506]=true,[81745]=true,[81746]=true,[81747]=true,[81783]=true,[81784]=true,[81785]=true,
+  [81851]=true,[81852]=true,[81872]=true,[81873]=true,[81874]=true,
+ },
+}
+
+-- Positive authored later scripted encounters/rituals, exact current build.
+-- Advisory only: these are not escort/group-start confirmation permissions.
+AT.EscortOfferLaterEventWitness={
+ [71619]={
+  [348]=true,[434]=true,[618]=true,[656]=true,[717]=true,[772]=true,[793]=true,[881]=true,
+  [882]=true,[1136]=true,[1150]=true,[1471]=true,[1474]=true,[1504]=true,[1513]=true,[1689]=true,
+  [1713]=true,[1739]=true,[1795]=true,[1819]=true,[1952]=true,[2770]=true,[2937]=true,[3062]=true,
+  [3508]=true,[3528]=true,[3628]=true,[4005]=true,[4292]=true,[4507]=true,[4642]=true,[4763]=true,
+  [4867]=true,[4971]=true,[5056]=true,[5384]=true,[5721]=true,[6027]=true,[6134]=true,[6481]=true,
+  [6621]=true,[7583]=true,[7603]=true,[7629]=true,[7631]=true,[7647]=true,[7668]=true,[8258]=true,
+  [8315]=true,[8481]=true,[8554]=true,[8966]=true,[8967]=true,[8968]=true,[8969]=true,[8989]=true,
+  [8990]=true,[8991]=true,[8995]=true,[9015]=true,[9364]=true,[65603]=true,[65604]=true,[78830]=true,
+  [79366]=true,[84213]=true,[86585]=true,[86814]=true,[91548]=true,[92446]=true,[92591]=true,[92592]=true,
+  [93444]=true,[94907]=true,[95125]=true,[95267]=true,[95986]=true,[96105]=true,[96222]=true,[97169]=true,
+  [97185]=true,[97257]=true,[98216]=true,[98283]=true,[98310]=true,
  },
 }

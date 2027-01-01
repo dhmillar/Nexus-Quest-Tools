@@ -3279,6 +3279,29 @@ function npcHealth.releaseMark(receipt,cleared)
         receipt.mark=nil
     end
 end
+-- Region alpha is not Frame alpha in build 71619. Only use an ordinary
+-- attached visible region and its exact ordinary parent. A present but
+-- refused/opaque effective getter is not evidence for a fallback.
+function npcHealth.markerAlpha(region,expectedParent)
+    local kind=safe(npcHealth.read(region,"GetObjectType"),region)
+    if kind~="FontString" and kind~="Texture" or not npcHealth.captionChild(region,expectedParent,kind) then return end
+    if safe(npcHealth.read(region,"IsVisible"),region)~=true then return end
+    local known,effective=cursorMember(region,"GetEffectiveAlpha")
+    if not known then return end
+    if effective~=nil then
+        local value=safe(effective,region)
+        if type(value)=="number" and value>0 and value<=1 then return value end
+        return
+    end
+    local own=npcHealth.alpha(region)
+    if not own or own<=0 then return end
+    local ignoring=safe(npcHealth.read(region,"IsIgnoringParentAlpha"),region)
+    if ignoring==true then return own end
+    if ignoring~=false or not cursorEditable(expectedParent)
+        or safe(npcHealth.read(expectedParent,"IsVisible"),expectedParent)~=true then return end
+    local parentAlpha=safe(npcHealth.read(expectedParent,"GetEffectiveAlpha"),expectedParent)
+    if type(parentAlpha)=="number" and parentAlpha>0 and parentAlpha<=1 then return own*parentAlpha end
+end
 function npcHealth.centerMark(token,plate,guid,stock,receipt,seen,fallback)
     local host=npcHealth.read(stock,"RaidTargetFrame")
     if not npcHealth.captionChild(host,stock,"Frame") or safe(host.IsVisible,host)~=true then return end
@@ -3299,19 +3322,23 @@ function npcHealth.centerMark(token,plate,guid,stock,receipt,seen,fallback)
     local compact=compactLabels[name]
     -- Stock may hide the name independently of the raid target. Only
     -- follow the replacement caption drawn for this plate in this pass.
-    local label=compact and compact.text or name
+    local label,labelParent=name,stock
+    if compact then
+        if not captionOwned(compact) then return end
+        label,labelParent=compact.text,compact.frame
+    end
     if fallback and safe(name.IsShown,name)==false and captionOwned(fallback) then
-        label=fallback.text
+        label,labelParent=fallback.text,fallback.frame
     end
     local value=clean(safe(UnitName,token))
     if not value or value=="" or clean(safe(label.GetText,label))~=value
         or safe(label.IsVisible,label)~=true or safe(label.IsAnchoringRestricted,label)~=false then return end
-    local visible=safe(label.GetEffectiveAlpha,label)
+    local visible=npcHealth.markerAlpha(label,labelParent)
     local parentAlpha=safe(host.GetEffectiveAlpha,host)
     if type(visible)~="number" or not (visible>0 and visible<=1)
         or type(parentAlpha)~="number" or not (parentAlpha>0 and parentAlpha<=1) then return end
     local index,opaque=raidIndexFor(token,plate)
-    if not opaque and not index or type(SetRaidTargetIconTexture)~="function" then return end
+    if opaque or not index or type(SetRaidTargetIconTexture)~="function" then return end
     local row=independentRaid[plate]
     if not row then
         local holder=safe(CreateFrame,"Frame",nil,UIParent)
@@ -3341,7 +3368,7 @@ function npcHealth.centerMark(token,plate,guid,stock,receipt,seen,fallback)
     local ok,result=pcall(SetRaidTargetIconTexture,icon,index)
     if not ok or not plain(result) or result==false then return end
     icon:Show()
-    local opacity=safe(icon.GetEffectiveAlpha,icon)
+    local opacity=npcHealth.markerAlpha(icon,row.frame)
     if safe(icon.IsVisible,icon)~=true or type(opacity)~="number" or not (opacity>0 and opacity<=1)
         or not npcHealth.npc(token,plate,guid) or not npcHealth.exact(plate,stock,token,receipt.method)
         or receipt.cleared or npcHealth.read(stock,"RaidTargetFrame")~=host

@@ -1,3 +1,385 @@
+diff --git a/NQT/Core.lua b/NQT/Core.lua
+--- a/NQT/Core.lua
++++ b/NQT/Core.lua
+@@ -89,6 +89,7 @@
+     smartShiftCat = false,
+     smartShiftTravel = false,
+     gathererEnabled = false,
++    gathererFindProfessions = false,
+     gathererRouteOverlays = false,
+     groupEscortConfirm = true,
+     gathererStyle = "arrow",
+@@ -740,6 +741,7 @@
+     safeInit("Druid Smart Shift", AT.InitSmartShift)
+     safeInit("Druid Smart Innervate", AT.InitSmartInnervate)
+     safeInit("Gatherer", AT.InitGatherer)
++    safeInit("Gather profession reminder", AT.InitGatherProfessionReminder)
+     safeInit("Gatherer route overlays", AT.InitGathererRouteOverlays)
+     safeInit("Group escort confirmation", AT.InitEscortConfirm)
+     safeInit("Character gear", AT.RefreshCharacterGear)
+diff --git a/NQT/EscortConfirm.lua b/NQT/EscortConfirm.lua
+--- a/NQT/EscortConfirm.lua
++++ b/NQT/EscortConfirm.lua
+@@ -31,13 +31,15 @@
+     return value:gsub("[%c]"," "):sub(1,200):gsub("|","||")
+ end
+ local function positiveReason(reason)
+-    return reason=="escort" or reason=="group-event"
++    return reason=="escort" or reason=="escort-later" or reason=="group-event"
+ end
+ local function offerReason(reason)
+-    return positiveReason(reason) or reason=="encounter"
++    return positiveReason(reason) or reason=="encounter" or reason=="event-later"
+ end
+ local function offerLabel(reason)
+     if reason=="escort" then return "Escort quest"
++    elseif reason=="escort-later" then return "Escort later in quest"
++    elseif reason=="event-later" then return "Scripted encounter or ritual later in quest"
+     elseif reason=="encounter" then return "Encounter quest"
+     elseif reason=="group-event" then return "Scripted event quest"
+     end
+@@ -127,8 +129,17 @@
+     if escort then return "escort",true end
+     return nil,complete
+ end
++local function exactWitness(witnesses,id)
++    if type(witnesses)~="table" or type(GetBuildInfo)~="function" then return false end
++    local ok,version,build=pcall(GetBuildInfo)
++    local numeric=ok and ordinary(version) and version=="1.60.1" and ordinary(build)
++        and (type(build)=="string" or type(build)=="number") and tonumber(build)
++    local exact=numeric and witnesses[numeric]
++    return exact and exact[id]==true
++end
+ function AT.GetGroupEscortReason(id,objectiveText)
+     if not qid(id) then return nil end
++    if exactWitness(AT.EscortOfferLaterEscortWitness,id) then return "escort-later" end
+     local q=C_QuestLog
+     local tag=read(function() if ordinary(q) and q then return read(q.GetQuestTagInfo,id) end end)
+     if ordinary(tag) and type(tag)=="table" then
+@@ -173,6 +184,24 @@
+     if not known(id) then return "unclassified" end
+     return nil
+ end
++-- Later non-escort events are advisory only. Keep the existing manual
++-- group confirmation and Nexus share eligibility unchanged for them.
++local function warningReason(id,objectiveText)
++    local reason=AT.GetGroupEscortReason(id,objectiveText)
++    if not reason and exactWitness(AT.EscortOfferLaterEventWitness,id) then return "event-later" end
++    return reason
++end
++local function warningPositive(reason)
++    return positiveReason(reason) or reason=="event-later"
++end
++local function readiness(reason,group)
++    if reason=="escort-later" then
++        return group==true and ". Make sure your group is ready before starting the escort." or ". Be ready before starting the escort."
++    elseif reason=="event-later" then
++        return group==true and ". Make sure your group is ready before triggering the event." or ". Be ready before triggering the event."
++    end
++    return group==true and ". Make sure your group is ready before accepting." or ". Be ready before accepting."
++end
+ local function detail()
+     local quest=method(QuestFrame,"IsShown")
+     if quest==false then return false end
+@@ -235,7 +264,7 @@
+     if not qid(id) or id~=expected or not sameOffer(owner) then return end
+     if passiveWarnedId==id then return true end
+     if not manualOffer(id) then return end
+-    local reason=AT.GetGroupEscortReason(id,read(GetObjectiveText))
++    local reason=warningReason(id,read(GetObjectiveText))
+     local group=grouped()
+     if not sameOffer(owner) then return end
+     -- Advisory is visible in both solo and grouped play, including when
+@@ -246,7 +275,7 @@
+     if not sameOffer(owner) or not manualOffer(id) or not sameOffer(owner) then return end
+     passiveWarnedId=id
+     local text=offerLabel(reason)..": "..title
+-        .. (group==true and ". Make sure your group is ready before accepting." or ". Be ready before accepting.")
++        .. readiness(reason,group)
+     warn(text)
+     return true
+ end
+@@ -407,19 +436,19 @@
+         or type(sender)~="string" or sender=="" or type(title)~="string" or title=="" then return end
+     if type(canaccessvalue)=="function" and (read(canaccessvalue,id)~=true
+         or read(canaccessvalue,sender)~=true or read(canaccessvalue,title)~=true) then return end
+-    local reason=AT.GetGroupEscortReason(id,nil)
++    local reason=warningReason(id,nil)
+     -- The authoritative native group-start event is enough to advise a
+     -- genuinely uncataloged group invitation, but not to claim scripted
+     -- or escort mechanics. A known ordinary catalog identity is never
+     -- upgraded merely because a generic native event row exists.
+-    if not positiveReason(reason) and not (reason=="unclassified" and not known(id) and grouped()==true) then return end
++    if not warningPositive(reason) and not (reason=="unclassified" and not known(id) and grouped()==true) then return end
+     local now=read(GetTime)
+     if inviteReceipt and inviteReceipt.id==id and inviteReceipt.sender==sender
+         and inviteReceipt.title==title and type(now)=="number" and now>=inviteReceipt.time
+         and now-inviteReceipt.time<=1 then return end
+     inviteReceipt=type(now)=="number" and {id=id,sender=sender,title=title,time=now} or nil
+     warn(offerLabel(reason)..": "..cleanTitle(title,id)
+-        ..". Make sure your group is ready before accepting.")
++        ..readiness(reason,true))
+ end
+ 
+ -- Native QUEST_ACCEPTED is the authoritative quest-start receipt, even
+@@ -444,8 +473,8 @@
+ end
+ local function acceptedWarning(r)
+     if not sameAccepted(r) or r.finished then return true end
+-    local reason=AT.GetGroupEscortReason(r.id,nil)
+-    if not positiveReason(reason) then
++    local reason=warningReason(r.id,nil)
++    if not warningPositive(reason) then
+         local held=read(function()return read(r.log.IsOnQuest,r.id)end)
+         if held~=true then return false end
+         local native,complete=nativeObjectiveReason(r.id)
+@@ -456,8 +485,12 @@
+     local title=acceptedTitle(r.id)
+     if not sameAccepted(r) or r.finished then return true end
+     r.finished=true
+-    warn((reason=="escort" and "Escort quest started: " or "Scripted event quest started: ")..title
+-        ..(reason=="escort" and ". Stay with and protect the escort." or ". Stay ready; the scripted event may begin immediately."))
++    if reason=="escort-later" or reason=="event-later" then
++        warn(offerLabel(reason)..": "..title..readiness(reason,false))
++    else
++        warn((reason=="escort" and "Escort quest started: " or "Scripted event quest started: ")..title
++            ..(reason=="escort" and ". Stay with and protect the escort." or ". Stay ready; the scripted event may begin immediately."))
++    end
+     return true
+ end
+ local function startAccepted(id)
+diff --git a/NQT/GatherProfessionReminder.lua b/NQT/GatherProfessionReminder.lua
+new file mode 100644
+--- /dev/null
++++ b/NQT/GatherProfessionReminder.lua
+@@ -0,0 +1,227 @@
++local _, AT = ...
++-- Read-only profession tracking reminder. The player activates tracking
++-- through Blizzard's spellbook/minimap; this module never changes it.
++local HERB, ORE = 2383, 2580
++local watch, panel, slots, activeEvents
++local inWorld, controlLost = true, false
++local retryTicket=0
++local displayedHerb, displayedOre
++local events = {
++    "MINIMAP_UPDATE_TRACKING", "SPELLS_CHANGED", "LEARNED_SPELL_IN_SKILL_LINE",
++    "VARIABLES_LOADED", "CVAR_UPDATE", "GAME_RULES_CHANGED",
++    "SKILL_LINES_CHANGED", "PLAYER_CONTROL_LOST", "PLAYER_CONTROL_GAINED",
++    "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST",
++    "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "ZONE_CHANGED_NEW_AREA",
++}
++local function ordinary(value)
++    if type(issecretvalue)~="function" then return true end
++    local ok,secret=pcall(issecretvalue,value)
++    return ok and secret==false
++end
++local function read(fn,...)
++    if not ordinary(fn) or type(fn)~="function" then return nil,false end
++    local ok,value=pcall(fn,...)
++    if not ok or not ordinary(value) then return nil,false end
++    return value,true
++end
++local function field(t,key)
++    if not ordinary(t) or type(t)~="table" then return nil,false end
++    local ok,value=pcall(function() return t[key] end)
++    if not ok or not ordinary(value) then return nil,false end
++    return value,true
++end
++local function positiveInteger(n)
++    return ordinary(n) and type(n)=="number" and n>0 and n<math.huge and n%1==0
++end
++local function enabled()
++    local db=AT.db
++    local global=field(db,"enabled")
++    local selected=field(db,"gathererFindProfessions")
++    return global==true and selected==true
++end
++local function isKnown(id)
++    local book=C_SpellBook
++    local getKnown=field(book,"IsSpellKnown")
++    local spellBank=field(Enum,"SpellBookSpellBank")
++    local playerBank=field(spellBank,"Player")
++    if type(getKnown)=="function" and ordinary(playerBank) and type(playerBank)=="number" then
++        return read(getKnown,id,playerBank)==true
++    end
++    -- A missing or unavailable native reader never guesses learned state.
++    return false
++end
++local function clear()
++    if panel and (displayedHerb or displayedOre) then panel:Hide() end
++    displayedHerb,displayedOre=nil,nil
++end
++local function ensurePanel()
++    if panel then return end
++    panel=CreateFrame("Frame",nil,UIParent)
++    panel:SetSize(160,66)
++    panel:SetPoint("CENTER",UIParent,"CENTER",0,126)
++    panel:SetFrameStrata("MEDIUM")
++    panel:SetClampedToScreen(true)
++    panel:EnableMouse(false)
++    local bg=panel:CreateTexture(nil,"BACKGROUND")
++    bg:SetAllPoints()
++    bg:SetColorTexture(.055,.042,.025,.83)
++    local heading=panel:CreateFontString(nil,"OVERLAY","GameFontNormalSmall")
++    heading:SetPoint("TOP",panel,"TOP",0,-5)
++    heading:SetText("Enable gathering tracking")
++    heading:SetTextColor(1,.79,.35)
++    slots={}
++    for i,id in ipairs({HERB,ORE}) do
++        local cell=CreateFrame("Frame",nil,panel)
++        cell:SetSize(140,38)
++        cell:EnableMouse(false)
++        local icon=cell:CreateTexture(nil,"ARTWORK")
++        icon:SetSize(34,34)
++        icon:SetPoint("LEFT",cell,"LEFT",7,0)
++        icon:SetTexCoord(.08,.92,.08,.92)
++        local label=cell:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
++        label:SetPoint("LEFT",icon,"RIGHT",6,0)
++        label:SetWidth(92)
++        label:SetJustifyH("LEFT")
++        label:SetText(i==1 and "Find Herbs" or "Find Minerals")
++        slots[id]={cell=cell,icon=icon}
++        cell:Hide()
++    end
++    panel:Hide()
++end
++local function display(herbTexture,oreTexture)
++    if herbTexture==displayedHerb and oreTexture==displayedOre then return end
++    if not herbTexture and not oreTexture then clear();return end
++    ensurePanel()
++    -- A refused native texture assignment must not discard the other
++    -- independently verified reminder. Keep unchanged art untouched.
++    local function accepted(id,texture,previous)
++        if not texture or texture==previous then return texture end
++        local icon=slots[id].icon
++        local result,ok=read(icon.SetTexture,icon,texture)
++        if ok and result==true then return texture end
++        return nil
++    end
++    herbTexture=accepted(HERB,herbTexture,displayedHerb)
++    oreTexture=accepted(ORE,oreTexture,displayedOre)
++    if herbTexture==displayedHerb and oreTexture==displayedOre then return end
++    if not herbTexture and not oreTexture then clear();return end
++    panel:Hide()
++    local both=herbTexture~=nil and oreTexture~=nil
++    panel:SetWidth(both and 306 or 160)
++    for i,id in ipairs({HERB,ORE}) do
++        local texture=id==HERB and herbTexture or id==ORE and oreTexture
++        local slot=slots[id]
++        slot.cell:Hide()
++        if texture then
++            slot.cell:ClearAllPoints()
++            slot.cell:SetPoint("TOP",panel,"TOP",both and (i==1 and -75 or 75) or 0,-22)
++            slot.cell:Show()
++        end
++    end
++    displayedHerb,displayedOre=herbTexture,oreTexture
++    panel:Show()
++end
++local function scan()
++    -- Exact learned spells plus a positive ordinary inactive tracking row.
++    -- Unknown, ambiguous, or incomplete native snapshots do not prompt.
++    local herb,ore=isKnown(HERB),isKnown(ORE)
++    if not herb and not ore then return end
++    local api=C_Minimap
++    local getCount=field(api,"GetNumTrackingTypes")
++    local getInfo=field(api,"GetTrackingInfo")
++    local getFilter=field(api,"GetTrackingFilter")
++    local n=read(getCount)
++    if not positiveInteger(n) or n>128 or type(getInfo)~="function" then return end
++    local ht,ot,ha,oa,hu,ou
++    for i=1,n do
++        local row,ok=read(getInfo,i)
++        if not ok or type(row)~="table" then return end
++        local id,idOK=field(row,"spellID")
++        if not idOK then return end
++        if id==nil and type(getFilter)=="function" then
++            local filter,filterOK=read(getFilter,i)
++            if not filterOK or type(filter)~="table" then return end
++            id,idOK=field(filter,"spellID")
++            if not idOK then return end
++        end
++        if (id==HERB and herb) or (id==ORE and ore) then
++            local active,activeOK=field(row,"active")
++            local texture,textureOK=field(row,"texture")
++            local inactive=activeOK and active==false and textureOK and positiveInteger(texture)
++            if id==HERB then
++                if activeOK and active==true then ha=true
++                elseif inactive then if ht and ht~=texture then hu=true end;ht=texture
++                else hu=true end
++            else
++                if activeOK and active==true then oa=true
++                elseif inactive then if ot and ot~=texture then ou=true end;ot=texture
++                else ou=true end
++            end
++        end
++    end
++    if not rawequal(api,C_Minimap) or not rawequal(getCount,field(api,"GetNumTrackingTypes"))
++        or not rawequal(getInfo,field(api,"GetTrackingInfo")) or not rawequal(getFilter,field(api,"GetTrackingFilter")) then return end
++    if ha or hu then ht=nil end
++    if oa or ou then ot=nil end
++    return ht,ot
++end
++local function trackingAllowed()
++    -- Stock minimap tracking is hidden under this native game rule.
++    local rules=field(Enum,"GameRule")
++    local disabled=field(rules,"IngameTrackingDisabled")
++    local isActive=field(C_GameRules,"IsGameRuleActive")
++    return type(disabled)=="number" and read(isActive,disabled)==false
++end
++local function refresh()
++    if not enabled() or not inWorld or controlLost or read(UnitOnTaxi,"player")~=false
++        or read(UnitIsDeadOrGhost,"player")~=false or not trackingAllowed() then clear();return end
++    local herb,ore=scan()
++    display(herb,ore)
++end
++local function cancelRetry() retryTicket=retryTicket+1 end
++local function taxiRetry()
++    cancelRetry()
++    local ticket=retryTicket
++    local after=field(C_Timer,"After")
++    if type(after)~="function" then return end
++    local function again(left)
++        if left<=0 or ticket~=retryTicket or not enabled() or not inWorld or controlLost then return end
++        pcall(after,.5,function()
++            if ticket~=retryTicket or not enabled() or not inWorld or controlLost then return end
++            refresh()
++            if read(UnitOnTaxi,"player")==true then again(left-1) end
++        end)
++    end
++    if read(UnitOnTaxi,"player")==true then again(3) end
++end
++function AT.RefreshGatherProfessionReminder()
++    if not watch then return end
++    local want=enabled()
++    if want~=activeEvents then
++        if not want then cancelRetry() end
++        activeEvents=want
++        for _,event in ipairs(events) do
++            local fn=want and watch.RegisterEvent or watch.UnregisterEvent
++            pcall(fn,watch,event)
++        end
++    end
++    refresh()
++end
++function AT.InitGatherProfessionReminder()
++    if watch then AT.RefreshGatherProfessionReminder();return end
++    watch=CreateFrame("Frame")
++    watch:RegisterEvent("PLAYER_ENTERING_WORLD")
++    watch:RegisterEvent("PLAYER_LEAVING_WORLD")
++    watch:RegisterEvent("PLAYER_LOGOUT")
++    watch:SetScript("OnEvent",function(_,event,key)
++        -- Match stock tracking wakeups without inspecting CVar values.
++        if event=="CVAR_UPDATE" and (not ordinary(key) or key~="minimapTrackedInfov4") then return end
++        if event=="PLAYER_LEAVING_WORLD" or event=="PLAYER_LOGOUT" then inWorld=false;cancelRetry();clear();return end
++        if event=="PLAYER_ENTERING_WORLD" then inWorld=true;controlLost=false;cancelRetry()
++        elseif event=="PLAYER_CONTROL_LOST" then controlLost=true;cancelRetry()
++        elseif event=="PLAYER_CONTROL_GAINED" then controlLost=false end
++        refresh()
++        if event=="PLAYER_CONTROL_GAINED" then taxiRetry() end
++    end)
++    AT.RefreshGatherProfessionReminder()
++end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,80 +387,1064 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2605
-+## Version: 1.5.2606
+-## Version: 1.5.2606
++## Version: 1.5.2607
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -976,6 +976,24 @@
-     local ok,value=pcall(fn,f)
-     if ok and clean(value) then return value end
- end
-+-- Native SimpleLine inherits SimpleRegion.GetAlpha, not the Frame-only
-+-- GetEffectiveAlpha. An explicitly supplied getter must still return an
-+-- ordinary positive result; never substitute a value for a denied getter.
-+-- On a documented native Line, combine its own alpha with the actual exact
-+-- visible parent Frame effective alpha. No inferred transparency or writes.
-+function stockChartInk.lineEffectiveAlpha(r,layer)
-+    local alpha=stockChartInk.scalar(r.GetAlpha,r)
-+    if not finite(alpha) or alpha<=0 or not stockChartInk.receipt(r.GetParent,r,layer) then return end
-+    if not stockChartInk.receipt(layer.IsVisible,layer,true) then return end
-+    local parentAlpha=stockChartInk.scalar(layer.GetEffectiveAlpha,layer)
-+    if not finite(parentAlpha) or parentAlpha<=0 then return end
-+    local getter=r.GetEffectiveAlpha
-+    if not clean(getter) then return end
-+    local effective=alpha*parentAlpha
-+    if getter~=nil then effective=stockChartInk.scalar(getter,r) end
-+    if finite(effective) and effective>0
-+        and stockChartInk.receipt(r.GetParent,r,layer) then return effective end
+@@ -105,6 +105,7 @@
+ PetBar.lua
+ VendorIcons.lua
+ Gatherer.lua
++GatherProfessionReminder.lua
+ GatherRouteOverlays.lua
+ FriendlyDisplay.lua
+ SmartBuff.lua
+diff --git a/NQT/Options.lua b/NQT/Options.lua
+--- a/NQT/Options.lua
++++ b/NQT/Options.lua
+@@ -162,6 +162,7 @@
+     -- settings refresh reports a client error.
+     if AT.RefreshKillToLevel then AT.RefreshKillToLevel() end
+     if AT.RefreshGatherer then AT.RefreshGatherer() end
++    if AT.RefreshGatherProfessionReminder then AT.RefreshGatherProfessionReminder() end
+     if AT.RefreshGathererRouteOverlays then AT.RefreshGathererRouteOverlays() end
+     if AT.RefreshEscortConfirm then AT.RefreshEscortConfirm() end
+     if AT.CancelTrainerRankPrompt and not AT.db.enabled then AT.CancelTrainerRankPrompt() end
+@@ -610,7 +611,7 @@
+         "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor and friendly player nameplates.","Item locks and gear item levels.","Find solo players in WoW Forever\'s Group Finder.","Choose nearby gathering-object markers."}
+     local pages,tabs,containers,pageLayouts,pageHeights,pageReveals={},{},{},{},{},{}
+     local search,navigateClass
+-    local contentHeights={850,623,355,443,416,515,511,224,308,610}
++    local contentHeights={850,623,355,443,416,515,511,224,308,706}
+     local function showPage(which)
+         if search then search:Navigation() end
+         for i,container in ipairs(containers) do
+@@ -674,6 +675,7 @@
+     settingsCard(gather,"Live Preview",12,-304,273,182)
+     settingsCard(gather,"Object Filters",295,-304,267,182)
+     settingsCard(gather,"How It Works",12,-494,550,100)
++    settingsCard(gather,"Profession Tracking",12,-602,550,94)
+     local function option(page, key, label, y, hint, x, width, card)
+         local check = CreateFrame("CheckButton", nil, card or page, "UICheckButtonTemplate")
+         if card then check:SetPoint("TOPLEFT",page,"TOPLEFT",x or 14,controlY(y))
+@@ -738,6 +740,10 @@
+             end
+             if key=="groupEscortConfirm" then
+                 if AT.RefreshEscortConfirm then AT.RefreshEscortConfirm() end
++                refreshPanel();return
++            end
++            if key=="gathererFindProfessions" then
++                if AT.RefreshGatherProfessionReminder then AT.RefreshGatherProfessionReminder() end
+                 refreshPanel();return
+             end
+             if key=="gathererRouteOverlays" then
+@@ -1371,6 +1377,9 @@
+     makeText(gather,"GameFontHighlightSmall",-383,"One native Interact target at a time, within about 15 yards.")
+     makeText(gather,"GameFontDisableSmall",-405,"Does not gather automatically or draw over NPCs.")
+     makeText(gather,"GameFontDisableSmall",-427,"If Lueur is loaded, Gatherer uses the existing feed; both effects may appear.")
++    option(gather,"gathererFindProfessions","Find Gather Professions",-475,
++        "Show a reminder near the character for learned Find Herbs or Find Minerals tracking that is off. Turn tracking on manually. Off by default.",19,510)
++    makeText(gather,"GameFontDisableSmall",-508,"Shows only inactive learned tracking. Never changes your tracking selection.")
+     makeText(finder,"GameFontHighlightSmall",-26,"Turn LFG filters on or off in General.")
+     setupButton(finder,"Open Dungeon Finder Filters",226,22,-63,function()
+         if AT.OpenDungeonFinderTools then AT.OpenDungeonFinderTools() end
+diff --git a/NQT/QuestHUD.lua b/NQT/QuestHUD.lua
+--- a/NQT/QuestHUD.lua
++++ b/NQT/QuestHUD.lua
+@@ -558,7 +558,100 @@
+     [4184]={map=1453,npc=1748,access=1,faction="Alliance",supplemental=true}, -- delivery
+     [4185]={map=1453,npc=1748,access=1,faction="Alliance",supplemental=true}, -- dialogue and hand-in in the same zone
+ }
+-function lifecycle.verifiedDisplayDestination(row,target,x,y,legacyView)
++-- Exact Riverglades current-objective display reconciliation (71619).
++-- The authored area 16591 and map 2548 are different ID namespaces.
++-- Catalog, giver, and observed objective records agree; a conflicting
++-- native global waypoint can be a stale cross-chart result. This helper
++-- only supplies display membership/wording. Never rewrite targetMap,
++-- native waypoint coordinates, routing ownership, or ready/hand-in stages.
++lifecycle.rivergladesWorkIDs={[93786]=true,[93787]=true,[93788]=true,[95121]=true,
++    [95951]=true,[96104]=true,[96107]=true,[96067]=true}
++function lifecycle.verifiedRivergladesWork(row,target,x,y,legacyView,localPOI)
++    if legacyView or not lifecycle.rivergladesWorkIDs[row.id] or row.failed or row.partyOnly
++        or row.dungeon or row.complete or row.destination==2548 or Q~=C_QuestLog or M~=C_Map then return end
++    local version,build=call(GetBuildInfo)
++    if not is(version,"string") or version~="1.60.1" or not (is(build,"number") and build==71619 or is(build,"string") and build=="71619") then return end
++    local side=call(UnitFactionGroup,"player")
++    local faction=is(side,"string") and (side=="Alliance" and 1 or side=="Horde" and 2)
++    local function heldWork()
++        local held,ready=call(Q.IsOnQuest,row.id),call(Q.ReadyForTurnIn,row.id)
++        return is(held,"boolean") and held==true and is(ready,"boolean") and ready==false
++    end
++    if not faction or not heldWork() then return end
++    local info=call(M and M.GetMapInfo,2548)
++    if field(info,"mapID")~=2548 or field(info,"mapType")~=3 or field(info,"parentMapID")~=1415 then return end
++    local definition=field(AT.ForeverLevelGuideQuests,row.id)
++    if not is(definition,"table") or field(definition,3)~=16591 or field(definition,9)~=row.title then return end
++    local givers=field(AT.LevelGuideQuestGivers,row.id)
++    if not is(givers,"table") or #givers~=1 then return end
++    local giver=field(givers,1)
++    if field(giver,1)~=2548 or not (field(giver,4)==0 or field(giver,4)==faction)
++        or not id(field(giver,5)) then return end
++    -- Sleebo's event has no authored objective-location tuple. Only an
++    -- explicit current, local, in-progress native POI proves its display.
++    if row.id==96067 then
++        local localMap=field(localPOI,"uiMapID") or field(localPOI,"mapID")
++        local got,transition,start,ui,legacy=pcall(function()return localPOI.isMapTransition,localPOI.isQuestStart,localPOI.uiMapID,localPOI.mapID end)
++        local localPoint=field(localPOI,"questID")==row.id and localMap==2548 and field(localPOI,"inProgress")==true
++            and got and ordinary(transition) and ordinary(start) and ordinary(ui) and ordinary(legacy)
++            and (transition==nil or transition==false) and (start==nil or start==false)
++            and outdoorPointInZone(localMap,field(localPOI,"x"),field(localPOI,"y"),2548)
++        if not localPoint then
++            local ux,uy=call(Q.GetNextWaypointForMap,row.id,2548)
++            local nativeMap=call(Q.GetQuestUiMapID,row.id,false)
++            localPoint=id(nativeMap) and nativeMap==2548 and outdoorPointInZone(2548,ux,uy,2548)
++        end
++        local currentSide=call(UnitFactionGroup,"player")
++        if localPoint and Q==C_QuestLog and M==C_Map and heldWork()
++            and is(currentSide,"string") and currentSide==side then return 2548 end
++        return
++    end
++    local authored=field(definition,10)
++    local refs=field(field(AT.NQTDB,"ObjectiveSpots"),row.id)
++    local live=call(Q.GetQuestObjectives,row.id)
++    if not (is(authored,"table") and #authored>0 and #authored<=8 and is(refs,"table")
++        and is(live,"table") and #live==#authored and type(AT.GetObservedQuestObjectiveSpots)=="function") then return end
++    -- Require every authored objective's actual reference, not its area
++    -- label alone. All recorded points must be on this exact chart.
++    local kinds={[1]="monster",[2]="item"}
++    for i,tuple in ipairs(authored) do
++        local ref=field(refs,i)
++        local kind=kinds[field(tuple,1)]
++        if not kind or field(ref,1)~=kind or field(ref,2)~=field(tuple,2) or field(ref,3)~=field(tuple,3) then return end
++        local points=field(ref,4)
++        if not is(points,"table") or #points==0 then return end
++        for _,p in ipairs(points) do
++            local px,py=field(p,2),field(p,3)
++            if field(p,1)~=2548 or not is(px,"number") or not is(py,"number")
++                or not (px>=0 and px<=1 and py>=0 and py<=1) or px==0 and py==0 then return end
++        end
++    end
++    for k in pairs(refs) do if not id(k) or k>#authored then return end end
++    local pending=false
++    for _,o in ipairs(live) do
++        local done,need,finished=field(o,"numFulfilled"),field(o,"numRequired"),field(o,"finished")
++        if not is(done,"number") or not id(need) or done<0 or done>need or done%1~=0
++            or not is(finished,"boolean") or finished~=(done==need) then return end
++        if not finished then pending=true end
++    end
++    if not pending then return end
++    for k in pairs(live) do if not id(k) or k>#authored then return end end
++    -- The existing identity matcher handles exact item/NPC IDs and its
++    -- verified English identity resolver, never matching a count alone.
++    local points,off,matched=call(AT.GetObservedQuestObjectiveSpots,row.id,2548,true,true,true,live,true)
++    if not (is(points,"table") and #points>0 and is(off,"table") and #off==0 and is(matched,"table")) then return end
++    for i=1,#live do
++        local m=field(matched,i)
++        if not is(m,"table") or #m==0 then return end
++        for _,p in ipairs(m) do if field(p,1)~=2548 then return end end
++    end
++    local currentSide=call(UnitFactionGroup,"player")
++    if Q==C_QuestLog and M==C_Map and heldWork()
++        and is(currentSide,"string") and currentSide==side then return 2548 end
 +end
- function stockChartInk.movable(f,host)
-     local scalar=stockChartInk.scalar
-     if f.IsForbidden and scalar(f.IsForbidden,f)~=false then return false end
-@@ -2745,13 +2763,20 @@
-                 and r.nqtScale==bank.nativeClipScale and type(r.GetStartPoint)=="function" and type(r.GetEndPoint)=="function") then return end
-             local a=call(r.GetAlpha,r)
-             local width=call(r.GetThickness,r)
-+            local getter=r.GetVertexColor
-+            if not clean(getter) or type(getter)~="function" then return end
-             local known,vertex=call(AT.ReadRouteLineVertexAlpha,r)
-+            -- SimpleRegion.GetVertexColor documents MayReturnNothing. An
-+            -- ordinary no-value from this actual reader does not contradict
-+            -- our exact previously painted body. A known zero, denied or
-+            -- opaque read still cannot authorize reopening; actual visible
-+            -- parent and local alpha are checked after the layer reveal.
-             if not (finite(a) and a>0 and finite(width) and math.abs(width*r.nqtScale-1.65)<=.0001
--                and known and finite(vertex) and vertex>0
-+                and known and (vertex==nil or finite(vertex) and vertex>0)
-                 and pcall(stockChartInk.endpoint,r,"GetStartPoint","TOPLEFT",host,r.nqtX,r.nqtY)
-                 and pcall(stockChartInk.endpoint,r,"GetEndPoint","TOPLEFT",host,r.nqtEndX,r.nqtEndY)) then return end
-             if visible then
--                local alpha,scale=call(r.GetEffectiveAlpha,r),call(r.GetEffectiveScale,r)
-+                local alpha,scale=stockChartInk.lineEffectiveAlpha(r,layer),call(r.GetEffectiveScale,r)
-                 if call(r.IsVisible,r)~=true or not finite(alpha) or alpha<=0 or not finite(scale) or scale<=0 then return end
-             end
-             n=n+1
-@@ -6193,7 +6218,7 @@
-                         and type(privatePair)=="function" and call(privatePair)==true
++function lifecycle.verifiedDisplayDestination(row,target,x,y,legacyView,localPOI)
++    local localWork=lifecycle.verifiedRivergladesWork(row,target,x,y,legacyView,localPOI)
++    if localWork then row.nativeDestination=row.destination;return localWork end
+     local stage=lifecycle.verifiedDisplayStages[row.id]
+     if not stage or row.failed or row.partyOnly or row.dungeon then return end
+     local version,build=call(GetBuildInfo)
+@@ -858,7 +951,7 @@
+                     row.dungeons=memberships or {instance}
+                     for _,name in ipairs(row.dungeons) do associateDungeon(name,row) end
                  end
-                 if not stockChartInk.restorePrivateBody(r,host,layer,current) then return false end
--                local effective,scale=call(r.GetEffectiveAlpha,r),call(r.GetEffectiveScale,r)
-+                local effective,scale=stockChartInk.lineEffectiveAlpha(r,layer),call(r.GetEffectiveScale,r)
-                 if not (finite(effective) and effective>0 and finite(scale) and scale>0) then return false end
+-                row.verifiedDisplayDestination=lifecycle.verifiedDisplayDestination(row,target,targetX,targetY,legacyView)
++                row.verifiedDisplayDestination=lifecycle.verifiedDisplayDestination(row,target,targetX,targetY,legacyView,poi[qid])
+                 if row.verifiedDisplayDestination then row.destination=row.verifiedDisplayDestination end
+                 local accepted=origins[qid]
+                 local origin=not id(accepted) and bundledOrigin(qid)
+diff --git a/NQT/QuestMenu.lua b/NQT/QuestMenu.lua
+--- a/NQT/QuestMenu.lua
++++ b/NQT/QuestMenu.lua
+@@ -1019,8 +1019,107 @@
+ -- This is NQT-owned artwork, never a stock POI, native pin, or click target.
+ do
+     local canvas,frame,markers,lastPaint,activeChart
+-    local activeView
+-    local banks={}
++    local activeView,activeMap,activeParent,activeSettings,activeCharacter,activeAPI,activeAddon,activeWise
++    local banks=setmetatable({}, {__mode="k"})
++    local function probe(o,key)
++        if not readable(o) then return "opaque" end
++        if o==nil then return "gap" end
++        local ok,fn=pcall(function()return o[key]end)
++        if not ok then return "gap" end
++        if not readable(fn) then return "opaque" end
++        if type(fn)~="function" then return "gap" end
++        local success,v=pcall(fn,o)
++        if not success then return "gap" end
++        if not readable(v) then return "opaque" end
++        if v==nil then return "gap" end
++        return "known",v
++    end
++    local function accessible(f)
++        return readable(f) and f and invoke(f,"IsForbidden")==false and invoke(f,"CanBeAccessedInContext")==true
++            and invoke(f,"IsAnchoringRestricted")==false and invoke(f,"IsProtected")==false
++    end
++    local function owns(f,host)
++        return accessible(f) and readable(host) and host and invoke(f,"GetParent")==host
++    end
++    local function visibleAlpha(f)
++        local a=invoke(f,"GetEffectiveAlpha")
++        return type(a)=="number" and a==a and a>0 and a<=1 and invoke(f,"IsVisible")==true
++    end
++    local function compatible(v,kind,wanted)
++        return kind=="gap" or kind=="known" and v==wanted
++    end
++    local function combatClear()
++        if not InCombatLockdown then return true end
++        local ok,v=pcall(InCombatLockdown)
++        return ok and readable(v) and v==false
++    end
++    local function tuple(o,key,...)
++        if not readable(o) or o==nil then return "opaque" end
++        local ok,fn=pcall(function()return o[key]end)
++        if not ok then return "gap" end
++        if not readable(fn) then return "opaque" end
++        if type(fn)~="function" then return "gap" end
++        local got,a,b,c,d,e=pcall(fn,...)
++        if not got then return "gap" end
++        if not (readable(a) and readable(b) and readable(c) and readable(d) and readable(e)) then return "opaque" end
++        if a==nil then return "gap" end
++        return "known",a,b,c,d,e
++    end
++    local function viewRaw(view,allowGap)
++        local function same(k,v,expected)
++            return k=="known" and v==expected or allowGap and k=="gap"
++        end
++        local k,mode=tuple(view.api,"Showing")
++        if not same(k,mode,view.kind) then return false end
++        local m,mod=tuple(view.addon,"GetModule",view.addon,"worldmap",true)
++        if not same(m,mod,view.mod) then return false end
++        if view.kind=="pad" then
++            local a,host,chart=tuple(view.api,"GetPadMap")
++            return same(a,host,view.host) and (a=="gap" or chart==view.projectChart or allowGap and chart==nil)
++        end
++        local a,own=tuple(view.mod,"OwnViewOn")
++        if not same(a,own,view.own) then return false end
++        if view.own then
++            local b,host=tuple(view.mod,"OwnCanvas")
++            return same(b,host,view.host)
++        end
++        local b,host=probe(view.map,"GetCanvas")
++        return same(b,host,view.host)
++    end
++    local function keepFront(allowHidden)
++        -- Retain old pixels only on the same independently visible owned
++        -- surface. Missing ordinary readback is not permission to repaint.
++        if not (frame and activeMap and activeChart and WorldMapFrame==activeMap
++            and AT.db==activeSettings and AT.char==activeCharacter and questMenusEnabled()
++            and readable(OpenMapAPI) and readable(OpenMap) and readable(MapWiseAPI)
++            and OpenMapAPI==activeAPI and OpenMap==activeAddon and MapWiseAPI==activeWise
++            and invoke(activeMap,"IsShown")==true and invoke(activeMap,"IsVisible")==true
++            and owns(frame,canvas) and accessible(canvas) and visibleAlpha(canvas)
++            and (visibleAlpha(frame) or allowHidden and invoke(frame,"IsShown")==false)
++            and invoke(canvas,"GetParent")==activeParent and combatClear()) then return false end
++        local state,id=probe(activeMap,"GetMapID")
++        if not compatible(id,state,activeChart) then return false end
++        if activeView then
++            if not viewRaw(activeView,true) or not (accessible(activeView.port) and invoke(canvas,"GetParent")==activeView.port
++                and invoke(activeView.port,"GetParent")==activeView.portParent and visibleAlpha(activeView.port)) then return false end
++            local surf=AT.GetNQTVisibleWorldMapSurface
++            if not readable(surf) or type(surf)~="function" then return false end
++            if state=="known" then
++                local got,host,port,kind,provider,_,__,projectChart=pcall(surf,activeMap,id)
++                if got then
++                    if not (readable(host) and readable(port) and readable(kind)
++                        and readable(provider) and readable(projectChart)) then return false end
++                    if host~=nil and host~=canvas or port~=nil and port~=activeView.port
++                        or kind~=nil and kind~=activeView.kind or provider~=nil and provider~=activeView.api
++                        or projectChart~=nil and projectChart~=activeView.projectChart then return false end
++                end
++            end
++            return readFrame(activeAPI,"WorldFromMap")==activeView.forward
++                and readFrame(activeAPI,"MapFromWorld")==activeView.inverse
++        end
++        local k,host=probe(activeMap,"GetCanvas")
++        return compatible(host,k,canvas)
++    end
+     local function pointReadModule(mod,key)
+         local fn=readFrame(mod,key)
+         if type(fn)=="function" then
+@@ -1030,6 +1129,95 @@
+     end
+     local function number(v)
+         return readable(v) and type(v)=="number" and v==v and math.abs(v)<math.huge
++    end
++    -- Native SimpleScriptRegionResizing:GetNumPoints/GetPoint are
++    -- available on these owned Frames/Textures/FontStrings. A shown region
++    -- with no anchor is not a painted marker (nor is IsShown a rect proof).
++    local function readAnchor(r,i)
++        local ok,fn=pcall(function()return r.GetPoint end)
++        if not ok or not readable(fn) or type(fn)~="function" then return end
++        local got,a,p,b,u,v=pcall(fn,r,i)
++        if not (got and readable(a) and readable(p) and readable(b) and number(u) and number(v)
++            and type(a)=="string" and p~=nil and type(b)=="string") then return end
++        return a,p,b,u,v
++    end
++    local function anchor(r,i,parent,point,relative,x,y)
++        local a,p,b,u,v=readAnchor(r,i)
++        return a~=nil and p==parent and a==point and b==relative and math.abs(u-x)<.001 and math.abs(v-y)<.001
++    end
++    local function bounds(r,parent,inset)
++        local count=invoke(r,"GetNumPoints")
++        if not number(count) or count<0 or count%1~=0 then return end
++        if count~=2 then return false end
++        local a,p,b,u,v=readAnchor(r,1)
++        local A,P,B,U,V=readAnchor(r,2)
++        if not a or not A then return end -- never repair an unknown/opaque anchor
++        local function corner(point,relative,x,y,expected,dx,dy)
++            return point==expected and relative==expected and math.abs(x-dx)<.001 and math.abs(y-dy)<.001
++        end
++        return p==parent and P==parent and
++            (corner(a,b,u,v,"TOPLEFT",inset,-inset) and corner(A,B,U,V,"BOTTOMRIGHT",-inset,inset)
++            or corner(A,B,U,V,"TOPLEFT",inset,-inset) and corner(a,b,u,v,"BOTTOMRIGHT",-inset,inset))
++    end
++    local function ensureBounds(r,parent,inset)
++        if not owns(r,parent) then return false end
++        local old=bounds(r,parent,inset)
++        if old==true then return true end
++        if old~=false then return false end
++        -- Only a hidden draft is repaired. A silently refused first-time
++        -- SetAllPoints/SetPoint must not poison this reusable bank forever.
++        local ok=pcall(function()
++            r:ClearAllPoints()
++            if inset==0 then r:SetAllPoints(parent)
++            else
++                r:SetPoint("TOPLEFT",parent,"TOPLEFT",inset,-inset)
++                r:SetPoint("BOTTOMRIGHT",parent,"BOTTOMRIGHT",-inset,inset)
++            end
++        end)
++        return ok and owns(r,parent) and bounds(r,parent,inset)
++    end
++    local function regionShown(r,parent,visible)
++        -- Texture/FontString are SimpleRegion, not Frame. Their own alpha
++        -- plus the exact positive parent Frame proves effective visibility.
++        if not (owns(r,parent) and invoke(r,"IsShown")==true) then return false end
++        local alpha=invoke(r,"GetAlpha")
++        if not number(alpha) or alpha<=0 or alpha>1 then return false end
++        if visible and (invoke(r,"IsVisible")~=true or invoke(r,"IsRectValid")~=true or not visibleAlpha(parent)) then return false end
++        return true
++    end
++    local function textureShown(r,parent,visible,ring)
++        if not regionShown(r,parent,visible) then return false end
++        -- GetVertexColor can ordinarily return no values on this API.
++        -- Known transparent, opaque, refused or malformed reads do not
++        -- establish complete newly painted art.
++        local ok,read=pcall(function()return r.GetVertexColor end)
++        if not ok or not readable(read) or type(read)~="function" then return false end
++        local got,a,b,c,d=pcall(read,r)
++        if not (got and readable(a) and readable(b) and readable(c) and readable(d)) then return false end
++        if a~=nil or b~=nil or c~=nil or d~=nil then
++            if not (number(a) and number(b) and number(c) and number(d) and d>0 and d<=1) then return false end
++        end
++        if ring then
++            local texture=invoke(r,"GetTexture")
++            if not (number(texture) and texture>0 or type(texture)=="string" and texture~="") then return false end
++        end
++        return true
++    end
++    local function completeMarker(v,p,visible)
++        if not v or not regionShown(v.caption,v.frame,visible) or invoke(v.caption,"GetText")~=p.label
++            or invoke(v.caption,"GetNumPoints")~=1
++            or not anchor(v.caption,1,v.frame,v.captionPoint,v.captionRelative,v.captionX,v.captionY) then return false end
++        local read=readFrame(v.caption,"GetTextColor")
++        if type(read)~="function" then return false end
++        local ok,r,g,b,a=pcall(read,v.caption)
++        if not (ok and number(r) and number(g) and number(b) and number(a) and a>0 and a<=1) then return false end
++        if p.kind=="trigger" then
++            return textureShown(v.ring,v.frame,visible,true) and bounds(v.ring,v.frame,0)
++                and invoke(v.edge,"IsShown")==false and invoke(v.dot,"IsShown")==false
++        end
++        return textureShown(v.edge,v.frame,visible,false) and bounds(v.edge,v.frame,0)
++            and textureShown(v.dot,v.frame,visible,false) and bounds(v.dot,v.frame,2)
++            and (not v.ring or invoke(v.ring,"IsShown")==false)
+     end
+     local function worldModule()
+         local fn=readFrame(OpenMap,"GetModule")
+@@ -1048,12 +1236,21 @@
+             or not number(top) or top<0 or top>=9990 then return end
+         local forward,inverse=readFrame(api,"WorldFromMap"),readFrame(api,"MapFromWorld")
+         if type(forward)~="function" or kind=="stitched" and type(inverse)~="function" then return end
+-        return {api=api,addon=OpenMap,mod=mod,map=map,chart=chart,host=host,port=port,kind=kind,
++        local own=false
++        if kind=="stitched" then
++            local state,owned=tuple(mod,"OwnViewOn")
++            if state~="known" or type(owned)~="boolean" then return end
++            own=owned
++        end
++        local portParent=invoke(port,"GetParent")
++        if not portParent or invoke(host,"GetParent")~=port then return end
++        local view={api=api,addon=OpenMap,mod=mod,map=map,chart=chart,host=host,port=port,portParent=portParent,kind=kind,own=own,
+             projectChart=projectChart,forward=forward,inverse=inverse,top=top,pinLevel=pinLevel,strata=strata}
++        if viewRaw(view,false) then return view end
+     end
+     local function sameView(view)
+         if not (view and rawequal(view.addon,OpenMap) and rawequal(view.map,WorldMapFrame)
+-            and invoke(view.map,"GetMapID")==view.chart) then return false end
++            and invoke(view.map,"GetMapID")==view.chart and viewRaw(view,false)) then return false end
+         local live=stitchedView(view.api,view.mod,view.map,view.chart)
+         -- The shared host projection is in normalized map coordinates, so
+         -- panning and zooming do not revoke identical marker positions.
+@@ -1104,8 +1301,13 @@
+     end
+     local charts={[1411]=true,[1412]=true,[1413]=true,[1417]=true,[1421]=true,[1424]=true,[1426]=true,[1432]=true,[1433]=true,[1436]=true,[1437]=true,[1439]=true,[1440]=true,[1450]=true,[1453]=true,[1454]=true,[1458]=true,[2521]=true}
+     function AT.HideTrialLakeMapMarkers()
+-        lastPaint,activeChart,activeView=nil,nil,nil
+-        if frame and invoke(frame,"IsShown")~=false then pcall(frame.Hide,frame) end
++        lastPaint,activeChart,activeView,activeMap,activeParent=nil,nil,nil,nil,nil
++        activeSettings,activeCharacter,activeAPI,activeAddon,activeWise=nil,nil,nil,nil,nil
++        if frame and invoke(frame,"IsShown")~=false and owns(frame,canvas) then pcall(frame.Hide,frame) end
++        frame,canvas,markers=nil,nil,nil
++    end
++    local function defer()
++        if not keepFront() then AT.HideTrialLakeMapMarkers() end
+     end
+     local function pointRead(fn,...)
+         if type(fn)~="function" then return end
+@@ -1117,23 +1319,23 @@
+         return readable(api) and readable(addon) and readable(wise)
+             and api==nil and addon==nil and wise==nil
+     end
+-    function AT.RefreshTrialLakeMapMarkers()
++    local function refreshTrialLakeMapMarkers()
+         local map=WorldMapFrame
+         local chart=invoke(map,"GetMapID")
+         if not questMenusEnabled() or not map or invoke(map,"IsShown")~=true
+-            or not validID(chart)
+             or type(AT.GetClassRiteMapMarkers)~="function"
+-            or (InCombatLockdown and pointRead(InCombatLockdown)~=false) then AT.HideTrialLakeMapMarkers();return end
++            or not combatClear() then AT.HideTrialLakeMapMarkers();return end
++        if not validID(chart) then defer();return end
+         local points,view
+         local api=OpenMapAPI
+         if not readable(api) then AT.HideTrialLakeMapMarkers();return end
+         if type(api)=="table" and type(readFrame(api,"Showing"))=="function" then
+             local ok,showing=pcall(readFrame(api,"Showing"))
+-            if not ok or not readable(showing) then AT.HideTrialLakeMapMarkers();return end
++            if not ok or not readable(showing) or showing==nil then defer();return end
+             if showing~="pad" and showing~="stitched" and invoke(api,"IsStitched")==true then AT.HideTrialLakeMapMarkers();return end
+             if showing=="stitched" or showing=="pad" then
+                 points,view=projectApproaches(api,map,chart)
+-                if not points then AT.HideTrialLakeMapMarkers();return end
++                if not points then defer();return end
              end
-             if not stockChartInk.movable(r,layer) then return false end
-@@ -6385,7 +6410,7 @@
-     local used=0
-     for _,r in ipairs(bank) do
-         if r.nqtShown then
--            local width,alpha,scale=call(r.GetThickness,r),call(r.GetEffectiveAlpha,r),call(r.GetEffectiveScale,r)
-+            local width,alpha,scale=call(r.GetThickness,r),stockChartInk.lineEffectiveAlpha(r,layer),call(r.GetEffectiveScale,r)
-             local known,vertex=call(AT.ReadRouteLineVertexAlpha,r)
-             if not (stockChartInk.movable(r,layer) and finite(width) and finite(r.nqtScale)
-                 and math.abs(width*r.nqtScale-1.65)<=.0001 and finite(alpha) and alpha>0
+         end
+         local mapWiseUI=readFrame(readFrame(MapWiseAPI,"UI"),"frame")
+@@ -1152,22 +1354,25 @@
+         if overview and (not stockOverview() or WorldMapFrame~=map or invoke(map,"GetMapID")~=chart
+             or invoke(host,"IsForbidden")~=false or invoke(host,"CanBeAccessedInContext")~=true
+             or invoke(host,"IsProtected")~=false or invoke(host,"IsAnchoringRestricted")~=false
+-            or invoke(host,"IsVisible")~=true) then AT.HideTrialLakeMapMarkers();return end
++            or invoke(host,"IsVisible")~=true) then defer();return end
+         if view and (invoke(host,"IsForbidden")~=false or invoke(host,"CanBeAccessedInContext")~=true
+             or invoke(host,"IsProtected")~=false or invoke(host,"IsAnchoringRestricted")~=false
+-            or invoke(host,"IsVisible")~=true or not sameView(view)) then AT.HideTrialLakeMapMarkers();return end
+-        local w,h=invoke(host,"GetWidth"),invoke(host,"GetHeight")
++            or invoke(host,"IsVisible")~=true or not sameView(view)) then defer();return end
++        local wState,w=probe(host,"GetWidth")
++        local hState,h=probe(host,"GetHeight")
++        if wState=="opaque" or hState=="opaque" then AT.HideTrialLakeMapMarkers();return end
+         if not host or invoke(host,"IsForbidden")==true or invoke(host,"CanBeAccessedInContext")==false
+             or invoke(host,"IsAnchoringRestricted")==true
+             or type(w)~="number" or type(h)~="number" or w<=0 or h<=0 or w~=w or h~=h
+-            or w==math.huge or h==math.huge then AT.HideTrialLakeMapMarkers();return end
++            or w==math.huge or h==math.huge then defer();return end
++        local vp,l,b,r,t
+         if view then
+-            local vp=AT.GetNQTVisibleWorldMapViewport
+-            local ok,l,b,r,t
++            vp=AT.GetNQTVisibleWorldMapViewport
++            local ok
+             if type(vp)=="function" then ok,l,b,r,t=pcall(vp,host,view.port,w,h,view.kind) end
++            if not (readable(l) and readable(b) and readable(r) and readable(t)) then AT.HideTrialLakeMapMarkers();return end
+             if not (ok and number(l) and number(b) and number(r) and number(t)) then
+-                if activeView and activeChart==chart and sameView(activeView) then return end
+-                AT.HideTrialLakeMapMarkers();return
++                defer();return
+             end
+             local visible={}
+             for _,p in ipairs(points) do
+@@ -1177,53 +1382,91 @@
+             points=visible
+             if #points==0 then AT.HideTrialLakeMapMarkers();return end
+         end
+-        if host~=canvas or not frame then
+-            AT.HideTrialLakeMapMarkers()
+-            local saved=banks[host]
+-            if saved then
+-                canvas,frame,markers=host,saved.frame,saved.markers
+-                lastPaint=nil
+-            else
++        local prior,priorHost=frame,canvas
++        if prior and not keepFront() then AT.HideTrialLakeMapMarkers();prior,priorHost=nil,nil end
++        local hostParent=invoke(host,"GetParent")
++        if not hostParent or not readable(hostParent) or invoke(host,"IsForbidden")~=false
++            or invoke(host,"CanBeAccessedInContext")~=true or invoke(host,"IsAnchoringRestricted")~=false
++            or invoke(host,"IsProtected")~=false or not visibleAlpha(host) then defer();return end
++        local settings,character,apiOwner,addonOwner,wiseOwner=AT.db,AT.char,OpenMapAPI,OpenMap,MapWiseAPI
++        local function current()
++            if view then
++                if not (type(vp)=="function" and vp==AT.GetNQTVisibleWorldMapViewport and accessible(view.port)
++                    and invoke(host,"GetParent")==view.port and invoke(view.port,"GetParent")==view.portParent) then return false end
++                local ok,L,B,R,T=pcall(vp,host,view.port,w,h,view.kind)
++                if not (ok and number(L) and number(B) and number(R) and number(T) and L==l and B==b and R==r and T==t) then return false end
++            end
++            return WorldMapFrame==map and AT.db==settings and AT.char==character and questMenusEnabled()
++                and readable(OpenMapAPI) and readable(OpenMap) and readable(MapWiseAPI)
++                and OpenMapAPI==apiOwner and OpenMap==addonOwner and MapWiseAPI==wiseOwner
++                and combatClear() and invoke(map,"IsShown")==true
++                and invoke(map,"GetMapID")==chart and invoke(host,"GetParent")==hostParent
++                and visibleAlpha(host) and invoke(host,"GetWidth")==w and invoke(host,"GetHeight")==h
++                and (view and sameView(view) or not view and invoke(map,"GetCanvas")==host)
++        end
++        local signature={tostring(chart),tostring(w),tostring(h),view and tostring(view.top) or "stock"}
++        for _,p in ipairs(points)do signature[#signature+1]=p.kind..":"..p.x..":"..p.y..":"..p.label..":"..tostring(p.rx)..":"..tostring(p.ry) end
++        signature=table.concat(signature,"|")
++        local function layerStyle(layer)
++            local level=invoke(host,"GetFrameLevel")
++            if number(level) then
++                local top=math.min(9900,math.max(level+16,view and view.top+2 or 0,view and number(view.pinLevel) and view.pinLevel-1 or 0))
++                if invoke(layer,"GetFrameLevel")~=top then layer:SetFrameLevel(top) end
++                if invoke(layer,"GetFrameLevel")~=top then return false end
++            end
++            if view and type(view.strata)=="string" and type(readFrame(layer,"SetFrameStrata"))=="function" then
++                if invoke(layer,"GetFrameStrata")~=view.strata then layer:SetFrameStrata(view.strata) end
++                if invoke(layer,"GetFrameStrata")~=view.strata then return false end
++            end
++            return true
++        end
++        if prior and priorHost==host and lastPaint==signature and invoke(prior,"IsShown")==true then
++            if current() and owns(prior,host) then pcall(layerStyle,prior) end
++            return
++        end
++        local hostBanks=banks[host]
++        if not hostBanks then hostBanks={};banks[host]=hostBanks end
++        local draft
++        for _,bank in ipairs(hostBanks) do
++            if bank.frame~=prior and owns(bank.frame,host) and invoke(bank.frame,"IsShown")==false then draft=bank;break end
++        end
++        if not draft then
++            if #hostBanks>=2 then return end
+             local f
+             local ok=pcall(function()
+                 f=CreateFrame("Frame",nil,host)
+                 f:Hide();f:SetAllPoints(host);f:EnableMouse(false)
+-                -- Reject a changed chart immediately, not on the next
+-                -- 0.4-second quest menu scan. Only this visible frame ticks.
+                 local elapsed=0
+                 f:SetScript("OnUpdate",function(self,dt)
++                    if self~=frame then return end
+                     elapsed=elapsed+(type(dt)=="number" and dt or 0)
+                     if elapsed<.05 then return end;elapsed=0
+                     local live=WorldMapFrame
+-                    if live~=map or invoke(live,"GetMapID")~=activeChart
++                    if live~=activeMap or invoke(live,"GetMapID")~=activeChart
+                         or activeView and not sameView(activeView)
+-                        or not activeView and invoke(live,"GetCanvas")~=host
++                        or not activeView and invoke(live,"GetCanvas")~=canvas
+                         or not activeView and (activeChart==1414 or activeChart==1415) and not stockOverview()
+-                        or (InCombatLockdown and pointRead(InCombatLockdown)~=false) then
+-                        lastPaint=nil;self:Hide()
+-                    end
++                        or not combatClear() then defer() end
+                 end)
+-                local level=invoke(host,"GetFrameLevel")
+-                if type(level)=="number" then f:SetFrameLevel(level+16) end
+             end)
+-            if not ok or not f then if f then pcall(f.Hide,f) end;return end
+-            canvas,frame,markers=host,f,{}
+-            banks[host]={frame=f,markers=markers}
+-            lastPaint=nil
+-            end
+-        end
+-        local signature={tostring(chart),tostring(w),tostring(h),view and tostring(view.top) or "stock"}
+-        for _,p in ipairs(points)do signature[#signature+1]=p.kind..":"..p.x..":"..p.y..":"..p.label..":"..tostring(p.rx)..":"..tostring(p.ry) end
+-        signature=table.concat(signature,"|")
+-        local ok=pcall(function()
+-            local level=invoke(host,"GetFrameLevel")
+-            if number(level) then
+-                local top=math.min(9900,math.max(level+16,view and view.top+2 or 0,view and number(view.pinLevel) and view.pinLevel-1 or 0))
+-                if invoke(frame,"GetFrameLevel")~=top then frame:SetFrameLevel(top) end
+-            end
+-            if view and type(view.strata)=="string" and type(readFrame(frame,"SetFrameStrata"))=="function"
+-                and invoke(frame,"GetFrameStrata")~=view.strata then frame:SetFrameStrata(view.strata) end
+-            if lastPaint==signature and invoke(frame,"IsShown")==true then return end
++            if not ok or not f or not owns(f,host) or invoke(f,"IsShown")~=false then
++                if f and owns(f,host) then pcall(f.Hide,f) end;return
++            end
++            draft={frame=f,markers={}};hostBanks[#hostBanks+1]=draft
++        end
++        local draftFrame,draftMarkers=draft.frame,draft.markers
++        if not current() or not owns(draftFrame,host) or invoke(draftFrame,"IsShown")~=false then return end
++        local alpha=invoke(draftFrame,"GetAlpha")
++        if not number(alpha) or alpha<0 or alpha>1 then return end
++        if alpha==0 then
++            if not current() or not owns(draftFrame,host) then return end
++            pcall(draftFrame.SetAlpha,draftFrame,1)
++            if invoke(draftFrame,"GetAlpha")~=1 then return end
++        end
++        local function paint()
++            local frame,markers=draftFrame,draftMarkers
++        local ok,painted=pcall(function()
++            if not layerStyle(frame) then return false end
+             local lanes
+             if overview then
+                 lanes={}
+@@ -1240,6 +1483,8 @@
+                     caption:SetPoint("LEFT",f,"RIGHT",4,0);caption:SetShadowOffset(1,-1)
+                     v={frame=f,dot=dot,edge=edge,caption=caption};markers[i]=v
+                 end
++                if not (owns(v.frame,frame) and owns(v.caption,v.frame) and owns(v.edge,v.frame)
++                    and owns(v.dot,v.frame) and (not v.ring or owns(v.ring,v.frame))) then return false end
+                 local trigger=p.kind=="trigger"
+                 local source=p.kind=="loot-source"
+                 local credit=p.kind=="objective-credit"
+@@ -1254,10 +1499,13 @@
+                         v.ring:SetAllPoints(v.frame)
+                         v.ring:SetTexture("Interface\\AddOns\\NQT\\LevelGuideQuestCircle")
+                     end
++                    if not ensureBounds(v.ring,v.frame,0) then return false end
+                     v.ring:SetAlpha(.78);v.ring:Show();v.dot:Hide()
+                 else
+                     local size=overview and 7 or (source or credit) and 8 or 14
+-                    v.frame:SetSize(size,size);v.edge:Show();v.dot:Show()
++                    v.frame:SetSize(size,size)
++                    if not ensureBounds(v.edge,v.frame,0) or not ensureBounds(v.dot,v.frame,2) then return false end
++                    v.edge:Show();v.dot:Show()
+                     if v.ring then v.ring:Hide() end
+                 end
+                 -- Keep nearby labels on opposite sides of their sampled points.
+@@ -1282,8 +1530,9 @@
+                     lanes[#lanes+1]={x=start,y=line}
+                     dy=y-line
+                 end
++                v.captionPoint,v.captionRelative,v.captionX,v.captionY=left and "RIGHT" or "LEFT",left and "LEFT" or "RIGHT",left and -4 or 4,dy
+                 v.caption:ClearAllPoints()
+-                v.caption:SetPoint(left and "RIGHT" or "LEFT",v.frame,left and "LEFT" or "RIGHT",left and -4 or 4,dy)
++                v.caption:SetPoint(v.captionPoint,v.frame,v.captionRelative,v.captionX,v.captionY)
+                 local green=p.kind=="turn-in"
+                 local blue=p.kind=="search" or p.kind=="loot-observed"
+                 v.dot:SetColorTexture(green and .23 or blue and .27 or 1,green and 1 or blue and .75 or .77,green and .42 or blue and 1 or .24,.95)
+@@ -1300,9 +1549,65 @@
+                 v.frame:ClearAllPoints();v.frame:SetPoint("CENTER",host,"TOPLEFT",w*p.x,-h*p.y);v.frame:Show()
+             end
+             for i=#points+1,#markers do markers[i].frame:Hide() end
+-            frame:Show()
++            for i,p in ipairs(points) do
++                local v=markers[i]
++                local got,a,parent,anchor,x,y=pcall(v.frame.GetPoint,v.frame,1)
++                if not (got and readable(a) and readable(parent) and readable(anchor) and number(x) and number(y)
++                    and a=="CENTER" and parent==host and anchor=="TOPLEFT"
++                    and math.abs(x-w*p.x)<.001 and math.abs(y+h*p.y)<.001
++                    and owns(v.frame,frame) and invoke(v.frame,"IsShown")==true and invoke(v.frame,"GetNumPoints")==1
++                    and completeMarker(v,p,false)) then return false end
++                local size=overview and 7 or (p.kind=="loot-source" or p.kind=="objective-credit") and 8 or 14
++                local sw,sh=p.kind=="trigger" and 2*w*p.rx or size,p.kind=="trigger" and 2*h*p.ry or size
++                if math.abs((invoke(v.frame,"GetWidth") or -1)-sw)>.001
++                    or math.abs((invoke(v.frame,"GetHeight") or -1)-sh)>.001 then return false end
++            end
++            for i=#points+1,#markers do if invoke(markers[i].frame,"IsShown")~=false then return false end end
++            return true
+         end)
+-        if ok then lastPaint,activeChart,activeView=signature,chart,view else AT.HideTrialLakeMapMarkers() end
++        return ok and painted==true
++        end
++        local function abort()
++            if owns(draftFrame,host) and invoke(draftFrame,"IsShown")~=false then pcall(draftFrame.Hide,draftFrame) end
++        end
++        local ok,painted=pcall(paint)
++        if not ok or not painted or not current() or not owns(draftFrame,host)
++            or invoke(draftFrame,"IsShown")~=false then abort();return end
++        local shown,accepted=pcall(draftFrame.Show,draftFrame)
++        local alpha=invoke(draftFrame,"GetEffectiveAlpha")
++        if not shown or accepted==false or not current() or invoke(draftFrame,"IsVisible")~=true
++            or not number(alpha) or alpha<=0 then abort();return end
++        for i=1,#points do
++            local f=draftMarkers[i].frame
++            local a=invoke(f,"GetEffectiveAlpha")
++            if invoke(f,"IsVisible")~=true or not number(a) or a<=0
++                or not completeMarker(draftMarkers[i],points[i],true) then abort();return end
++        end
++        if not current() then abort();return end
++        if prior and prior~=draftFrame then
++            if not owns(prior,priorHost) then abort();return end
++            pcall(prior.Hide,prior)
++            if invoke(prior,"IsShown")~=false then abort();return end
++        end
++        -- A native lifecycle event can invalidate the chart between reveal
++        -- and retirement. Do not adopt an old-chart draft after that event.
++        if not current() then
++            abort()
++            if prior and prior==frame and owns(prior,priorHost) and keepFront(true) then
++                pcall(prior.Show,prior)
++                if not keepFront() and owns(prior,priorHost) then pcall(prior.Hide,prior) end
++            end
++            return
++        end
++        canvas,frame,markers=host,draftFrame,draftMarkers
++        lastPaint,activeChart,activeView,activeMap,activeParent=signature,chart,view,map,hostParent
++        activeSettings,activeCharacter,activeAPI,activeAddon,activeWise=settings,character,apiOwner,addonOwner,wiseOwner
++    end
++    function AT.RefreshTrialLakeMapMarkers()
++        -- A provider exception cannot revoke an independently compatible
++        -- previous visible bank. No new projection is attempted.
++        local ok=pcall(refreshTrialLakeMapMarkers)
++        if not ok then defer() end
+     end
+ end
+ 
+diff --git a/NQT/Quests.lua b/NQT/Quests.lua
+--- a/NQT/Quests.lua
++++ b/NQT/Quests.lua
+@@ -1545,13 +1545,21 @@
+     local destination=(not ranking or not runtime.rankRetiredNativePoint(id,map,x,y)) and validID(map) and xyValid(x,y) and zoneID(map)
+     if destination then
+         if destination==zone then return true end
++        if zone==2548 and runtime.verifiedRivergladesWork and runtime.verifiedRivergladesWork(id,ctx,map) then return true end
++        if zone==2548 and id==96067 and runtime.verifiedRivergladesEvent then
++            local sx,sy=call(Q.GetNextWaypointForMap,id,ctx.id)
++            if runtime.verifiedRivergladesEvent(id,ctx,map,sx,sy) then return true end
++        end
+         -- Only an already owned, signed route on the adjoining chart can
+         -- justify a brief split between two otherwise authoritative APIs.
+         if bridgeScopedAutoObjective and bridgeScopedAutoObjective(id,ctx,zone,map,x,y) then return true end
+         return false
+     end
+     local known=zoneID(call(Q.GetQuestUiMapID,id,false))
+-    if known and known~=zone then return false end
++    if known and known~=zone then
++        if zone==2548 and runtime.verifiedRivergladesWork and runtime.verifiedRivergladesWork(id,ctx,known) then return true end
++        return false
++    end
+     local function point(context,row)
+         if not context then return false end
+         local a,b=call(Q.GetNextWaypointForMap,id,context.id)
+@@ -2690,6 +2698,11 @@
+     local general,scoped=log.GetNextWaypoint,log.GetNextWaypointForMap
+     local map,x,y=call(general,id)
+     if not (validID(map) and map~=origin and xyValid(x,y) and zoneID(map)==map) then return end
++    if origin==2548 and runtime.verifiedRivergladesWork and runtime.verifiedRivergladesWork(id,ctx,map) then return end
++    if origin==2548 and id==96067 and runtime.verifiedRivergladesEvent then
++        local sx,sy=call(scoped,id,origin)
++        if runtime.verifiedRivergladesEvent(id,ctx,map,sx,sy) then return end
++    end
+     local from,to=call(maps.GetMapInfo,origin),call(maps.GetMapInfo,map)
+     local parent=field(from,"parentMapID")
+     if not (field(from,"mapID")==origin and field(to,"mapID")==map
+@@ -6129,6 +6142,113 @@
+     return {map=parent,x=x,y=y}
+ end
+ 
++-- Exact source-backed Riverglades active work (build71619), not a
++-- generic area-to-point override. The seven catalog/giver/objective sets
++-- agree on local chart2548 (AreaTable16591). Only a current held identity
++-- with every unfinished objective matched by the existing strict point
++-- resolver may reject a conflicting foreign global waypoint. Keep actual
++-- local native points and never invent coordinates or move a turn-in.
++runtime.rivergladesWorkIDs={[93786]=true,[93787]=true,[93788]=true,[95121]=true,
++    [95951]=true,[96104]=true,[96107]=true}
++function runtime.verifiedRivergladesWork(id,ctx,foreign)
++    if not runtime.rivergladesWorkIDs[id] or not ctx or ctx.id~=2548 or not validID(foreign)
++        or foreign==2548 or zoneID(foreign)==2548 or Q~=C_QuestLog or M~=C_Map then return end
++    local v,b=call(GetBuildInfo)
++    if v~="1.60.1" or (b~=71619 and b~="71619") or call(IsInInstance)~=false
++        or call(M.GetBestMapForUnit,"player")~=2548 or call(Q.IsOnQuest,id)~=true
++        or call(Q.ReadyForTurnIn,id)~=false or completed(id) or call(Q.IsFailed,id)==true then return end
++    local owner,settings=AT.char,AT.db
++    local side=call(UnitFactionGroup,"player")
++    local faction=side=="Alliance" and 1 or side=="Horde" and 2
++    if not faction then return end
++    local info=call(M.GetMapInfo,2548)
++    if field(info,"mapID")~=2548 or field(info,"mapType")~=3 or field(info,"parentMapID")~=1415 then return end
++    local definition=field(AT.ForeverLevelGuideQuests,id)
++    local index=call(Q.GetLogIndexForQuestID,id)
++    local log=validID(index) and call(Q.GetInfo,index)
++    if field(definition,3)~=16591 or field(log,"questID")~=id or field(log,"title")~=field(definition,9) then return end
++    local givers=field(AT.LevelGuideQuestGivers,id)
++    local giver=isType(givers,"table") and #givers==1 and field(givers,1)
++    if field(giver,1)~=2548 or not (field(giver,4)==0 or field(giver,4)==faction) or not validID(field(giver,5)) then return end
++    local authored=field(definition,10)
++    local refs=field(field(AT.NQTDB,"ObjectiveSpots"),id)
++    local live=call(Q.GetQuestObjectives,id)
++    if not (isType(authored,"table") and #authored>0 and #authored<=8 and isType(refs,"table")
++        and isType(live,"table") and #live==#authored) then return end
++    for i,tuple in ipairs(authored) do
++        local ref=field(refs,i)
++        local t=field(tuple,1)
++        local kind=t==1 and "monster" or t==2 and "item"
++        if not kind or field(ref,1)~=kind or field(ref,2)~=field(tuple,2) or field(ref,3)~=field(tuple,3) then return end
++        local points=field(ref,4)
++        if not isType(points,"table") or #points==0 then return end
++        for _,p in ipairs(points) do if field(p,1)~=2548 or not xyValid(field(p,2),field(p,3)) then return end end
++    end
++    for k in pairs(refs) do if not validID(k) or k>#authored then return end end
++    local pending=false
++    for _,o in ipairs(live) do
++        local done,need,finished=field(o,"numFulfilled"),field(o,"numRequired"),field(o,"finished")
++        if not finite(done) or not validID(need) or done<0 or done>need or done%1~=0
++            or not isType(finished,"boolean") or finished~=(done==need) then return end
++        if not finished then pending=true end
++    end
++    if not pending then return end
++    for k in pairs(live) do if not validID(k) or k>#authored then return end end
++    local points,off,matched=AT.GetObservedQuestObjectiveSpots(id,2548,true,true,true,live,true)
++    if not (isType(points,"table") and #points>0 and isType(off,"table") and #off==0 and isType(matched,"table")) then return end
++    for i=1,#live do
++        local rows=field(matched,i)
++        if not isType(rows,"table") or #rows==0 then return end
++        for _,p in ipairs(rows) do if field(p,1)~=2548 or not xyValid(field(p,2),field(p,3)) then return end end
++    end
++    if Q~=C_QuestLog or M~=C_Map or AT.char~=owner or AT.db~=settings
++        or call(M.GetBestMapForUnit,"player")~=2548 or call(UnitFactionGroup,"player")~=side
++        or call(Q.IsOnQuest,id)~=true or call(Q.ReadyForTurnIn,id)~=false or completed(id) then return end
++    return points
++end
++-- Sleebo's live event has no authored objective point. Corroborate the
++-- exact held local event only from a current native local POI or a local
++-- scoped waypoint backed by the native quest UI chart. This suppresses
++-- a conflicting foreign global duplicate, never invents an event point.
++function runtime.ordinaryRivergladesEventPOI(id,p)
++    if field(p,"questID")~=id or field(p,"inProgress")~=true or (field(p,"uiMapID") or field(p,"mapID"))~=2548 then return false end
++    local ok,transition,start,ui,legacy=pcall(function()return p.isMapTransition,p.isQuestStart,p.uiMapID,p.mapID end)
++    local x,y=field(p,"x"),field(p,"y")
++    return ok and ordinary(transition) and ordinary(start) and ordinary(ui) and ordinary(legacy)
++        and (transition==nil or transition==false) and (start==nil or start==false)
++        and xyValid(x,y) and not AT.IsCompletedNativeQuestObjectivePoint(id,2548,x,y)
++end
++function runtime.verifiedRivergladesEvent(id,ctx,foreign,sx,sy)
++    if id~=96067 or not ctx or ctx.id~=2548 or not validID(foreign) or foreign==2548
++        or zoneID(foreign)==2548 or Q~=C_QuestLog or M~=C_Map then return end
++    local v,b=call(GetBuildInfo)
++    if v~="1.60.1" or (b~=71619 and b~="71619") or call(IsInInstance)~=false
++        or call(M.GetBestMapForUnit,"player")~=2548 or call(Q.IsOnQuest,id)~=true
++        or call(Q.ReadyForTurnIn,id)~=false or completed(id) or call(Q.IsFailed,id)==true then return end
++    local owner,settings=AT.char,AT.db
++    local side=call(UnitFactionGroup,"player")
++    if side~="Alliance" and side~="Horde" then return end
++    local info=call(M.GetMapInfo,2548)
++    if field(info,"mapID")~=2548 or field(info,"mapType")~=3 or field(info,"parentMapID")~=1415 then return end
++    local definition=field(AT.ForeverLevelGuideQuests,id)
++    local index=call(Q.GetLogIndexForQuestID,id)
++    local log=validID(index) and call(Q.GetInfo,index)
++    local authored=field(definition,10)
++    if field(definition,3)~=16591 or field(definition,9)~="Rock 'em and Sock 'em"
++        or field(log,"questID")~=id or field(log,"title")~=field(definition,9)
++        or not isType(authored,"table") or #authored~=0 then return end
++    local givers=field(AT.LevelGuideQuestGivers,id)
++    local giver=isType(givers,"table") and #givers==1 and field(givers,1)
++    if field(giver,1)~=2548 or field(giver,4)~=0 or field(giver,5)~=263367 then return end
++    local localPoint=xyValid(sx,sy) and call(Q.GetQuestUiMapID,id,false)==2548
++        and not AT.IsCompletedNativeQuestObjectivePoint(id,2548,sx,sy)
++    if not localPoint then for _,p in ipairs(ctx.points or {}) do
++        if runtime.ordinaryRivergladesEventPOI(id,p) then localPoint=true;break end
++    end end
++    if localPoint and Q==C_QuestLog and M==C_Map and AT.char==owner and AT.db==settings
++        and call(M.GetBestMapForUnit,"player")==2548 and call(UnitFactionGroup,"player")==side
++        and call(Q.IsOnQuest,id)==true and call(Q.ReadyForTurnIn,id)==false and not completed(id) then return true end
++end
+ function AT.GetFocusedQuestRouteTargets(mapID,priorDunemaul)
+     local id,source = AT.GetQuestNavigationID()
+     if not id or (source=="selected" and AT.IsConfirmedFailedSelectedQuestRoute(id,source)) then return end
+@@ -6386,10 +6506,13 @@
+                 and ordinary(a) and a==nil and ordinary(b) and b==nil
+         end
+     else waypointMap,x,y=call(Q.GetNextWaypoint,id) end
+-    if validID(waypointMap) then captureNative(x,y,waypointMap) end
++    local riverWork=runtime.verifiedRivergladesWork(id,ctx,waypointMap)
++    local riverEvent=runtime.verifiedRivergladesEvent(id,ctx,waypointMap,ox,oy)
++    if validID(waypointMap) and not riverWork and not riverEvent then captureNative(x,y,waypointMap) end
+     for _, poi in ipairs(ctx.points or {}) do
+         if field(poi,"questID")==id and pointOnQuestMap(poi,mapID)
+-            and field(poi,"isQuestStart")~=true and field(poi,"inProgress")~=false then
++            and field(poi,"isQuestStart")~=true and field(poi,"inProgress")~=false
++            and (id~=96067 or mapID~=2548 or runtime.ordinaryRivergladesEventPOI(id,poi)) then
+             captureNative(field(poi,"x"),field(poi,"y"))
+         end
+     end
+@@ -6426,7 +6549,9 @@
+                 scoped=Q.GetNextWaypointForMap,general=Q.GetNextWaypoint,live=Q.GetQuestObjectives}
+         end
+     end
+-    local localSpots,offZone=AT.GetObservedQuestObjectiveSpots(id,mapID,explicit,false,retiredProof~=nil,retiredProof,true,credit,objectPoint or staticPoint)
++    local localSpots,offZone
++    if riverWork then localSpots,offZone=riverWork,{}
++    else localSpots,offZone=AT.GetObservedQuestObjectiveSpots(id,mapID,explicit,false,retiredProof~=nil,retiredProof,true,credit,objectPoint or staticPoint) end
+     if staticPoint and staticPoint.object and localSpots and #localSpots==1 then
+         targets[1].stockStaticItemPoint=staticPoint
+     end
+@@ -6604,11 +6729,28 @@
+         end
+         for _, poi in ipairs(ctx.points or {}) do
+             if field(poi, "questID") == focus and pointOnQuestMap(poi,ctx.id)
+-                and field(poi,"isQuestStart")~=true and field(poi,"inProgress")~=false then
++                and field(poi,"isQuestStart")~=true and field(poi,"inProgress")~=false
++                and (focus~=96067 or ctx.id~=2548 or runtime.ordinaryRivergladesEventPOI(focus,poi)) then
+                 x, y = field(poi, "x"), field(poi, "y")
+                 if xyValid(x, y) and not AT.IsCompletedNativeQuestObjectivePoint(focus,ctx.id,x,y) then return focus, ctx.id, x, y end
+             end
+         end
++    end
++    local riverWork=runtime.verifiedRivergladesWork(focus,ctx,waypointMap)
++    if riverWork then
++        local px,py=mapPlayer(ctx)
++        local best,cost
++        if xyValid(px,py) then
++            for _,p in ipairs(riverWork) do
++                local dx,dy=(p[2]-px)*ctx.w,(p[3]-py)*ctx.h
++                local d=dx*dx+dy*dy
++                if not cost or d<cost then best,cost=p,d end
++            end
++        end
++        if best then return focus,best[1],best[2],best[3],"observed objective area" end
++        -- A valid local work receipt cannot give a nearest point without
++        -- an ordinary current player position. Suppress metadata fallback.
++        return focus,nil,nil,nil,"riverglades-work-unresolved"
+     end
+     if validID(waypointMap) and xyValid(waypointX, waypointY)
+         and not AT.IsCompletedNativeQuestObjectivePoint(focus,waypointMap,waypointX,waypointY)
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -4633,6 +4633,7 @@
+     metadata={quest=quest,when=now,turnIn=turnIn}
+     if AT.GetFocusedQuestRoutePoint then
+         local ok,id,map,x,y,source=pcall(AT.GetFocusedQuestRoutePoint)
++        if ok and id==quest and ordinary(source) and source=="riverglades-work-unresolved" then return metadata end
+         if ok and id==quest and finite(map) and frac(x,y) then
+             if pointOK(map,x,y) then
+                 metadata.map,metadata.x,metadata.y,metadata.source=map,x,y,(turnIn and (source or "verified turn-in") or "native quest coordinates")
+diff --git a/NQT/VendorIcons.lua b/NQT/VendorIcons.lua
+--- a/NQT/VendorIcons.lua
++++ b/NQT/VendorIcons.lua
+@@ -3279,6 +3279,29 @@
+         receipt.mark=nil
+     end
+ end
++-- Region alpha is not Frame alpha in build 71619. Only use an ordinary
++-- attached visible region and its exact ordinary parent. A present but
++-- refused/opaque effective getter is not evidence for a fallback.
++function npcHealth.markerAlpha(region,expectedParent)
++    local kind=safe(npcHealth.read(region,"GetObjectType"),region)
++    if kind~="FontString" and kind~="Texture" or not npcHealth.captionChild(region,expectedParent,kind) then return end
++    if safe(npcHealth.read(region,"IsVisible"),region)~=true then return end
++    local known,effective=cursorMember(region,"GetEffectiveAlpha")
++    if not known then return end
++    if effective~=nil then
++        local value=safe(effective,region)
++        if type(value)=="number" and value>0 and value<=1 then return value end
++        return
++    end
++    local own=npcHealth.alpha(region)
++    if not own or own<=0 then return end
++    local ignoring=safe(npcHealth.read(region,"IsIgnoringParentAlpha"),region)
++    if ignoring==true then return own end
++    if ignoring~=false or not cursorEditable(expectedParent)
++        or safe(npcHealth.read(expectedParent,"IsVisible"),expectedParent)~=true then return end
++    local parentAlpha=safe(npcHealth.read(expectedParent,"GetEffectiveAlpha"),expectedParent)
++    if type(parentAlpha)=="number" and parentAlpha>0 and parentAlpha<=1 then return own*parentAlpha end
++end
+ function npcHealth.centerMark(token,plate,guid,stock,receipt,seen,fallback)
+     local host=npcHealth.read(stock,"RaidTargetFrame")
+     if not npcHealth.captionChild(host,stock,"Frame") or safe(host.IsVisible,host)~=true then return end
+@@ -3299,19 +3322,23 @@
+     local compact=compactLabels[name]
+     -- Stock may hide the name independently of the raid target. Only
+     -- follow the replacement caption drawn for this plate in this pass.
+-    local label=compact and compact.text or name
++    local label,labelParent=name,stock
++    if compact then
++        if not captionOwned(compact) then return end
++        label,labelParent=compact.text,compact.frame
++    end
+     if fallback and safe(name.IsShown,name)==false and captionOwned(fallback) then
+-        label=fallback.text
++        label,labelParent=fallback.text,fallback.frame
+     end
+     local value=clean(safe(UnitName,token))
+     if not value or value=="" or clean(safe(label.GetText,label))~=value
+         or safe(label.IsVisible,label)~=true or safe(label.IsAnchoringRestricted,label)~=false then return end
+-    local visible=safe(label.GetEffectiveAlpha,label)
++    local visible=npcHealth.markerAlpha(label,labelParent)
+     local parentAlpha=safe(host.GetEffectiveAlpha,host)
+     if type(visible)~="number" or not (visible>0 and visible<=1)
+         or type(parentAlpha)~="number" or not (parentAlpha>0 and parentAlpha<=1) then return end
+     local index,opaque=raidIndexFor(token,plate)
+-    if not opaque and not index or type(SetRaidTargetIconTexture)~="function" then return end
++    if opaque or not index or type(SetRaidTargetIconTexture)~="function" then return end
+     local row=independentRaid[plate]
+     if not row then
+         local holder=safe(CreateFrame,"Frame",nil,UIParent)
+@@ -3341,7 +3368,7 @@
+     local ok,result=pcall(SetRaidTargetIconTexture,icon,index)
+     if not ok or not plain(result) or result==false then return end
+     icon:Show()
+-    local opacity=safe(icon.GetEffectiveAlpha,icon)
++    local opacity=npcHealth.markerAlpha(icon,row.frame)
+     if safe(icon.IsVisible,icon)~=true or type(opacity)~="number" or not (opacity>0 and opacity<=1)
+         or not npcHealth.npc(token,plate,guid) or not npcHealth.exact(plate,stock,token,receipt.method)
+         or receipt.cleared or npcHealth.read(stock,"RaidTargetFrame")~=host
+diff --git a/NQT_Database/EscortOfferData.lua b/NQT_Database/EscortOfferData.lua
+--- a/NQT_Database/EscortOfferData.lua
++++ b/NQT_Database/EscortOfferData.lua
+@@ -142,6 +142,7 @@
+  {99602,99602},{99670,99670},{100360,100363},
+ }
+ AT.EscortOfferPartyStart={
++ [2992]=true, -- Current authored divination ritual and exact group-start flag.
+  [28]=true,[29]=true,[155]=true,[219]=true,[309]=true,[435]=true,[452]=true,[590]=true,[648]=true,[660]=true,[665]=true,[667]=true,
+  [731]=true,[754]=true,[758]=true,[760]=true,[836]=true,[863]=true,[898]=true,[938]=true,[945]=true,[976]=true,[994]=true,[995]=true,
+  [1086]=true,[1090]=true,[1144]=true,[1173]=true,[1222]=true,[1249]=true,[1270]=true,[1273]=true,[1324]=true,[1393]=true,[1440]=true,[1447]=true,
+@@ -172,6 +173,7 @@
+   [94556]=true,[94969]=true,[96204]=true,[96811]=true,[97331]=true,[98430]=true,[99053]=true,[99123]=true,[99144]=true,[99435]=true,
+  },
+  [71619]={
++  [94963]=true, -- Fuzzle: escape Sunnyglade; source objective 469473.
+   -- Explicit authored movement/escort objectives and type-2 event records.
+   -- Do not promote stationary defense events, ordinary deliveries or NYI.
+   [309]=true,[976]=true,[1560]=true,[2078]=true,[2969]=true,[3367]=true,[4265]=true,
+@@ -183,3 +185,31 @@
+   [93585]=true,[94556]=true,[94969]=true,[96811]=true,[98430]=true,[99053]=true,[99144]=true,[99435]=true,
+  },
+ }
++
++-- Exact 71619 objective/description witnesses; no current offer/availability claim.
++-- These quests require going to an escort site or releasing the escorted actor.
++-- At acceptance the escort need not have started.
++AT.EscortOfferLaterEscortWitness={
++ [71619]={
++  [2078]=true,[4506]=true,[81745]=true,[81746]=true,[81747]=true,[81783]=true,[81784]=true,[81785]=true,
++  [81851]=true,[81852]=true,[81872]=true,[81873]=true,[81874]=true,
++ },
++}
++
++-- Positive authored later scripted encounters/rituals, exact current build.
++-- Advisory only: these are not escort/group-start confirmation permissions.
++AT.EscortOfferLaterEventWitness={
++ [71619]={
++  [348]=true,[434]=true,[618]=true,[656]=true,[717]=true,[772]=true,[793]=true,[881]=true,
++  [882]=true,[1136]=true,[1150]=true,[1471]=true,[1474]=true,[1504]=true,[1513]=true,[1689]=true,
++  [1713]=true,[1739]=true,[1795]=true,[1819]=true,[1952]=true,[2770]=true,[2937]=true,[3062]=true,
++  [3508]=true,[3528]=true,[3628]=true,[4005]=true,[4292]=true,[4507]=true,[4642]=true,[4763]=true,
++  [4867]=true,[4971]=true,[5056]=true,[5384]=true,[5721]=true,[6027]=true,[6134]=true,[6481]=true,
++  [6621]=true,[7583]=true,[7603]=true,[7629]=true,[7631]=true,[7647]=true,[7668]=true,[8258]=true,
++  [8315]=true,[8481]=true,[8554]=true,[8966]=true,[8967]=true,[8968]=true,[8969]=true,[8989]=true,
++  [8990]=true,[8991]=true,[8995]=true,[9015]=true,[9364]=true,[65603]=true,[65604]=true,[78830]=true,
++  [79366]=true,[84213]=true,[86585]=true,[86814]=true,[91548]=true,[92446]=true,[92591]=true,[92592]=true,
++  [93444]=true,[94907]=true,[95125]=true,[95267]=true,[95986]=true,[96105]=true,[96222]=true,[97169]=true,
++  [97185]=true,[97257]=true,[98216]=true,[98283]=true,[98310]=true,
++ },
++}
 diff --git a/NQT_Database/NQT_Database.toc b/NQT_Database/NQT_Database.toc
 --- a/NQT_Database/NQT_Database.toc
 +++ b/NQT_Database/NQT_Database.toc
@@ -86,8 +1452,8 @@ diff --git a/NQT_Database/NQT_Database.toc b/NQT_Database/NQT_Database.toc
  ## Title: Nexus Quest Tools - Database
  ## Notes: Shared quest, item, creature and flight reference data for NQT.
  ## Author: Dennis
--## Version: 1.5.2605
-+## Version: 1.5.2606
+-## Version: 1.5.2606
++## Version: 1.5.2607
  ## DefaultState: enabled
  ## LoadOnDemand: 1
  EscortOfferData.lua
@@ -98,8 +1464,8 @@ diff --git a/NQT_Terrain/NQT_Terrain.toc b/NQT_Terrain/NQT_Terrain.toc
  ## Title: Nexus Quest Tools - Terrain
  ## Notes: Native load-on-demand walking terrain and routing evidence.
  ## Author: Dennis
--## Version: 1.5.2605
-+## Version: 1.5.2606
+-## Version: 1.5.2606
++## Version: 1.5.2607
  ## RequiredDep: NQT
  ## DefaultState: enabled
  ## LoadOnDemand: 1

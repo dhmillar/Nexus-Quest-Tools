@@ -1019,8 +1019,107 @@ end
 -- This is NQT-owned artwork, never a stock POI, native pin, or click target.
 do
     local canvas,frame,markers,lastPaint,activeChart
-    local activeView
-    local banks={}
+    local activeView,activeMap,activeParent,activeSettings,activeCharacter,activeAPI,activeAddon,activeWise
+    local banks=setmetatable({}, {__mode="k"})
+    local function probe(o,key)
+        if not readable(o) then return "opaque" end
+        if o==nil then return "gap" end
+        local ok,fn=pcall(function()return o[key]end)
+        if not ok then return "gap" end
+        if not readable(fn) then return "opaque" end
+        if type(fn)~="function" then return "gap" end
+        local success,v=pcall(fn,o)
+        if not success then return "gap" end
+        if not readable(v) then return "opaque" end
+        if v==nil then return "gap" end
+        return "known",v
+    end
+    local function accessible(f)
+        return readable(f) and f and invoke(f,"IsForbidden")==false and invoke(f,"CanBeAccessedInContext")==true
+            and invoke(f,"IsAnchoringRestricted")==false and invoke(f,"IsProtected")==false
+    end
+    local function owns(f,host)
+        return accessible(f) and readable(host) and host and invoke(f,"GetParent")==host
+    end
+    local function visibleAlpha(f)
+        local a=invoke(f,"GetEffectiveAlpha")
+        return type(a)=="number" and a==a and a>0 and a<=1 and invoke(f,"IsVisible")==true
+    end
+    local function compatible(v,kind,wanted)
+        return kind=="gap" or kind=="known" and v==wanted
+    end
+    local function combatClear()
+        if not InCombatLockdown then return true end
+        local ok,v=pcall(InCombatLockdown)
+        return ok and readable(v) and v==false
+    end
+    local function tuple(o,key,...)
+        if not readable(o) or o==nil then return "opaque" end
+        local ok,fn=pcall(function()return o[key]end)
+        if not ok then return "gap" end
+        if not readable(fn) then return "opaque" end
+        if type(fn)~="function" then return "gap" end
+        local got,a,b,c,d,e=pcall(fn,...)
+        if not got then return "gap" end
+        if not (readable(a) and readable(b) and readable(c) and readable(d) and readable(e)) then return "opaque" end
+        if a==nil then return "gap" end
+        return "known",a,b,c,d,e
+    end
+    local function viewRaw(view,allowGap)
+        local function same(k,v,expected)
+            return k=="known" and v==expected or allowGap and k=="gap"
+        end
+        local k,mode=tuple(view.api,"Showing")
+        if not same(k,mode,view.kind) then return false end
+        local m,mod=tuple(view.addon,"GetModule",view.addon,"worldmap",true)
+        if not same(m,mod,view.mod) then return false end
+        if view.kind=="pad" then
+            local a,host,chart=tuple(view.api,"GetPadMap")
+            return same(a,host,view.host) and (a=="gap" or chart==view.projectChart or allowGap and chart==nil)
+        end
+        local a,own=tuple(view.mod,"OwnViewOn")
+        if not same(a,own,view.own) then return false end
+        if view.own then
+            local b,host=tuple(view.mod,"OwnCanvas")
+            return same(b,host,view.host)
+        end
+        local b,host=probe(view.map,"GetCanvas")
+        return same(b,host,view.host)
+    end
+    local function keepFront(allowHidden)
+        -- Retain old pixels only on the same independently visible owned
+        -- surface. Missing ordinary readback is not permission to repaint.
+        if not (frame and activeMap and activeChart and WorldMapFrame==activeMap
+            and AT.db==activeSettings and AT.char==activeCharacter and questMenusEnabled()
+            and readable(OpenMapAPI) and readable(OpenMap) and readable(MapWiseAPI)
+            and OpenMapAPI==activeAPI and OpenMap==activeAddon and MapWiseAPI==activeWise
+            and invoke(activeMap,"IsShown")==true and invoke(activeMap,"IsVisible")==true
+            and owns(frame,canvas) and accessible(canvas) and visibleAlpha(canvas)
+            and (visibleAlpha(frame) or allowHidden and invoke(frame,"IsShown")==false)
+            and invoke(canvas,"GetParent")==activeParent and combatClear()) then return false end
+        local state,id=probe(activeMap,"GetMapID")
+        if not compatible(id,state,activeChart) then return false end
+        if activeView then
+            if not viewRaw(activeView,true) or not (accessible(activeView.port) and invoke(canvas,"GetParent")==activeView.port
+                and invoke(activeView.port,"GetParent")==activeView.portParent and visibleAlpha(activeView.port)) then return false end
+            local surf=AT.GetNQTVisibleWorldMapSurface
+            if not readable(surf) or type(surf)~="function" then return false end
+            if state=="known" then
+                local got,host,port,kind,provider,_,__,projectChart=pcall(surf,activeMap,id)
+                if got then
+                    if not (readable(host) and readable(port) and readable(kind)
+                        and readable(provider) and readable(projectChart)) then return false end
+                    if host~=nil and host~=canvas or port~=nil and port~=activeView.port
+                        or kind~=nil and kind~=activeView.kind or provider~=nil and provider~=activeView.api
+                        or projectChart~=nil and projectChart~=activeView.projectChart then return false end
+                end
+            end
+            return readFrame(activeAPI,"WorldFromMap")==activeView.forward
+                and readFrame(activeAPI,"MapFromWorld")==activeView.inverse
+        end
+        local k,host=probe(activeMap,"GetCanvas")
+        return compatible(host,k,canvas)
+    end
     local function pointReadModule(mod,key)
         local fn=readFrame(mod,key)
         if type(fn)=="function" then
@@ -1030,6 +1129,95 @@ do
     end
     local function number(v)
         return readable(v) and type(v)=="number" and v==v and math.abs(v)<math.huge
+    end
+    -- Native SimpleScriptRegionResizing:GetNumPoints/GetPoint are
+    -- available on these owned Frames/Textures/FontStrings. A shown region
+    -- with no anchor is not a painted marker (nor is IsShown a rect proof).
+    local function readAnchor(r,i)
+        local ok,fn=pcall(function()return r.GetPoint end)
+        if not ok or not readable(fn) or type(fn)~="function" then return end
+        local got,a,p,b,u,v=pcall(fn,r,i)
+        if not (got and readable(a) and readable(p) and readable(b) and number(u) and number(v)
+            and type(a)=="string" and p~=nil and type(b)=="string") then return end
+        return a,p,b,u,v
+    end
+    local function anchor(r,i,parent,point,relative,x,y)
+        local a,p,b,u,v=readAnchor(r,i)
+        return a~=nil and p==parent and a==point and b==relative and math.abs(u-x)<.001 and math.abs(v-y)<.001
+    end
+    local function bounds(r,parent,inset)
+        local count=invoke(r,"GetNumPoints")
+        if not number(count) or count<0 or count%1~=0 then return end
+        if count~=2 then return false end
+        local a,p,b,u,v=readAnchor(r,1)
+        local A,P,B,U,V=readAnchor(r,2)
+        if not a or not A then return end -- never repair an unknown/opaque anchor
+        local function corner(point,relative,x,y,expected,dx,dy)
+            return point==expected and relative==expected and math.abs(x-dx)<.001 and math.abs(y-dy)<.001
+        end
+        return p==parent and P==parent and
+            (corner(a,b,u,v,"TOPLEFT",inset,-inset) and corner(A,B,U,V,"BOTTOMRIGHT",-inset,inset)
+            or corner(A,B,U,V,"TOPLEFT",inset,-inset) and corner(a,b,u,v,"BOTTOMRIGHT",-inset,inset))
+    end
+    local function ensureBounds(r,parent,inset)
+        if not owns(r,parent) then return false end
+        local old=bounds(r,parent,inset)
+        if old==true then return true end
+        if old~=false then return false end
+        -- Only a hidden draft is repaired. A silently refused first-time
+        -- SetAllPoints/SetPoint must not poison this reusable bank forever.
+        local ok=pcall(function()
+            r:ClearAllPoints()
+            if inset==0 then r:SetAllPoints(parent)
+            else
+                r:SetPoint("TOPLEFT",parent,"TOPLEFT",inset,-inset)
+                r:SetPoint("BOTTOMRIGHT",parent,"BOTTOMRIGHT",-inset,inset)
+            end
+        end)
+        return ok and owns(r,parent) and bounds(r,parent,inset)
+    end
+    local function regionShown(r,parent,visible)
+        -- Texture/FontString are SimpleRegion, not Frame. Their own alpha
+        -- plus the exact positive parent Frame proves effective visibility.
+        if not (owns(r,parent) and invoke(r,"IsShown")==true) then return false end
+        local alpha=invoke(r,"GetAlpha")
+        if not number(alpha) or alpha<=0 or alpha>1 then return false end
+        if visible and (invoke(r,"IsVisible")~=true or invoke(r,"IsRectValid")~=true or not visibleAlpha(parent)) then return false end
+        return true
+    end
+    local function textureShown(r,parent,visible,ring)
+        if not regionShown(r,parent,visible) then return false end
+        -- GetVertexColor can ordinarily return no values on this API.
+        -- Known transparent, opaque, refused or malformed reads do not
+        -- establish complete newly painted art.
+        local ok,read=pcall(function()return r.GetVertexColor end)
+        if not ok or not readable(read) or type(read)~="function" then return false end
+        local got,a,b,c,d=pcall(read,r)
+        if not (got and readable(a) and readable(b) and readable(c) and readable(d)) then return false end
+        if a~=nil or b~=nil or c~=nil or d~=nil then
+            if not (number(a) and number(b) and number(c) and number(d) and d>0 and d<=1) then return false end
+        end
+        if ring then
+            local texture=invoke(r,"GetTexture")
+            if not (number(texture) and texture>0 or type(texture)=="string" and texture~="") then return false end
+        end
+        return true
+    end
+    local function completeMarker(v,p,visible)
+        if not v or not regionShown(v.caption,v.frame,visible) or invoke(v.caption,"GetText")~=p.label
+            or invoke(v.caption,"GetNumPoints")~=1
+            or not anchor(v.caption,1,v.frame,v.captionPoint,v.captionRelative,v.captionX,v.captionY) then return false end
+        local read=readFrame(v.caption,"GetTextColor")
+        if type(read)~="function" then return false end
+        local ok,r,g,b,a=pcall(read,v.caption)
+        if not (ok and number(r) and number(g) and number(b) and number(a) and a>0 and a<=1) then return false end
+        if p.kind=="trigger" then
+            return textureShown(v.ring,v.frame,visible,true) and bounds(v.ring,v.frame,0)
+                and invoke(v.edge,"IsShown")==false and invoke(v.dot,"IsShown")==false
+        end
+        return textureShown(v.edge,v.frame,visible,false) and bounds(v.edge,v.frame,0)
+            and textureShown(v.dot,v.frame,visible,false) and bounds(v.dot,v.frame,2)
+            and (not v.ring or invoke(v.ring,"IsShown")==false)
     end
     local function worldModule()
         local fn=readFrame(OpenMap,"GetModule")
@@ -1048,12 +1236,21 @@ do
             or not number(top) or top<0 or top>=9990 then return end
         local forward,inverse=readFrame(api,"WorldFromMap"),readFrame(api,"MapFromWorld")
         if type(forward)~="function" or kind=="stitched" and type(inverse)~="function" then return end
-        return {api=api,addon=OpenMap,mod=mod,map=map,chart=chart,host=host,port=port,kind=kind,
+        local own=false
+        if kind=="stitched" then
+            local state,owned=tuple(mod,"OwnViewOn")
+            if state~="known" or type(owned)~="boolean" then return end
+            own=owned
+        end
+        local portParent=invoke(port,"GetParent")
+        if not portParent or invoke(host,"GetParent")~=port then return end
+        local view={api=api,addon=OpenMap,mod=mod,map=map,chart=chart,host=host,port=port,portParent=portParent,kind=kind,own=own,
             projectChart=projectChart,forward=forward,inverse=inverse,top=top,pinLevel=pinLevel,strata=strata}
+        if viewRaw(view,false) then return view end
     end
     local function sameView(view)
         if not (view and rawequal(view.addon,OpenMap) and rawequal(view.map,WorldMapFrame)
-            and invoke(view.map,"GetMapID")==view.chart) then return false end
+            and invoke(view.map,"GetMapID")==view.chart and viewRaw(view,false)) then return false end
         local live=stitchedView(view.api,view.mod,view.map,view.chart)
         -- The shared host projection is in normalized map coordinates, so
         -- panning and zooming do not revoke identical marker positions.
@@ -1104,8 +1301,13 @@ do
     end
     local charts={[1411]=true,[1412]=true,[1413]=true,[1417]=true,[1421]=true,[1424]=true,[1426]=true,[1432]=true,[1433]=true,[1436]=true,[1437]=true,[1439]=true,[1440]=true,[1450]=true,[1453]=true,[1454]=true,[1458]=true,[2521]=true}
     function AT.HideTrialLakeMapMarkers()
-        lastPaint,activeChart,activeView=nil,nil,nil
-        if frame and invoke(frame,"IsShown")~=false then pcall(frame.Hide,frame) end
+        lastPaint,activeChart,activeView,activeMap,activeParent=nil,nil,nil,nil,nil
+        activeSettings,activeCharacter,activeAPI,activeAddon,activeWise=nil,nil,nil,nil,nil
+        if frame and invoke(frame,"IsShown")~=false and owns(frame,canvas) then pcall(frame.Hide,frame) end
+        frame,canvas,markers=nil,nil,nil
+    end
+    local function defer()
+        if not keepFront() then AT.HideTrialLakeMapMarkers() end
     end
     local function pointRead(fn,...)
         if type(fn)~="function" then return end
@@ -1117,23 +1319,23 @@ do
         return readable(api) and readable(addon) and readable(wise)
             and api==nil and addon==nil and wise==nil
     end
-    function AT.RefreshTrialLakeMapMarkers()
+    local function refreshTrialLakeMapMarkers()
         local map=WorldMapFrame
         local chart=invoke(map,"GetMapID")
         if not questMenusEnabled() or not map or invoke(map,"IsShown")~=true
-            or not validID(chart)
             or type(AT.GetClassRiteMapMarkers)~="function"
-            or (InCombatLockdown and pointRead(InCombatLockdown)~=false) then AT.HideTrialLakeMapMarkers();return end
+            or not combatClear() then AT.HideTrialLakeMapMarkers();return end
+        if not validID(chart) then defer();return end
         local points,view
         local api=OpenMapAPI
         if not readable(api) then AT.HideTrialLakeMapMarkers();return end
         if type(api)=="table" and type(readFrame(api,"Showing"))=="function" then
             local ok,showing=pcall(readFrame(api,"Showing"))
-            if not ok or not readable(showing) then AT.HideTrialLakeMapMarkers();return end
+            if not ok or not readable(showing) or showing==nil then defer();return end
             if showing~="pad" and showing~="stitched" and invoke(api,"IsStitched")==true then AT.HideTrialLakeMapMarkers();return end
             if showing=="stitched" or showing=="pad" then
                 points,view=projectApproaches(api,map,chart)
-                if not points then AT.HideTrialLakeMapMarkers();return end
+                if not points then defer();return end
             end
         end
         local mapWiseUI=readFrame(readFrame(MapWiseAPI,"UI"),"frame")
@@ -1152,22 +1354,25 @@ do
         if overview and (not stockOverview() or WorldMapFrame~=map or invoke(map,"GetMapID")~=chart
             or invoke(host,"IsForbidden")~=false or invoke(host,"CanBeAccessedInContext")~=true
             or invoke(host,"IsProtected")~=false or invoke(host,"IsAnchoringRestricted")~=false
-            or invoke(host,"IsVisible")~=true) then AT.HideTrialLakeMapMarkers();return end
+            or invoke(host,"IsVisible")~=true) then defer();return end
         if view and (invoke(host,"IsForbidden")~=false or invoke(host,"CanBeAccessedInContext")~=true
             or invoke(host,"IsProtected")~=false or invoke(host,"IsAnchoringRestricted")~=false
-            or invoke(host,"IsVisible")~=true or not sameView(view)) then AT.HideTrialLakeMapMarkers();return end
-        local w,h=invoke(host,"GetWidth"),invoke(host,"GetHeight")
+            or invoke(host,"IsVisible")~=true or not sameView(view)) then defer();return end
+        local wState,w=probe(host,"GetWidth")
+        local hState,h=probe(host,"GetHeight")
+        if wState=="opaque" or hState=="opaque" then AT.HideTrialLakeMapMarkers();return end
         if not host or invoke(host,"IsForbidden")==true or invoke(host,"CanBeAccessedInContext")==false
             or invoke(host,"IsAnchoringRestricted")==true
             or type(w)~="number" or type(h)~="number" or w<=0 or h<=0 or w~=w or h~=h
-            or w==math.huge or h==math.huge then AT.HideTrialLakeMapMarkers();return end
+            or w==math.huge or h==math.huge then defer();return end
+        local vp,l,b,r,t
         if view then
-            local vp=AT.GetNQTVisibleWorldMapViewport
-            local ok,l,b,r,t
+            vp=AT.GetNQTVisibleWorldMapViewport
+            local ok
             if type(vp)=="function" then ok,l,b,r,t=pcall(vp,host,view.port,w,h,view.kind) end
+            if not (readable(l) and readable(b) and readable(r) and readable(t)) then AT.HideTrialLakeMapMarkers();return end
             if not (ok and number(l) and number(b) and number(r) and number(t)) then
-                if activeView and activeChart==chart and sameView(activeView) then return end
-                AT.HideTrialLakeMapMarkers();return
+                defer();return
             end
             local visible={}
             for _,p in ipairs(points) do
@@ -1177,53 +1382,91 @@ do
             points=visible
             if #points==0 then AT.HideTrialLakeMapMarkers();return end
         end
-        if host~=canvas or not frame then
-            AT.HideTrialLakeMapMarkers()
-            local saved=banks[host]
-            if saved then
-                canvas,frame,markers=host,saved.frame,saved.markers
-                lastPaint=nil
-            else
-            local f
-            local ok=pcall(function()
-                f=CreateFrame("Frame",nil,host)
-                f:Hide();f:SetAllPoints(host);f:EnableMouse(false)
-                -- Reject a changed chart immediately, not on the next
-                -- 0.4-second quest menu scan. Only this visible frame ticks.
-                local elapsed=0
-                f:SetScript("OnUpdate",function(self,dt)
-                    elapsed=elapsed+(type(dt)=="number" and dt or 0)
-                    if elapsed<.05 then return end;elapsed=0
-                    local live=WorldMapFrame
-                    if live~=map or invoke(live,"GetMapID")~=activeChart
-                        or activeView and not sameView(activeView)
-                        or not activeView and invoke(live,"GetCanvas")~=host
-                        or not activeView and (activeChart==1414 or activeChart==1415) and not stockOverview()
-                        or (InCombatLockdown and pointRead(InCombatLockdown)~=false) then
-                        lastPaint=nil;self:Hide()
-                    end
-                end)
-                local level=invoke(host,"GetFrameLevel")
-                if type(level)=="number" then f:SetFrameLevel(level+16) end
-            end)
-            if not ok or not f then if f then pcall(f.Hide,f) end;return end
-            canvas,frame,markers=host,f,{}
-            banks[host]={frame=f,markers=markers}
-            lastPaint=nil
+        local prior,priorHost=frame,canvas
+        if prior and not keepFront() then AT.HideTrialLakeMapMarkers();prior,priorHost=nil,nil end
+        local hostParent=invoke(host,"GetParent")
+        if not hostParent or not readable(hostParent) or invoke(host,"IsForbidden")~=false
+            or invoke(host,"CanBeAccessedInContext")~=true or invoke(host,"IsAnchoringRestricted")~=false
+            or invoke(host,"IsProtected")~=false or not visibleAlpha(host) then defer();return end
+        local settings,character,apiOwner,addonOwner,wiseOwner=AT.db,AT.char,OpenMapAPI,OpenMap,MapWiseAPI
+        local function current()
+            if view then
+                if not (type(vp)=="function" and vp==AT.GetNQTVisibleWorldMapViewport and accessible(view.port)
+                    and invoke(host,"GetParent")==view.port and invoke(view.port,"GetParent")==view.portParent) then return false end
+                local ok,L,B,R,T=pcall(vp,host,view.port,w,h,view.kind)
+                if not (ok and number(L) and number(B) and number(R) and number(T) and L==l and B==b and R==r and T==t) then return false end
             end
+            return WorldMapFrame==map and AT.db==settings and AT.char==character and questMenusEnabled()
+                and readable(OpenMapAPI) and readable(OpenMap) and readable(MapWiseAPI)
+                and OpenMapAPI==apiOwner and OpenMap==addonOwner and MapWiseAPI==wiseOwner
+                and combatClear() and invoke(map,"IsShown")==true
+                and invoke(map,"GetMapID")==chart and invoke(host,"GetParent")==hostParent
+                and visibleAlpha(host) and invoke(host,"GetWidth")==w and invoke(host,"GetHeight")==h
+                and (view and sameView(view) or not view and invoke(map,"GetCanvas")==host)
         end
         local signature={tostring(chart),tostring(w),tostring(h),view and tostring(view.top) or "stock"}
         for _,p in ipairs(points)do signature[#signature+1]=p.kind..":"..p.x..":"..p.y..":"..p.label..":"..tostring(p.rx)..":"..tostring(p.ry) end
         signature=table.concat(signature,"|")
-        local ok=pcall(function()
+        local function layerStyle(layer)
             local level=invoke(host,"GetFrameLevel")
             if number(level) then
                 local top=math.min(9900,math.max(level+16,view and view.top+2 or 0,view and number(view.pinLevel) and view.pinLevel-1 or 0))
-                if invoke(frame,"GetFrameLevel")~=top then frame:SetFrameLevel(top) end
+                if invoke(layer,"GetFrameLevel")~=top then layer:SetFrameLevel(top) end
+                if invoke(layer,"GetFrameLevel")~=top then return false end
             end
-            if view and type(view.strata)=="string" and type(readFrame(frame,"SetFrameStrata"))=="function"
-                and invoke(frame,"GetFrameStrata")~=view.strata then frame:SetFrameStrata(view.strata) end
-            if lastPaint==signature and invoke(frame,"IsShown")==true then return end
+            if view and type(view.strata)=="string" and type(readFrame(layer,"SetFrameStrata"))=="function" then
+                if invoke(layer,"GetFrameStrata")~=view.strata then layer:SetFrameStrata(view.strata) end
+                if invoke(layer,"GetFrameStrata")~=view.strata then return false end
+            end
+            return true
+        end
+        if prior and priorHost==host and lastPaint==signature and invoke(prior,"IsShown")==true then
+            if current() and owns(prior,host) then pcall(layerStyle,prior) end
+            return
+        end
+        local hostBanks=banks[host]
+        if not hostBanks then hostBanks={};banks[host]=hostBanks end
+        local draft
+        for _,bank in ipairs(hostBanks) do
+            if bank.frame~=prior and owns(bank.frame,host) and invoke(bank.frame,"IsShown")==false then draft=bank;break end
+        end
+        if not draft then
+            if #hostBanks>=2 then return end
+            local f
+            local ok=pcall(function()
+                f=CreateFrame("Frame",nil,host)
+                f:Hide();f:SetAllPoints(host);f:EnableMouse(false)
+                local elapsed=0
+                f:SetScript("OnUpdate",function(self,dt)
+                    if self~=frame then return end
+                    elapsed=elapsed+(type(dt)=="number" and dt or 0)
+                    if elapsed<.05 then return end;elapsed=0
+                    local live=WorldMapFrame
+                    if live~=activeMap or invoke(live,"GetMapID")~=activeChart
+                        or activeView and not sameView(activeView)
+                        or not activeView and invoke(live,"GetCanvas")~=canvas
+                        or not activeView and (activeChart==1414 or activeChart==1415) and not stockOverview()
+                        or not combatClear() then defer() end
+                end)
+            end)
+            if not ok or not f or not owns(f,host) or invoke(f,"IsShown")~=false then
+                if f and owns(f,host) then pcall(f.Hide,f) end;return
+            end
+            draft={frame=f,markers={}};hostBanks[#hostBanks+1]=draft
+        end
+        local draftFrame,draftMarkers=draft.frame,draft.markers
+        if not current() or not owns(draftFrame,host) or invoke(draftFrame,"IsShown")~=false then return end
+        local alpha=invoke(draftFrame,"GetAlpha")
+        if not number(alpha) or alpha<0 or alpha>1 then return end
+        if alpha==0 then
+            if not current() or not owns(draftFrame,host) then return end
+            pcall(draftFrame.SetAlpha,draftFrame,1)
+            if invoke(draftFrame,"GetAlpha")~=1 then return end
+        end
+        local function paint()
+            local frame,markers=draftFrame,draftMarkers
+        local ok,painted=pcall(function()
+            if not layerStyle(frame) then return false end
             local lanes
             if overview then
                 lanes={}
@@ -1240,6 +1483,8 @@ do
                     caption:SetPoint("LEFT",f,"RIGHT",4,0);caption:SetShadowOffset(1,-1)
                     v={frame=f,dot=dot,edge=edge,caption=caption};markers[i]=v
                 end
+                if not (owns(v.frame,frame) and owns(v.caption,v.frame) and owns(v.edge,v.frame)
+                    and owns(v.dot,v.frame) and (not v.ring or owns(v.ring,v.frame))) then return false end
                 local trigger=p.kind=="trigger"
                 local source=p.kind=="loot-source"
                 local credit=p.kind=="objective-credit"
@@ -1254,10 +1499,13 @@ do
                         v.ring:SetAllPoints(v.frame)
                         v.ring:SetTexture("Interface\\AddOns\\NQT\\LevelGuideQuestCircle")
                     end
+                    if not ensureBounds(v.ring,v.frame,0) then return false end
                     v.ring:SetAlpha(.78);v.ring:Show();v.dot:Hide()
                 else
                     local size=overview and 7 or (source or credit) and 8 or 14
-                    v.frame:SetSize(size,size);v.edge:Show();v.dot:Show()
+                    v.frame:SetSize(size,size)
+                    if not ensureBounds(v.edge,v.frame,0) or not ensureBounds(v.dot,v.frame,2) then return false end
+                    v.edge:Show();v.dot:Show()
                     if v.ring then v.ring:Hide() end
                 end
                 -- Keep nearby labels on opposite sides of their sampled points.
@@ -1282,8 +1530,9 @@ do
                     lanes[#lanes+1]={x=start,y=line}
                     dy=y-line
                 end
+                v.captionPoint,v.captionRelative,v.captionX,v.captionY=left and "RIGHT" or "LEFT",left and "LEFT" or "RIGHT",left and -4 or 4,dy
                 v.caption:ClearAllPoints()
-                v.caption:SetPoint(left and "RIGHT" or "LEFT",v.frame,left and "LEFT" or "RIGHT",left and -4 or 4,dy)
+                v.caption:SetPoint(v.captionPoint,v.frame,v.captionRelative,v.captionX,v.captionY)
                 local green=p.kind=="turn-in"
                 local blue=p.kind=="search" or p.kind=="loot-observed"
                 v.dot:SetColorTexture(green and .23 or blue and .27 or 1,green and 1 or blue and .75 or .77,green and .42 or blue and 1 or .24,.95)
@@ -1300,9 +1549,65 @@ do
                 v.frame:ClearAllPoints();v.frame:SetPoint("CENTER",host,"TOPLEFT",w*p.x,-h*p.y);v.frame:Show()
             end
             for i=#points+1,#markers do markers[i].frame:Hide() end
-            frame:Show()
+            for i,p in ipairs(points) do
+                local v=markers[i]
+                local got,a,parent,anchor,x,y=pcall(v.frame.GetPoint,v.frame,1)
+                if not (got and readable(a) and readable(parent) and readable(anchor) and number(x) and number(y)
+                    and a=="CENTER" and parent==host and anchor=="TOPLEFT"
+                    and math.abs(x-w*p.x)<.001 and math.abs(y+h*p.y)<.001
+                    and owns(v.frame,frame) and invoke(v.frame,"IsShown")==true and invoke(v.frame,"GetNumPoints")==1
+                    and completeMarker(v,p,false)) then return false end
+                local size=overview and 7 or (p.kind=="loot-source" or p.kind=="objective-credit") and 8 or 14
+                local sw,sh=p.kind=="trigger" and 2*w*p.rx or size,p.kind=="trigger" and 2*h*p.ry or size
+                if math.abs((invoke(v.frame,"GetWidth") or -1)-sw)>.001
+                    or math.abs((invoke(v.frame,"GetHeight") or -1)-sh)>.001 then return false end
+            end
+            for i=#points+1,#markers do if invoke(markers[i].frame,"IsShown")~=false then return false end end
+            return true
         end)
-        if ok then lastPaint,activeChart,activeView=signature,chart,view else AT.HideTrialLakeMapMarkers() end
+        return ok and painted==true
+        end
+        local function abort()
+            if owns(draftFrame,host) and invoke(draftFrame,"IsShown")~=false then pcall(draftFrame.Hide,draftFrame) end
+        end
+        local ok,painted=pcall(paint)
+        if not ok or not painted or not current() or not owns(draftFrame,host)
+            or invoke(draftFrame,"IsShown")~=false then abort();return end
+        local shown,accepted=pcall(draftFrame.Show,draftFrame)
+        local alpha=invoke(draftFrame,"GetEffectiveAlpha")
+        if not shown or accepted==false or not current() or invoke(draftFrame,"IsVisible")~=true
+            or not number(alpha) or alpha<=0 then abort();return end
+        for i=1,#points do
+            local f=draftMarkers[i].frame
+            local a=invoke(f,"GetEffectiveAlpha")
+            if invoke(f,"IsVisible")~=true or not number(a) or a<=0
+                or not completeMarker(draftMarkers[i],points[i],true) then abort();return end
+        end
+        if not current() then abort();return end
+        if prior and prior~=draftFrame then
+            if not owns(prior,priorHost) then abort();return end
+            pcall(prior.Hide,prior)
+            if invoke(prior,"IsShown")~=false then abort();return end
+        end
+        -- A native lifecycle event can invalidate the chart between reveal
+        -- and retirement. Do not adopt an old-chart draft after that event.
+        if not current() then
+            abort()
+            if prior and prior==frame and owns(prior,priorHost) and keepFront(true) then
+                pcall(prior.Show,prior)
+                if not keepFront() and owns(prior,priorHost) then pcall(prior.Hide,prior) end
+            end
+            return
+        end
+        canvas,frame,markers=host,draftFrame,draftMarkers
+        lastPaint,activeChart,activeView,activeMap,activeParent=signature,chart,view,map,hostParent
+        activeSettings,activeCharacter,activeAPI,activeAddon,activeWise=settings,character,apiOwner,addonOwner,wiseOwner
+    end
+    function AT.RefreshTrialLakeMapMarkers()
+        -- A provider exception cannot revoke an independently compatible
+        -- previous visible bank. No new projection is attempted.
+        local ok=pcall(refreshTrialLakeMapMarkers)
+        if not ok then defer() end
     end
 end
 

@@ -162,6 +162,7 @@ local function updateState()
     -- settings refresh reports a client error.
     if AT.RefreshKillToLevel then AT.RefreshKillToLevel() end
     if AT.RefreshGatherer then AT.RefreshGatherer() end
+    if AT.RefreshGatherProfessionReminder then AT.RefreshGatherProfessionReminder() end
     if AT.RefreshGathererRouteOverlays then AT.RefreshGathererRouteOverlays() end
     if AT.RefreshEscortConfirm then AT.RefreshEscortConfirm() end
     if AT.CancelTrainerRankPrompt and not AT.db.enabled then AT.CancelTrainerRankPrompt() end
@@ -610,7 +611,7 @@ local function buildPanel()
         "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor and friendly player nameplates.","Item locks and gear item levels.","Find solo players in WoW Forever\'s Group Finder.","Choose nearby gathering-object markers."}
     local pages,tabs,containers,pageLayouts,pageHeights,pageReveals={},{},{},{},{},{}
     local search,navigateClass
-    local contentHeights={850,623,355,443,416,515,511,224,308,610}
+    local contentHeights={850,623,355,443,416,515,511,224,308,706}
     local function showPage(which)
         if search then search:Navigation() end
         for i,container in ipairs(containers) do
@@ -674,6 +675,7 @@ local function buildPanel()
     settingsCard(gather,"Live Preview",12,-304,273,182)
     settingsCard(gather,"Object Filters",295,-304,267,182)
     settingsCard(gather,"How It Works",12,-494,550,100)
+    settingsCard(gather,"Profession Tracking",12,-602,550,94)
     local function option(page, key, label, y, hint, x, width, card)
         local check = CreateFrame("CheckButton", nil, card or page, "UICheckButtonTemplate")
         if card then check:SetPoint("TOPLEFT",page,"TOPLEFT",x or 14,controlY(y))
@@ -738,6 +740,10 @@ local function buildPanel()
             end
             if key=="groupEscortConfirm" then
                 if AT.RefreshEscortConfirm then AT.RefreshEscortConfirm() end
+                refreshPanel();return
+            end
+            if key=="gathererFindProfessions" then
+                if AT.RefreshGatherProfessionReminder then AT.RefreshGatherProfessionReminder() end
                 refreshPanel();return
             end
             if key=="gathererRouteOverlays" then
@@ -1371,6 +1377,9 @@ local function buildPanel()
     makeText(gather,"GameFontHighlightSmall",-383,"One native Interact target at a time, within about 15 yards.")
     makeText(gather,"GameFontDisableSmall",-405,"Does not gather automatically or draw over NPCs.")
     makeText(gather,"GameFontDisableSmall",-427,"If Lueur is loaded, Gatherer uses the existing feed; both effects may appear.")
+    option(gather,"gathererFindProfessions","Find Gather Professions",-475,
+        "Show a reminder near the character for learned Find Herbs or Find Minerals tracking that is off. Turn tracking on manually. Off by default.",19,510)
+    makeText(gather,"GameFontDisableSmall",-508,"Shows only inactive learned tracking. Never changes your tracking selection.")
     makeText(finder,"GameFontHighlightSmall",-26,"Turn LFG filters on or off in General.")
     setupButton(finder,"Open Dungeon Finder Filters",226,22,-63,function()
         if AT.OpenDungeonFinderTools then AT.OpenDungeonFinderTools() end

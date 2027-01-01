@@ -31,13 +31,15 @@ local function cleanTitle(value,id)
     return value:gsub("[%c]"," "):sub(1,200):gsub("|","||")
 end
 local function positiveReason(reason)
-    return reason=="escort" or reason=="group-event"
+    return reason=="escort" or reason=="escort-later" or reason=="group-event"
 end
 local function offerReason(reason)
-    return positiveReason(reason) or reason=="encounter"
+    return positiveReason(reason) or reason=="encounter" or reason=="event-later"
 end
 local function offerLabel(reason)
     if reason=="escort" then return "Escort quest"
+    elseif reason=="escort-later" then return "Escort later in quest"
+    elseif reason=="event-later" then return "Scripted encounter or ritual later in quest"
     elseif reason=="encounter" then return "Encounter quest"
     elseif reason=="group-event" then return "Scripted event quest"
     end
@@ -127,8 +129,17 @@ local function nativeObjectiveReason(id)
     if escort then return "escort",true end
     return nil,complete
 end
+local function exactWitness(witnesses,id)
+    if type(witnesses)~="table" or type(GetBuildInfo)~="function" then return false end
+    local ok,version,build=pcall(GetBuildInfo)
+    local numeric=ok and ordinary(version) and version=="1.60.1" and ordinary(build)
+        and (type(build)=="string" or type(build)=="number") and tonumber(build)
+    local exact=numeric and witnesses[numeric]
+    return exact and exact[id]==true
+end
 function AT.GetGroupEscortReason(id,objectiveText)
     if not qid(id) then return nil end
+    if exactWitness(AT.EscortOfferLaterEscortWitness,id) then return "escort-later" end
     local q=C_QuestLog
     local tag=read(function() if ordinary(q) and q then return read(q.GetQuestTagInfo,id) end end)
     if ordinary(tag) and type(tag)=="table" then
@@ -172,6 +183,24 @@ function AT.GetGroupEscortReason(id,objectiveText)
     -- This lets future escorts prompt even before the catalog is refreshed.
     if not known(id) then return "unclassified" end
     return nil
+end
+-- Later non-escort events are advisory only. Keep the existing manual
+-- group confirmation and Nexus share eligibility unchanged for them.
+local function warningReason(id,objectiveText)
+    local reason=AT.GetGroupEscortReason(id,objectiveText)
+    if not reason and exactWitness(AT.EscortOfferLaterEventWitness,id) then return "event-later" end
+    return reason
+end
+local function warningPositive(reason)
+    return positiveReason(reason) or reason=="event-later"
+end
+local function readiness(reason,group)
+    if reason=="escort-later" then
+        return group==true and ". Make sure your group is ready before starting the escort." or ". Be ready before starting the escort."
+    elseif reason=="event-later" then
+        return group==true and ". Make sure your group is ready before triggering the event." or ". Be ready before triggering the event."
+    end
+    return group==true and ". Make sure your group is ready before accepting." or ". Be ready before accepting."
 end
 local function detail()
     local quest=method(QuestFrame,"IsShown")
@@ -235,7 +264,7 @@ local function passiveOfferWarning(expected)
     if not qid(id) or id~=expected or not sameOffer(owner) then return end
     if passiveWarnedId==id then return true end
     if not manualOffer(id) then return end
-    local reason=AT.GetGroupEscortReason(id,read(GetObjectiveText))
+    local reason=warningReason(id,read(GetObjectiveText))
     local group=grouped()
     if not sameOffer(owner) then return end
     -- Advisory is visible in both solo and grouped play, including when
@@ -246,7 +275,7 @@ local function passiveOfferWarning(expected)
     if not sameOffer(owner) or not manualOffer(id) or not sameOffer(owner) then return end
     passiveWarnedId=id
     local text=offerLabel(reason)..": "..title
-        .. (group==true and ". Make sure your group is ready before accepting." or ". Be ready before accepting.")
+        .. readiness(reason,group)
     warn(text)
     return true
 end
@@ -407,19 +436,19 @@ local function sharedOffer(sender,title,id)
         or type(sender)~="string" or sender=="" or type(title)~="string" or title=="" then return end
     if type(canaccessvalue)=="function" and (read(canaccessvalue,id)~=true
         or read(canaccessvalue,sender)~=true or read(canaccessvalue,title)~=true) then return end
-    local reason=AT.GetGroupEscortReason(id,nil)
+    local reason=warningReason(id,nil)
     -- The authoritative native group-start event is enough to advise a
     -- genuinely uncataloged group invitation, but not to claim scripted
     -- or escort mechanics. A known ordinary catalog identity is never
     -- upgraded merely because a generic native event row exists.
-    if not positiveReason(reason) and not (reason=="unclassified" and not known(id) and grouped()==true) then return end
+    if not warningPositive(reason) and not (reason=="unclassified" and not known(id) and grouped()==true) then return end
     local now=read(GetTime)
     if inviteReceipt and inviteReceipt.id==id and inviteReceipt.sender==sender
         and inviteReceipt.title==title and type(now)=="number" and now>=inviteReceipt.time
         and now-inviteReceipt.time<=1 then return end
     inviteReceipt=type(now)=="number" and {id=id,sender=sender,title=title,time=now} or nil
     warn(offerLabel(reason)..": "..cleanTitle(title,id)
-        ..". Make sure your group is ready before accepting.")
+        ..readiness(reason,true))
 end
 
 -- Native QUEST_ACCEPTED is the authoritative quest-start receipt, even
@@ -444,8 +473,8 @@ local function acceptedTitle(id)
 end
 local function acceptedWarning(r)
     if not sameAccepted(r) or r.finished then return true end
-    local reason=AT.GetGroupEscortReason(r.id,nil)
-    if not positiveReason(reason) then
+    local reason=warningReason(r.id,nil)
+    if not warningPositive(reason) then
         local held=read(function()return read(r.log.IsOnQuest,r.id)end)
         if held~=true then return false end
         local native,complete=nativeObjectiveReason(r.id)
@@ -456,8 +485,12 @@ local function acceptedWarning(r)
     local title=acceptedTitle(r.id)
     if not sameAccepted(r) or r.finished then return true end
     r.finished=true
-    warn((reason=="escort" and "Escort quest started: " or "Scripted event quest started: ")..title
-        ..(reason=="escort" and ". Stay with and protect the escort." or ". Stay ready; the scripted event may begin immediately."))
+    if reason=="escort-later" or reason=="event-later" then
+        warn(offerLabel(reason)..": "..title..readiness(reason,false))
+    else
+        warn((reason=="escort" and "Escort quest started: " or "Scripted event quest started: ")..title
+            ..(reason=="escort" and ". Stay with and protect the escort." or ". Stay ready; the scripted event may begin immediately."))
+    end
     return true
 end
 local function startAccepted(id)

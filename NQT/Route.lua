@@ -4633,6 +4633,7 @@ local function metaFor(quest)
     metadata={quest=quest,when=now,turnIn=turnIn}
     if AT.GetFocusedQuestRoutePoint then
         local ok,id,map,x,y,source=pcall(AT.GetFocusedQuestRoutePoint)
+        if ok and id==quest and ordinary(source) and source=="riverglades-work-unresolved" then return metadata end
         if ok and id==quest and finite(map) and frac(x,y) then
             if pointOK(map,x,y) then
                 metadata.map,metadata.x,metadata.y,metadata.source=map,x,y,(turnIn and (source or "verified turn-in") or "native quest coordinates")

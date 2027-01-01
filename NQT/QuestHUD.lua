@@ -558,7 +558,100 @@ lifecycle.verifiedDisplayStages={
     [4184]={map=1453,npc=1748,access=1,faction="Alliance",supplemental=true}, -- delivery
     [4185]={map=1453,npc=1748,access=1,faction="Alliance",supplemental=true}, -- dialogue and hand-in in the same zone
 }
-function lifecycle.verifiedDisplayDestination(row,target,x,y,legacyView)
+-- Exact Riverglades current-objective display reconciliation (71619).
+-- The authored area 16591 and map 2548 are different ID namespaces.
+-- Catalog, giver, and observed objective records agree; a conflicting
+-- native global waypoint can be a stale cross-chart result. This helper
+-- only supplies display membership/wording. Never rewrite targetMap,
+-- native waypoint coordinates, routing ownership, or ready/hand-in stages.
+lifecycle.rivergladesWorkIDs={[93786]=true,[93787]=true,[93788]=true,[95121]=true,
+    [95951]=true,[96104]=true,[96107]=true,[96067]=true}
+function lifecycle.verifiedRivergladesWork(row,target,x,y,legacyView,localPOI)
+    if legacyView or not lifecycle.rivergladesWorkIDs[row.id] or row.failed or row.partyOnly
+        or row.dungeon or row.complete or row.destination==2548 or Q~=C_QuestLog or M~=C_Map then return end
+    local version,build=call(GetBuildInfo)
+    if not is(version,"string") or version~="1.60.1" or not (is(build,"number") and build==71619 or is(build,"string") and build=="71619") then return end
+    local side=call(UnitFactionGroup,"player")
+    local faction=is(side,"string") and (side=="Alliance" and 1 or side=="Horde" and 2)
+    local function heldWork()
+        local held,ready=call(Q.IsOnQuest,row.id),call(Q.ReadyForTurnIn,row.id)
+        return is(held,"boolean") and held==true and is(ready,"boolean") and ready==false
+    end
+    if not faction or not heldWork() then return end
+    local info=call(M and M.GetMapInfo,2548)
+    if field(info,"mapID")~=2548 or field(info,"mapType")~=3 or field(info,"parentMapID")~=1415 then return end
+    local definition=field(AT.ForeverLevelGuideQuests,row.id)
+    if not is(definition,"table") or field(definition,3)~=16591 or field(definition,9)~=row.title then return end
+    local givers=field(AT.LevelGuideQuestGivers,row.id)
+    if not is(givers,"table") or #givers~=1 then return end
+    local giver=field(givers,1)
+    if field(giver,1)~=2548 or not (field(giver,4)==0 or field(giver,4)==faction)
+        or not id(field(giver,5)) then return end
+    -- Sleebo's event has no authored objective-location tuple. Only an
+    -- explicit current, local, in-progress native POI proves its display.
+    if row.id==96067 then
+        local localMap=field(localPOI,"uiMapID") or field(localPOI,"mapID")
+        local got,transition,start,ui,legacy=pcall(function()return localPOI.isMapTransition,localPOI.isQuestStart,localPOI.uiMapID,localPOI.mapID end)
+        local localPoint=field(localPOI,"questID")==row.id and localMap==2548 and field(localPOI,"inProgress")==true
+            and got and ordinary(transition) and ordinary(start) and ordinary(ui) and ordinary(legacy)
+            and (transition==nil or transition==false) and (start==nil or start==false)
+            and outdoorPointInZone(localMap,field(localPOI,"x"),field(localPOI,"y"),2548)
+        if not localPoint then
+            local ux,uy=call(Q.GetNextWaypointForMap,row.id,2548)
+            local nativeMap=call(Q.GetQuestUiMapID,row.id,false)
+            localPoint=id(nativeMap) and nativeMap==2548 and outdoorPointInZone(2548,ux,uy,2548)
+        end
+        local currentSide=call(UnitFactionGroup,"player")
+        if localPoint and Q==C_QuestLog and M==C_Map and heldWork()
+            and is(currentSide,"string") and currentSide==side then return 2548 end
+        return
+    end
+    local authored=field(definition,10)
+    local refs=field(field(AT.NQTDB,"ObjectiveSpots"),row.id)
+    local live=call(Q.GetQuestObjectives,row.id)
+    if not (is(authored,"table") and #authored>0 and #authored<=8 and is(refs,"table")
+        and is(live,"table") and #live==#authored and type(AT.GetObservedQuestObjectiveSpots)=="function") then return end
+    -- Require every authored objective's actual reference, not its area
+    -- label alone. All recorded points must be on this exact chart.
+    local kinds={[1]="monster",[2]="item"}
+    for i,tuple in ipairs(authored) do
+        local ref=field(refs,i)
+        local kind=kinds[field(tuple,1)]
+        if not kind or field(ref,1)~=kind or field(ref,2)~=field(tuple,2) or field(ref,3)~=field(tuple,3) then return end
+        local points=field(ref,4)
+        if not is(points,"table") or #points==0 then return end
+        for _,p in ipairs(points) do
+            local px,py=field(p,2),field(p,3)
+            if field(p,1)~=2548 or not is(px,"number") or not is(py,"number")
+                or not (px>=0 and px<=1 and py>=0 and py<=1) or px==0 and py==0 then return end
+        end
+    end
+    for k in pairs(refs) do if not id(k) or k>#authored then return end end
+    local pending=false
+    for _,o in ipairs(live) do
+        local done,need,finished=field(o,"numFulfilled"),field(o,"numRequired"),field(o,"finished")
+        if not is(done,"number") or not id(need) or done<0 or done>need or done%1~=0
+            or not is(finished,"boolean") or finished~=(done==need) then return end
+        if not finished then pending=true end
+    end
+    if not pending then return end
+    for k in pairs(live) do if not id(k) or k>#authored then return end end
+    -- The existing identity matcher handles exact item/NPC IDs and its
+    -- verified English identity resolver, never matching a count alone.
+    local points,off,matched=call(AT.GetObservedQuestObjectiveSpots,row.id,2548,true,true,true,live,true)
+    if not (is(points,"table") and #points>0 and is(off,"table") and #off==0 and is(matched,"table")) then return end
+    for i=1,#live do
+        local m=field(matched,i)
+        if not is(m,"table") or #m==0 then return end
+        for _,p in ipairs(m) do if field(p,1)~=2548 then return end end
+    end
+    local currentSide=call(UnitFactionGroup,"player")
+    if Q==C_QuestLog and M==C_Map and heldWork()
+        and is(currentSide,"string") and currentSide==side then return 2548 end
+end
+function lifecycle.verifiedDisplayDestination(row,target,x,y,legacyView,localPOI)
+    local localWork=lifecycle.verifiedRivergladesWork(row,target,x,y,legacyView,localPOI)
+    if localWork then row.nativeDestination=row.destination;return localWork end
     local stage=lifecycle.verifiedDisplayStages[row.id]
     if not stage or row.failed or row.partyOnly or row.dungeon then return end
     local version,build=call(GetBuildInfo)
@@ -858,7 +951,7 @@ local function build(zoneID,zoneName,playerMap,captureZoneLog,watchOutdoorIndex,
                     row.dungeons=memberships or {instance}
                     for _,name in ipairs(row.dungeons) do associateDungeon(name,row) end
                 end
-                row.verifiedDisplayDestination=lifecycle.verifiedDisplayDestination(row,target,targetX,targetY,legacyView)
+                row.verifiedDisplayDestination=lifecycle.verifiedDisplayDestination(row,target,targetX,targetY,legacyView,poi[qid])
                 if row.verifiedDisplayDestination then row.destination=row.verifiedDisplayDestination end
                 local accepted=origins[qid]
                 local origin=not id(accepted) and bundledOrigin(qid)

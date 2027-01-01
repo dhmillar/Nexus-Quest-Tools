@@ -1,0 +1,28 @@
+rank-merged.log 2 verified distinct cases
+rank-empty-merged.log 2 verified distinct cases
+alpha-merged.log 24 verified distinct cases
+vertex-merged.log 8 verified distinct cases
+movement-merged.log 4 verified distinct cases
+successor-validated.log 20 verified distinct cases
+reverse-final.log 22 verified distinct cases
+native-fresh.log 20 verified distinct cases
+integrated-route10.log 10 verified distinct cases
+TOTAL ROUTE NATIVE/DIRECT/SHARED 112/112
+reminder54.log TOTAL 54/54 green 0 red
+reminder9.log TOTAL 9/9 green 0 red
+reminder-settings12.log TOTAL 12 green 0 red
+reminder-independent-settings12.log TOTAL 12 green 0 red
+vendor27.log TOTAL 27 0
+vendor9.log TOTAL 9 0
+vendor-cpu15.log TOTAL 15 0
+vendor-reminder-shared4.log TOTAL 4 0
+questmenu36.log TOTAL 36 0
+questmenu-shared1.log GREEN shared actual installed surface helper
+riverglades-hud31.log TOTAL	31	31
+riverglades-route32.log TOTAL	32	32
+riverglades-render-search.log TOTAL	12	12
+escort-catalog1189.log TOTAL	candidate	1189	10229
+escort-fresh9.log TOTAL FRESH	9	29
+escort-shared9.log TOTAL ACTUAL MERGED ESCORT/NEXUS 9/9
+TOTAL ESCORT CENSUS 4974/4974 exact output byte-identical
+ALL EXACT TARGETED GROUPS GREEN

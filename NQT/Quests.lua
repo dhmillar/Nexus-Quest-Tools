@@ -1545,13 +1545,21 @@ local function progressInZone(id,ctx,poi,parent,zone,ranking)
     local destination=(not ranking or not runtime.rankRetiredNativePoint(id,map,x,y)) and validID(map) and xyValid(x,y) and zoneID(map)
     if destination then
         if destination==zone then return true end
+        if zone==2548 and runtime.verifiedRivergladesWork and runtime.verifiedRivergladesWork(id,ctx,map) then return true end
+        if zone==2548 and id==96067 and runtime.verifiedRivergladesEvent then
+            local sx,sy=call(Q.GetNextWaypointForMap,id,ctx.id)
+            if runtime.verifiedRivergladesEvent(id,ctx,map,sx,sy) then return true end
+        end
         -- Only an already owned, signed route on the adjoining chart can
         -- justify a brief split between two otherwise authoritative APIs.
         if bridgeScopedAutoObjective and bridgeScopedAutoObjective(id,ctx,zone,map,x,y) then return true end
         return false
     end
     local known=zoneID(call(Q.GetQuestUiMapID,id,false))
-    if known and known~=zone then return false end
+    if known and known~=zone then
+        if zone==2548 and runtime.verifiedRivergladesWork and runtime.verifiedRivergladesWork(id,ctx,known) then return true end
+        return false
+    end
     local function point(context,row)
         if not context then return false end
         local a,b=call(Q.GetNextWaypointForMap,id,context.id)
@@ -2690,6 +2698,11 @@ function runtime.remoteManualWatchGoal(id,ctx)
     local general,scoped=log.GetNextWaypoint,log.GetNextWaypointForMap
     local map,x,y=call(general,id)
     if not (validID(map) and map~=origin and xyValid(x,y) and zoneID(map)==map) then return end
+    if origin==2548 and runtime.verifiedRivergladesWork and runtime.verifiedRivergladesWork(id,ctx,map) then return end
+    if origin==2548 and id==96067 and runtime.verifiedRivergladesEvent then
+        local sx,sy=call(scoped,id,origin)
+        if runtime.verifiedRivergladesEvent(id,ctx,map,sx,sy) then return end
+    end
     local from,to=call(maps.GetMapInfo,origin),call(maps.GetMapInfo,map)
     local parent=field(from,"parentMapID")
     if not (field(from,"mapID")==origin and field(to,"mapID")==map
@@ -6129,6 +6142,113 @@ function AT.ReadCurrentChildObjectivePoint(id,parent,source,expectedMap,expected
     return {map=parent,x=x,y=y}
 end
 
+-- Exact source-backed Riverglades active work (build71619), not a
+-- generic area-to-point override. The seven catalog/giver/objective sets
+-- agree on local chart2548 (AreaTable16591). Only a current held identity
+-- with every unfinished objective matched by the existing strict point
+-- resolver may reject a conflicting foreign global waypoint. Keep actual
+-- local native points and never invent coordinates or move a turn-in.
+runtime.rivergladesWorkIDs={[93786]=true,[93787]=true,[93788]=true,[95121]=true,
+    [95951]=true,[96104]=true,[96107]=true}
+function runtime.verifiedRivergladesWork(id,ctx,foreign)
+    if not runtime.rivergladesWorkIDs[id] or not ctx or ctx.id~=2548 or not validID(foreign)
+        or foreign==2548 or zoneID(foreign)==2548 or Q~=C_QuestLog or M~=C_Map then return end
+    local v,b=call(GetBuildInfo)
+    if v~="1.60.1" or (b~=71619 and b~="71619") or call(IsInInstance)~=false
+        or call(M.GetBestMapForUnit,"player")~=2548 or call(Q.IsOnQuest,id)~=true
+        or call(Q.ReadyForTurnIn,id)~=false or completed(id) or call(Q.IsFailed,id)==true then return end
+    local owner,settings=AT.char,AT.db
+    local side=call(UnitFactionGroup,"player")
+    local faction=side=="Alliance" and 1 or side=="Horde" and 2
+    if not faction then return end
+    local info=call(M.GetMapInfo,2548)
+    if field(info,"mapID")~=2548 or field(info,"mapType")~=3 or field(info,"parentMapID")~=1415 then return end
+    local definition=field(AT.ForeverLevelGuideQuests,id)
+    local index=call(Q.GetLogIndexForQuestID,id)
+    local log=validID(index) and call(Q.GetInfo,index)
+    if field(definition,3)~=16591 or field(log,"questID")~=id or field(log,"title")~=field(definition,9) then return end
+    local givers=field(AT.LevelGuideQuestGivers,id)
+    local giver=isType(givers,"table") and #givers==1 and field(givers,1)
+    if field(giver,1)~=2548 or not (field(giver,4)==0 or field(giver,4)==faction) or not validID(field(giver,5)) then return end
+    local authored=field(definition,10)
+    local refs=field(field(AT.NQTDB,"ObjectiveSpots"),id)
+    local live=call(Q.GetQuestObjectives,id)
+    if not (isType(authored,"table") and #authored>0 and #authored<=8 and isType(refs,"table")
+        and isType(live,"table") and #live==#authored) then return end
+    for i,tuple in ipairs(authored) do
+        local ref=field(refs,i)
+        local t=field(tuple,1)
+        local kind=t==1 and "monster" or t==2 and "item"
+        if not kind or field(ref,1)~=kind or field(ref,2)~=field(tuple,2) or field(ref,3)~=field(tuple,3) then return end
+        local points=field(ref,4)
+        if not isType(points,"table") or #points==0 then return end
+        for _,p in ipairs(points) do if field(p,1)~=2548 or not xyValid(field(p,2),field(p,3)) then return end end
+    end
+    for k in pairs(refs) do if not validID(k) or k>#authored then return end end
+    local pending=false
+    for _,o in ipairs(live) do
+        local done,need,finished=field(o,"numFulfilled"),field(o,"numRequired"),field(o,"finished")
+        if not finite(done) or not validID(need) or done<0 or done>need or done%1~=0
+            or not isType(finished,"boolean") or finished~=(done==need) then return end
+        if not finished then pending=true end
+    end
+    if not pending then return end
+    for k in pairs(live) do if not validID(k) or k>#authored then return end end
+    local points,off,matched=AT.GetObservedQuestObjectiveSpots(id,2548,true,true,true,live,true)
+    if not (isType(points,"table") and #points>0 and isType(off,"table") and #off==0 and isType(matched,"table")) then return end
+    for i=1,#live do
+        local rows=field(matched,i)
+        if not isType(rows,"table") or #rows==0 then return end
+        for _,p in ipairs(rows) do if field(p,1)~=2548 or not xyValid(field(p,2),field(p,3)) then return end end
+    end
+    if Q~=C_QuestLog or M~=C_Map or AT.char~=owner or AT.db~=settings
+        or call(M.GetBestMapForUnit,"player")~=2548 or call(UnitFactionGroup,"player")~=side
+        or call(Q.IsOnQuest,id)~=true or call(Q.ReadyForTurnIn,id)~=false or completed(id) then return end
+    return points
+end
+-- Sleebo's live event has no authored objective point. Corroborate the
+-- exact held local event only from a current native local POI or a local
+-- scoped waypoint backed by the native quest UI chart. This suppresses
+-- a conflicting foreign global duplicate, never invents an event point.
+function runtime.ordinaryRivergladesEventPOI(id,p)
+    if field(p,"questID")~=id or field(p,"inProgress")~=true or (field(p,"uiMapID") or field(p,"mapID"))~=2548 then return false end
+    local ok,transition,start,ui,legacy=pcall(function()return p.isMapTransition,p.isQuestStart,p.uiMapID,p.mapID end)
+    local x,y=field(p,"x"),field(p,"y")
+    return ok and ordinary(transition) and ordinary(start) and ordinary(ui) and ordinary(legacy)
+        and (transition==nil or transition==false) and (start==nil or start==false)
+        and xyValid(x,y) and not AT.IsCompletedNativeQuestObjectivePoint(id,2548,x,y)
+end
+function runtime.verifiedRivergladesEvent(id,ctx,foreign,sx,sy)
+    if id~=96067 or not ctx or ctx.id~=2548 or not validID(foreign) or foreign==2548
+        or zoneID(foreign)==2548 or Q~=C_QuestLog or M~=C_Map then return end
+    local v,b=call(GetBuildInfo)
+    if v~="1.60.1" or (b~=71619 and b~="71619") or call(IsInInstance)~=false
+        or call(M.GetBestMapForUnit,"player")~=2548 or call(Q.IsOnQuest,id)~=true
+        or call(Q.ReadyForTurnIn,id)~=false or completed(id) or call(Q.IsFailed,id)==true then return end
+    local owner,settings=AT.char,AT.db
+    local side=call(UnitFactionGroup,"player")
+    if side~="Alliance" and side~="Horde" then return end
+    local info=call(M.GetMapInfo,2548)
+    if field(info,"mapID")~=2548 or field(info,"mapType")~=3 or field(info,"parentMapID")~=1415 then return end
+    local definition=field(AT.ForeverLevelGuideQuests,id)
+    local index=call(Q.GetLogIndexForQuestID,id)
+    local log=validID(index) and call(Q.GetInfo,index)
+    local authored=field(definition,10)
+    if field(definition,3)~=16591 or field(definition,9)~="Rock 'em and Sock 'em"
+        or field(log,"questID")~=id or field(log,"title")~=field(definition,9)
+        or not isType(authored,"table") or #authored~=0 then return end
+    local givers=field(AT.LevelGuideQuestGivers,id)
+    local giver=isType(givers,"table") and #givers==1 and field(givers,1)
+    if field(giver,1)~=2548 or field(giver,4)~=0 or field(giver,5)~=263367 then return end
+    local localPoint=xyValid(sx,sy) and call(Q.GetQuestUiMapID,id,false)==2548
+        and not AT.IsCompletedNativeQuestObjectivePoint(id,2548,sx,sy)
+    if not localPoint then for _,p in ipairs(ctx.points or {}) do
+        if runtime.ordinaryRivergladesEventPOI(id,p) then localPoint=true;break end
+    end end
+    if localPoint and Q==C_QuestLog and M==C_Map and AT.char==owner and AT.db==settings
+        and call(M.GetBestMapForUnit,"player")==2548 and call(UnitFactionGroup,"player")==side
+        and call(Q.IsOnQuest,id)==true and call(Q.ReadyForTurnIn,id)==false and not completed(id) then return true end
+end
 function AT.GetFocusedQuestRouteTargets(mapID,priorDunemaul)
     local id,source = AT.GetQuestNavigationID()
     if not id or (source=="selected" and AT.IsConfirmedFailedSelectedQuestRoute(id,source)) then return end
@@ -6386,10 +6506,13 @@ function AT.GetFocusedQuestRouteTargets(mapID,priorDunemaul)
                 and ordinary(a) and a==nil and ordinary(b) and b==nil
         end
     else waypointMap,x,y=call(Q.GetNextWaypoint,id) end
-    if validID(waypointMap) then captureNative(x,y,waypointMap) end
+    local riverWork=runtime.verifiedRivergladesWork(id,ctx,waypointMap)
+    local riverEvent=runtime.verifiedRivergladesEvent(id,ctx,waypointMap,ox,oy)
+    if validID(waypointMap) and not riverWork and not riverEvent then captureNative(x,y,waypointMap) end
     for _, poi in ipairs(ctx.points or {}) do
         if field(poi,"questID")==id and pointOnQuestMap(poi,mapID)
-            and field(poi,"isQuestStart")~=true and field(poi,"inProgress")~=false then
+            and field(poi,"isQuestStart")~=true and field(poi,"inProgress")~=false
+            and (id~=96067 or mapID~=2548 or runtime.ordinaryRivergladesEventPOI(id,poi)) then
             captureNative(field(poi,"x"),field(poi,"y"))
         end
     end
@@ -6426,7 +6549,9 @@ function AT.GetFocusedQuestRouteTargets(mapID,priorDunemaul)
                 scoped=Q.GetNextWaypointForMap,general=Q.GetNextWaypoint,live=Q.GetQuestObjectives}
         end
     end
-    local localSpots,offZone=AT.GetObservedQuestObjectiveSpots(id,mapID,explicit,false,retiredProof~=nil,retiredProof,true,credit,objectPoint or staticPoint)
+    local localSpots,offZone
+    if riverWork then localSpots,offZone=riverWork,{}
+    else localSpots,offZone=AT.GetObservedQuestObjectiveSpots(id,mapID,explicit,false,retiredProof~=nil,retiredProof,true,credit,objectPoint or staticPoint) end
     if staticPoint and staticPoint.object and localSpots and #localSpots==1 then
         targets[1].stockStaticItemPoint=staticPoint
     end
@@ -6604,11 +6729,28 @@ function AT.GetFocusedQuestRoutePoint()
         end
         for _, poi in ipairs(ctx.points or {}) do
             if field(poi, "questID") == focus and pointOnQuestMap(poi,ctx.id)
-                and field(poi,"isQuestStart")~=true and field(poi,"inProgress")~=false then
+                and field(poi,"isQuestStart")~=true and field(poi,"inProgress")~=false
+                and (focus~=96067 or ctx.id~=2548 or runtime.ordinaryRivergladesEventPOI(focus,poi)) then
                 x, y = field(poi, "x"), field(poi, "y")
                 if xyValid(x, y) and not AT.IsCompletedNativeQuestObjectivePoint(focus,ctx.id,x,y) then return focus, ctx.id, x, y end
             end
         end
+    end
+    local riverWork=runtime.verifiedRivergladesWork(focus,ctx,waypointMap)
+    if riverWork then
+        local px,py=mapPlayer(ctx)
+        local best,cost
+        if xyValid(px,py) then
+            for _,p in ipairs(riverWork) do
+                local dx,dy=(p[2]-px)*ctx.w,(p[3]-py)*ctx.h
+                local d=dx*dx+dy*dy
+                if not cost or d<cost then best,cost=p,d end
+            end
+        end
+        if best then return focus,best[1],best[2],best[3],"observed objective area" end
+        -- A valid local work receipt cannot give a nearest point without
+        -- an ordinary current player position. Suppress metadata fallback.
+        return focus,nil,nil,nil,"riverglades-work-unresolved"
     end
     if validID(waypointMap) and xyValid(waypointX, waypointY)
         and not AT.IsCompletedNativeQuestObjectivePoint(focus,waypointMap,waypointX,waypointY)

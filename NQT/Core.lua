@@ -89,6 +89,7 @@ local defaults = {
     smartShiftCat = false,
     smartShiftTravel = false,
     gathererEnabled = false,
+    gathererFindProfessions = false,
     gathererRouteOverlays = false,
     groupEscortConfirm = true,
     gathererStyle = "arrow",
@@ -740,6 +741,7 @@ local function startModules()
     safeInit("Druid Smart Shift", AT.InitSmartShift)
     safeInit("Druid Smart Innervate", AT.InitSmartInnervate)
     safeInit("Gatherer", AT.InitGatherer)
+    safeInit("Gather profession reminder", AT.InitGatherProfessionReminder)
     safeInit("Gatherer route overlays", AT.InitGathererRouteOverlays)
     safeInit("Group escort confirmation", AT.InitEscortConfirm)
     safeInit("Character gear", AT.RefreshCharacterGear)
