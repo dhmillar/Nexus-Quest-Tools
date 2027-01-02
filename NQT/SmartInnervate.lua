@@ -104,25 +104,33 @@ local function limits()
     local chars=member(c,"MAX_CHARACTER_MACROS") or MAX_CHARACTER_MACROS
     if integer(account,1,500) and integer(chars,1,100) then return account,account+chars end
 end
+-- Match MacroFrame's two populated ranges. Empty capacity is not a
+-- readable macro, and character IDs start after the account capacity.
 local function inspect(name)
     local first,last=limits();if not first then return end
-    local rows,labels,owned={}, {},nil
-    for id=1,last do
-        local label,ok,icon,b=read(GetMacroInfo,id)
-        if not ok or label~=nil and (type(label)~="string" or type(b)~="string") then return end
-        if label then
-            labels[label]=(labels[label] or 0)+1
-            rows[id]={id=id,label=label,body=b,icon=icon}
-            if id>first and b:sub(1,#HEADER+1)==HEADER.."\n" then
-                if owned or targetOf(b,name)==nil then return end
-                owned=rows[id]
-            end
+    local count,info=GetNumMacros,GetMacroInfo
+    local account,ok,chars=read(count)
+    if not ok or not integer(account,0,first) or not integer(chars,0,last-first) then return end
+    local labels,owned={},nil
+    for index=1,account+chars do
+        local id=index<=account and index or first+(index-account)
+        local label,valid,_,b=read(info,id)
+        if not valid or type(label)~="string" or type(b)~="string" then return end
+        local key=label:lower()
+        labels[key]=(labels[key] or 0)+1
+        if id>first and b:sub(1,#HEADER)==HEADER then
+            if owned or label~=LABELS[1] and label~=LABELS[2] or targetOf(b,name)==nil then return end
+            owned={id=id,label=label,body=b}
         end
     end
-    if owned and labels[owned.label]~=1 then return end
+    local a,stable,c=read(count)
+    if not stable or a~=account or c~=chars or GetNumMacros~=count or GetMacroInfo~=info
+        or owned and labels[owned.label:lower()]~=1 then return end
     local label
-    if not owned then for _,v in ipairs(LABELS) do if not labels[v] then label=v;break end end end
-    return {owned=owned,label=label,rows=rows,first=first,last=last}
+    if not owned and chars<last-first then
+        for _,v in ipairs(LABELS) do if not labels[v:lower()] then label=v;break end end
+    end
+    return {owned=owned,label=label,full=chars==last-first}
 end
 local function record()
     local name=spell()
@@ -156,6 +164,7 @@ local function save(target,pickup,expected,retainPreference)
         return false,"The macro changed. Reopen the target list."
     end
     local label=old and old.label or found.label
+    if not label and found.full then return false,"No character macro slots available." end
     if not label then return false,"Both Smart Innervate macro names are already in use." end
     local owner,profile,reader,editor,creator=AT.char,AT.db,GetMacroInfo,EditMacro,CreateMacro
     local function sameOwner()

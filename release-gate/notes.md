@@ -1,4 +1,4 @@
-# 1.5.2615 — Smart Innervate placement and target menu
-- Druid settings support left-click or left-drag pickup of the character macro; drop it onto a native action-bar slot yourself.
-- Corrects the right-click target menu when the stock Quick Keybind frame is absent, with a settings-side menu fallback if the action bar cannot supply a readable macro label. Choose a current party or raid member out of combat; hover shows the selected target.
-- Preserves the existing explicit cast, secure combat limits, route-lock checkbox, and taxi Guide snapshot. No automatic slot writes or cast. Offline regression checks only; actual gameplay remains unverified.
+# 1.5.2616 — Smart Innervate macro ownership and placement
+- Uses the stock occupied account and character macro ranges instead of querying empty capacity. A refused unused slot no longer prevents creating or picking up the addon-owned character macro.
+- Checks stable native counts and exact label/body ownership, including collisions and post-creation readback. Keeps unrelated macros, protected combat restrictions, native slot placement and explicit cast behavior intact.
+- Retains .2615 left-click/drag pickup and right-click party or raid target selection. Routing and Guide files are unchanged. Offline verification only; actual client behavior remains unverified.

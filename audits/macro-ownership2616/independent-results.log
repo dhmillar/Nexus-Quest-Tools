@@ -1,0 +1,123 @@
+
+### red
+base empty ('Cannot verify a unique owned Smart Innervate macro. | Cannot verify a unique owned Smart Innervate macro. | Cannot verify a unique owned Smart Innervate macro. | Place Smart Innervate first.', 7, 0, 0, 0)
+base account ('Cannot verify a unique owned Smart Innervate macro. | Cannot verify a unique owned Smart Innervate macro. | Cannot verify a unique owned Smart Innervate macro. | Place Smart Innervate first.', 7, 0, 0, 0)
+base existing ('Cannot verify a unique owned Smart Innervate macro. | Cannot verify a unique owned Smart Innervate macro. | Cannot verify a unique owned Smart Innervate macro. | Place Smart Innervate first.', 7, 0, 0, 0)
+candidate empty ('Click an empty action-bar slot for Smart Innervate.', 0, 1, 1, 1)
+candidate account ('Click an empty action-bar slot for Smart Innervate.', 0, 1, 1, 1)
+candidate existing ('Click an empty action-bar slot for Smart Innervate.', 0, 1, 0, 1)
+
+### ownership
+Blizzard_MacroUI/Blizzard_MacroUI.lua 04d24daa258aa4544be4952f9cbdcee92994bba4532a43ba27a23683028c9264
+Blizzard_MacroUI/Blizzard_MacroIconSelector.lua effd523d7e0d5714e23a477013556cac0803166bf277f59f830f40d9aa7f1be2
+Blizzard_APIDocumentationGenerated/MacroConstantsDocumentation.lua 1f2db5bb01c53390be8a1fc113bd7e62ae0fb05dcefc9cc4506a225003b82d3f
+base  
+('Cannot verify a unique owned Smart Innervate macro.|Cannot verify a unique owned Smart Innervate macro.|Cannot verify a unique owned Smart Innervate macro.|Place Smart Innervate first.', 7, 0, 0, 0)
+base macros[1]=other 1
+('Cannot verify a unique owned Smart Innervate macro.|Cannot verify a unique owned Smart Innervate macro.|Cannot verify a unique owned Smart Innervate macro.|Place Smart Innervate first.', 7, 0, 0, 0)
+base macros[121]=owned 121
+('Cannot verify a unique owned Smart Innervate macro.|Cannot verify a unique owned Smart Innervate macro.|Cannot verify a unique owned Smart Innervate macro.|Place Smart Innervate first.', 7, 0, 0, 0)
+base macros[1]=other;macros[121]=owned 1,121
+('Cannot verify a unique owned Smart Innervate macro.|Cannot verify a unique owned Smart Innervate macro.|Cannot verify a unique owned Smart Innervate macro.|Place Smart Innervate first.', 7, 0, 0, 0)
+candidate  
+('Click an empty action-bar slot for Smart Innervate.', 0, 1, 1, 1)
+candidate macros[1]=other 1
+('Click an empty action-bar slot for Smart Innervate.', 0, 1, 1, 1)
+candidate macros[121]=owned 121
+('Click an empty action-bar slot for Smart Innervate.', 0, 1, 0, 1)
+candidate macros[1]=other;macros[121]=owned 1,121
+('Click an empty action-bar slot for Smart Innervate.', 0, 1, 0, 1)
+duplicate refused
+across refused
+casefold refused
+reserved refused
+modified refused
+renamed refused
+crlf refused
+nilbody refused
+opaque refused
+occupiedRefused refused
+missingCount refused
+unknownCount refused
+badCount refused
+unstable refused
+opaqueCount refused
+hole refused
+busy refused
+unknownSpell refused
+full refused
+create return nil actual 122
+create return 121 actual 122
+create return 122 actual 122
+reordered cursor/target/left/right/tooltip/combat OK
+unverified creation refused return 121
+unverified creation refused macros[121]={"User",1,"/say hello"};return 121
+unverified creation refused macros[121]={n,i,b.."\n/say no"};return 121
+unverified creation refused macros[121]={n,i,b};fight=true;return 121
+
+### extra
+base drag (121, 1, 1)
+base frame absent (1, 1, 1)
+base frame hidden (1, 1, 1)
+candidate drag (121, 1, 1)
+candidate frame absent (1, 1, 1)
+candidate frame hidden (1, 1, 1)
+base party target tooltip combat stale passed
+base raid target tooltip combat stale passed
+base 20 negative cases, 300 idle ticks, three scales passed
+candidate party target tooltip combat stale passed
+candidate raid target tooltip combat stale passed
+candidate 20 negative cases, 300 idle ticks, three scales passed
+unlabelled settings fallback and clear passed
+cancel pass
+full_existing pass
+full_new pass
+unlearned_then_learned pass
+party_to_raid pass
+no_label pass
+custom_no_slot pass
+missing_binding_helper pass
+unknown_binding pass
+combat_drag pass
+
+### options
+base 0.72 240 True
+base 0.72 409 True
+base 0.72 680 True
+base 1 240 True
+base 1 409 True
+base 1 680 True
+base 1.25 240 True
+base 1.25 409 True
+base 1.25 680 True
+base 1.5 240 True
+base 1.5 409 True
+base 1.5 680 True
+candidate 0.72 240 True
+candidate 0.72 409 True
+candidate 0.72 680 True
+candidate 1 240 True
+candidate 1 409 True
+candidate 1 680 True
+candidate 1.25 240 True
+candidate 1.25 409 True
+candidate 1.25 680 True
+candidate 1.5 240 True
+candidate 1.5 409 True
+candidate 1.5 680 True
+
+### verify
+8c1f8b966e1d4dc0069e5d73f15a6f68fb33de417c448c65c9393632e6427e36 NexusQuestTools-1.5.2615-forever.zip members 445
+4f32576b11ed93a5b614ac6d856f1f637d50a2b7036f4ea5ab32635aa7ceffc7 base/SmartInnervate.lua
+8901e7630e22e12770d3c31ff7581fe889708483533a458f05b322e3a5360a23 candidate/SmartInnervate.lua
+70fd9fdd6436e8f37606622b70c06e95ab1b161cd92a2833c8c27c8912d4a2a1 forward.patch base -> candidate exact
+9f9eb029472599420a8dc3ba60dcd7002c7581c0863c86018f75e334d9832d03 reverse.patch candidate -> base exact
+base compiled Lua 5.1 390
+candidate compiled Lua 5.1 390
+6049186f47fb9ae48734efd58a5a671865645b18f24c4f490b38eda436cc7510 NQT/Route.lua
+826d6504a621dbebfe433a284dc8eaa7ffe83bd0bdb9793178912e6d11078cb8 NQT/WorldRoute.lua
+3c1437481a711e6ac7e660c707131999d84be2bd2fffad3381151ff693bf1523 NQT/Quests.lua
+7785477c91414b8c20c213cc02e79bc025295b3212ef25c74122e23463426235 NQT/TerrainLoader.lua
+
+### package
+58f6fba126074563ad4ef72cdd2d56d0d7a0287fafe89f41fe743b064d204ecf 390 445 4 CF=true dry only
