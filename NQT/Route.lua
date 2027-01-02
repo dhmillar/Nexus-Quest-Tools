@@ -1879,8 +1879,15 @@ local function data(quest,diagnostic)
     local settled=painted and painted.snapshot
     local first=settled and settled.quest==quest and settled.path==currentPath
         and watchedSwitch.keepPath(currentPath) and not (scopeGuide or scopeTurnIn)
-        and painted.atomicInk and painted.atomicInk.source==selectionSource
-        and painted.map==call(maps.GetBestMapForUnit,"player")
+        and (painted.atomicInk and painted.atomicInk.source==selectionSource
+            or painted.minimapData and painted.minimapData.firstChildSource==selectionSource and selectionSource~=nil)
+    -- An outdoor Micro can replace the native Zone ID without changing the
+    -- planner chart. This authorizes only a later same-path proof, never
+    -- a floor, distance or new owner. Recovered coordinates deliberately
+    -- lack atomicInk, so carry only the source of a proven first path.
+    local firstChart=first and call(maps.GetBestMapForUnit,"player")
+    first=first and finite(firstChart) and (firstChart==painted.map or not scopeWaypoint
+        and call(AT.GetOutdoorMicroRouteParent,firstChart)==painted.map)
     if not first and AT.GetCaveQuestWalkingData then
         local ok,handled,origin,path,selected,reason,raw=pcall(AT.GetCaveQuestWalkingData,quest,selectionSource)
         if not ok or not ordinary(handled) or not ordinary(origin) or not ordinary(path) or not ordinary(selected) or not ordinary(reason) or not ordinary(raw) then handled=nil end
@@ -2027,7 +2034,9 @@ local function data(quest,diagnostic)
     end
     local exactObjectPoint,staticItemPoint,following
     if first and painted and painted.snapshot==settled and settled.path==currentPath
-        and currentPath and playerMap==painted.map and not staging and not manualExit and not exit
+        and currentPath and playerMap==painted.map and rawChart==firstChart
+        and (rawChart==playerMap or watchedSwitch.ink.outdoorChild({rawPlayerChart=rawChart,origin=origin}))
+        and not staging and not manualExit and not exit
         and not (scopeGuide or scopeTurnIn) and painted.minimapData
         and (scopeWaypoint and call(AT.DoesPublishedWaypointMatch,currentPath,nil,playerMap)==true
             or not scopeWaypoint and quest>0 and call(C_QuestLog and C_QuestLog.IsOnQuest,quest)==true)
@@ -2080,7 +2089,8 @@ local function data(quest,diagnostic)
             return {insideTaskArea=true}
         end
     end
-    local routeData={firstPath=following,quest=quest, origin=origin, w=w, h=h, cosine=math.cos(heading), sine=math.sin(heading),
+    local routeData={firstPath=following,firstChildSource=following and microOrigin and selectionSource or nil,
+        quest=quest, origin=origin, w=w, h=h, cosine=math.cos(heading), sine=math.sin(heading),
         path=path, selected=original or selected, reason=why, minimapProjection=minimapProjection,
         exactObjectPoint=selectionSource=="nearby" and exactObjectPoint==true and not (scopeWaypoint
             or scopeGuide or scopeTurnIn or staging or recovered or metrics) and playerMap==rawChart,

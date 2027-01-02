@@ -1,0 +1,101 @@
+
+### verify
+57bd301f1bf2416da20020fceff2c6d89e958178c0cba1bff9f09f66b39edf54 NexusQuestTools-1.5.2617-forever.zip members 445
+6049186f47fb9ae48734efd58a5a671865645b18f24c4f490b38eda436cc7510 base/Route.lua
+2ac1bb4654ab31e7c50b73e82507c83ff13a83ed56d3f57f57ec66ea1f4b5b37 candidate/Route.lua
+93196fbe973125e60cf9616e1bf10839061dea45ebada87481d15f018a457f1e forward.patch base -> candidate exact
+e184828f2895814460201bc0b6a07f03117a34a074e733aa133ea37c347f85b6 reverse.patch candidate -> base exact
+base compiled Lua 5.1 390
+candidate compiled Lua 5.1 390
+6049186f47fb9ae48734efd58a5a671865645b18f24c4f490b38eda436cc7510 NQT/Route.lua
+826d6504a621dbebfe433a284dc8eaa7ffe83bd0bdb9793178912e6d11078cb8 NQT/WorldRoute.lua
+3c1437481a711e6ac7e660c707131999d84be2bd2fffad3381151ff693bf1523 NQT/Quests.lua
+7785477c91414b8c20c213cc02e79bc025295b3212ef25c74122e23463426235 NQT/TerrainLoader.lua
+
+### package
+6d9e9373bcd37fbd08b0e439bcdeed2f42249304489405932cc754b9625b34f2 390 445 4 CF=true dry only
+
+### childgate
+child-0-0 0
+child-0-1 0
+child-1-0 0
+child-1-1 0
+
+### guards
+childguard-1 0
+childguard-0 0
+
+### receipt
+child-0-0.log 1584 [87, 87, 87, 2127, 87, 0, 0, 0, 75009]
+child-1-0.log 1584 [0, 0, 0, 0, 0, 0, 0, 0, 65883]
+child-0-1.log 1584 [99, 99, 99, 2247, 99, 0, 0, 0, 54387]
+child-1-1.log 1584 [99, 99, 99, 2247, 99, 0, 0, 0, 54387]
+15 withdrawal and control cases identical
+equal owners-d0-v0.log owners-d0-v1.log
+equal toggle-d0-v0.log toggle-d0-v1.log
+equal prefix-d1-v0.log final-prefix.log
+equal order61-d0-v0.log order61-d0-v1.log
+equal guard61-d1-v0.log final-guard61.log
+equal prefix-d0-v0.log prefix-d0-v1.log
+equal owners-d1-v0.log final-owners.log
+equal order61-d1-v0.log final-order61.log
+equal guard61-d0-v0.log guard61-d0-v1.log
+equal reuse61-d0-v0.log reuse61-d0-v1.log
+equal mixed15-d1-v0.log final-mixed15.log
+equal steady-d1-v0.log final-steady.log
+equal handoff61-d0-v0.log handoff61-d0-v1.log
+equal adverse61-d0-v0.log adverse61-d0-v1.log
+equal handoff61-d1-v0.log final-handoff61.log
+equal resize51-d1-v0.log final-resize51.log
+equal reuse61-d1-v0.log final-reuse61.log
+equal mixed15-d0-v0.log mixed15-d0-v1.log
+equal adverse61-d1-v0.log final-adverse61.log
+equal resize51-d0-v0.log resize51-d0-v1.log
+equal steady-d0-v0.log steady-d0-v1.log
+equal toggle-d1-v0.log toggle-d1-v1.log
+
+### Independent historical and latest totals
+closed-pin-strong.log TOTAL EXACT PHYSICAL FRONT extra-pin156 2 green 0 red
+historical-extra-gap50-0-50.log TOTAL EXACT PHYSICAL FRONT extra-gap50 50 green 0 red
+historical-extra-owner34-0-34.log TOTAL EXACT PHYSICAL FRONT extra-owner34 34 green 0 red
+historical-extra-pin10-0-10.log TOTAL EXACT PHYSICAL FRONT extra-pin10 10 green 0 red
+historical-extra-pin156-0-60.log TOTAL EXACT PHYSICAL FRONT extra-pin156 60 green 0 red
+historical-extra-pin156-120-156.log TOTAL EXACT PHYSICAL FRONT extra-pin156 34 green 2 red
+historical-extra-pin156-60-120.log TOTAL EXACT PHYSICAL FRONT extra-pin156 60 green 0 red
+historical-extra-taxi12-0-12.log TOTAL EXACT PHYSICAL FRONT extra-taxi12 12 green 0 red
+historical-extra-triple140-0-60.log TOTAL EXACT PHYSICAL FRONT extra-triple140 60 green 0 red
+historical-extra-triple140-120-140.log TOTAL EXACT PHYSICAL FRONT extra-triple140 20 green 0 red
+historical-extra-triple140-60-120.log TOTAL EXACT PHYSICAL FRONT extra-triple140 60 green 0 red
+historical-extra110-0-60.log TOTAL EXACT PHYSICAL FRONT extra110 60 green 0 red
+historical-extra110-60-110.log TOTAL EXACT PHYSICAL FRONT extra110 50 green 0 red
+historical-extra121-0-60.log TOTAL EXACT PHYSICAL FRONT extra121 60 green 0 red
+historical-extra121-120-121.log TOTAL EXACT PHYSICAL FRONT extra121 1 green 0 red
+historical-extra121-60-120.log TOTAL EXACT PHYSICAL FRONT extra121 60 green 0 red
+historical-extra13-0-13.log TOTAL EXACT PHYSICAL FRONT extra13 13 green 0 red
+historical-extra50-0-50.log TOTAL EXACT PHYSICAL FRONT extra50 50 green 0 red
+historical-prior567-0-60.log TOTAL EXACT PHYSICAL FRONT prior567 60 green 0 red
+historical-prior567-120-180.log TOTAL EXACT PHYSICAL FRONT prior567 60 green 0 red
+historical-prior567-180-240.log TOTAL EXACT PHYSICAL FRONT prior567 60 green 0 red
+historical-prior567-240-300.log TOTAL EXACT PHYSICAL FRONT prior567 60 green 0 red
+historical-prior567-300-360.log TOTAL EXACT PHYSICAL FRONT prior567 60 green 0 red
+historical-prior567-360-420.log TOTAL EXACT PHYSICAL FRONT prior567 60 green 0 red
+historical-prior567-420-480.log TOTAL EXACT PHYSICAL FRONT prior567 60 green 0 red
+historical-prior567-480-540.log TOTAL EXACT PHYSICAL FRONT prior567 60 green 0 red
+historical-prior567-540-567.log TOTAL EXACT PHYSICAL FRONT prior567 27 green 0 red
+historical-prior567-60-120.log TOTAL EXACT PHYSICAL FRONT prior567 60 green 0 red
+latest-caption123.log TOTAL EXACT caption123 8 green 0 red
+latest-caption124.log TOTAL EXACT caption124 10 green 0 red
+latest-clear119.log TOTAL EXACT clear119 20 green 0 red
+latest-clipped121.log TOTAL EXACT clipped121 6 green 0 red
+latest-credits114.log TOTAL EXACT credits114 20 green 0 red
+latest-fresh116.log TOTAL EXACT fresh116 32 green 0 red
+latest-fresh117.log TOTAL EXACT fresh117 18 green 0 red
+latest-ordinary120.log TOTAL EXACT ordinary120 20 green 0 red
+latest-ordinary125.log TOTAL EXACT ordinary125 14 green 0 red
+latest-pan120.log TOTAL EXACT pan120 10 green 0 red
+latest-pan121.log TOTAL EXACT pan121 10 green 0 red
+latest-restore122.log TOTAL EXACT restore122 16 green 0 red
+latest-spf123.log TOTAL EXACT spf123 12 green 0 red
+latest-successor-probe.log TOTAL EXACT successor-probe 4 green 0 red
+latest-successor117.log TOTAL EXACT successor117 20 green 0 red
+latest-successor118.log TOTAL EXACT successor118 16 green 0 red

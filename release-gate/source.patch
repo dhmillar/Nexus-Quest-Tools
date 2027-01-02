@@ -4,187 +4,60 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2616
-+## Version: 1.5.2617
+-## Version: 1.5.2617
++## Version: 1.5.2618
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/SmartInnervate.lua
-+++ b/NQT/SmartInnervate.lua
-@@ -106,26 +106,58 @@
- end
- -- Match MacroFrame's two populated ranges. Empty capacity is not a
- -- readable macro, and character IDs start after the account capacity.
-+-- The icon is not an ownership witness. Never inspect or propagate it.
-+local function counts(reader,first,last)
-+    if not ordinary(reader) or type(reader)~="function" then return nil,"Macro counts unavailable. Open /macro and retry." end
-+    local ok,a,c=pcall(reader)
-+    if not ok then return nil,"WoW refused the macro count. Close /macro and retry." end
-+    if not ordinary(a) or not ordinary(c) then return nil,"Macro counts are restricted. Retry when available." end
-+    if not integer(a,0,first) then return nil,"Invalid account macro count. Check /macro." end
-+    if not integer(c,0,last-first) then return nil,"Invalid character macro count. Check /macro." end
-+    return a,c
-+end
-+local function macroRow(info,id,character)
-+    if not ordinary(info) or type(info)~="function" then return nil,"Macro information unavailable. Open /macro and retry." end
-+    local ok,label,_,text=pcall(info,id)
-+    if not ok then return nil,"WoW refused an occupied macro slot. Close /macro and retry." end
-+    if not ordinary(label) then return nil,"An occupied macro name is restricted. Retry later." end
-+    if type(label)~="string" then return nil,"An occupied macro name is missing. Check both /macro tabs." end
-+    -- All occupied names can collide. Only these exact character slots
-+    -- can ever be owned, edited, picked up or used as a target binding.
-+    if not character or label~=LABELS[1] and label~=LABELS[2] then return label end
-+    if not ordinary(text) then return nil,"A reserved character macro is restricted. Retry later." end
-+    if type(text)~="string" then return nil,"A reserved character macro has no readable text. Check /macro." end
-+    text=text:gsub("\r\n","\n"):gsub("\n$","")
-+    return label,text
-+end
- local function inspect(name)
--    local first,last=limits();if not first then return end
-+    local first,last=limits()
-+    if not first then return nil,"Macro slot limits unavailable. Open /macro and retry." end
-     local count,info=GetNumMacros,GetMacroInfo
--    local account,ok,chars=read(count)
--    if not ok or not integer(account,0,first) or not integer(chars,0,last-first) then return end
-+    local account,chars=counts(count,first,last)
-+    if not account then return nil,chars end
-+    if not ordinary(info) or type(info)~="function" then return nil,"Macro information unavailable. Open /macro and retry." end
-     local labels,owned={},nil
-     for index=1,account+chars do
-         local id=index<=account and index or first+(index-account)
--        local label,valid,_,b=read(info,id)
--        if not valid or type(label)~="string" or type(b)~="string" then return end
-+        local label,b=macroRow(info,id,id>first)
-+        if not label then return nil,b end
-         local key=label:lower()
-         labels[key]=(labels[key] or 0)+1
--        if id>first and b:sub(1,#HEADER)==HEADER then
--            if owned or label~=LABELS[1] and label~=LABELS[2] or targetOf(b,name)==nil then return end
-+        if b and b:sub(1,#HEADER)==HEADER then
-+            if owned then return nil,"Multiple Smart Innervate character macros. Check /macro for duplicates." end
-+            if targetOf(b,name)==nil then return nil,"Smart Innervate text differs from its template. Check the character tab in /macro." end
-             owned={id=id,label=label,body=b}
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -1879,8 +1879,15 @@
+     local settled=painted and painted.snapshot
+     local first=settled and settled.quest==quest and settled.path==currentPath
+         and watchedSwitch.keepPath(currentPath) and not (scopeGuide or scopeTurnIn)
+-        and painted.atomicInk and painted.atomicInk.source==selectionSource
+-        and painted.map==call(maps.GetBestMapForUnit,"player")
++        and (painted.atomicInk and painted.atomicInk.source==selectionSource
++            or painted.minimapData and painted.minimapData.firstChildSource==selectionSource and selectionSource~=nil)
++    -- An outdoor Micro can replace the native Zone ID without changing the
++    -- planner chart. This authorizes only a later same-path proof, never
++    -- a floor, distance or new owner. Recovered coordinates deliberately
++    -- lack atomicInk, so carry only the source of a proven first path.
++    local firstChart=first and call(maps.GetBestMapForUnit,"player")
++    first=first and finite(firstChart) and (firstChart==painted.map or not scopeWaypoint
++        and call(AT.GetOutdoorMicroRouteParent,firstChart)==painted.map)
+     if not first and AT.GetCaveQuestWalkingData then
+         local ok,handled,origin,path,selected,reason,raw=pcall(AT.GetCaveQuestWalkingData,quest,selectionSource)
+         if not ok or not ordinary(handled) or not ordinary(origin) or not ordinary(path) or not ordinary(selected) or not ordinary(reason) or not ordinary(raw) then handled=nil end
+@@ -2027,7 +2034,9 @@
+     end
+     local exactObjectPoint,staticItemPoint,following
+     if first and painted and painted.snapshot==settled and settled.path==currentPath
+-        and currentPath and playerMap==painted.map and not staging and not manualExit and not exit
++        and currentPath and playerMap==painted.map and rawChart==firstChart
++        and (rawChart==playerMap or watchedSwitch.ink.outdoorChild({rawPlayerChart=rawChart,origin=origin}))
++        and not staging and not manualExit and not exit
+         and not (scopeGuide or scopeTurnIn) and painted.minimapData
+         and (scopeWaypoint and call(AT.DoesPublishedWaypointMatch,currentPath,nil,playerMap)==true
+             or not scopeWaypoint and quest>0 and call(C_QuestLog and C_QuestLog.IsOnQuest,quest)==true)
+@@ -2080,7 +2089,8 @@
+             return {insideTaskArea=true}
          end
      end
--    local a,stable,c=read(count)
--    if not stable or a~=account or c~=chars or GetNumMacros~=count or GetMacroInfo~=info
--        or owned and labels[owned.label:lower()]~=1 then return end
-+    local a,c=counts(count,first,last)
-+    if not a then return nil,c end
-+    local start,finish=limits()
-+    if a~=account or c~=chars or start~=first or finish~=last or not ordinary(GetNumMacros)
-+        or not ordinary(GetMacroInfo) or GetNumMacros~=count or GetMacroInfo~=info then
-+        return nil,"Macro list changed during setup. Close /macro and retry."
-+    end
-+    if owned and labels[owned.label:lower()]~=1 then return nil,"Smart Innervate name collision. Check both /macro tabs." end
-     local label
-     if not owned and chars<last-first then
-         for _,v in ipairs(LABELS) do if not labels[v:lower()] then label=v;break end end
-@@ -134,9 +166,9 @@
- end
- local function record()
-     local name=spell()
--    if not name then return end
--    local found=inspect(name)
--    if found then return found.owned,name,found end
-+    if not name then return nil,nil,nil,"Innervate is not learned or unavailable." end
-+    local found,reason=inspect(name)
-+    return found and found.owned,name,found,reason
- end
- local function say(s)
-     if AT.Say then AT.Say(s) end
-@@ -150,8 +182,8 @@
-     if pickup and (not PickupMacro or not cursorEmpty()) then return false,"Clear your cursor before picking up Smart Innervate." end
-     local name=spell()
-     if not name then return false,"Learn Innervate before setting up the macro." end
--    local found=inspect(name)
--    if not found then return false,"Cannot verify a unique owned Smart Innervate macro." end
-+    local found,reason=inspect(name)
-+    if not found then return false,reason end
-     local old=found.owned
-     local saved=AT.char.smartInnervateTarget
-     if old then
-@@ -177,13 +209,16 @@
-     local wanted=body(name,target and target.name)
-     if #wanted>255 or not same() then return false,"Cannot safely write the macro." end
-     if old and old.body~=wanted then
--        local check=inspect(name)
--        if not check or not check.owned or check.owned.id~=old.id or check.owned.body~=old.body or check.owned.label~=old.label
-+        local check,why=inspect(name)
-+        if not check then return false,why end
-+        if not check.owned or check.owned.id~=old.id or check.owned.body~=old.body or check.owned.label~=old.label
-             or not same() or target and not identify(target.guid,target.name) then return false,"The macro or group changed. Reopen the list." end
-     end
-     if target and not identify(target.guid,target.name) or not same() then
-         return false,"The group or combat state changed. Reopen the list."
-     end
-+    if not old and (not ordinary(creator) or type(creator)~="function") then return false,"WoW macro creation unavailable. Open /macro and retry." end
-+    if old and old.body~=wanted and (not ordinary(editor) or type(editor)~="function") then return false,"WoW macro editing unavailable. Retry later." end
-     busy=true
-     local ok=true
-     if not old or old.body~=wanted then
-@@ -193,7 +228,9 @@
-         ok=success and r~=false
-     end
-     cache=nil
--    local latest=sameOwner() and inspect(name)
-+    if not sameOwner() then busy=false;return false,"Macro owner changed during setup. Retry." end
-+    local latest,why=inspect(name)
-+    if not latest then busy=false;return false,why end
-     local actual=latest and latest.owned
-     if not actual or actual.body~=wanted or actual.label~=label or not ok or not sameOwner() then
-         busy=false;return false,"WoW did not save the macro. Check character macro space."
-@@ -205,20 +242,27 @@
-     if pickup then
-         if not same() or not cursorEmpty() then return false,"Leave combat and clear your cursor before picking up the macro." end
-         local _,picked=read(PickupMacro,actual.id)
--        if not picked or value(GetCursorInfo)~="macro" then return false,"Open the native macro window and drag "..label.." to an empty action slot." end
-+        if not picked or value(GetCursorInfo)~="macro" then return false,"Pickup unavailable. Drag the character macro from /macro to an empty action slot." end
-     end
-     return true
- end
- function AT.PickupSmartInnervateMacro()
--    local current,name=record()
-+    if busy or not unlocked() then return false,"Leave combat before changing Smart Innervate." end
-+    local current,_,found,reason=record()
-+    if not found then return false,reason end
-     local saved=AT.char and AT.char.smartInnervateTarget
-     local target=type(saved)=="table" and identify(saved.guid,saved.name) and saved or nil
-     return save(target,true,current,not target and type(saved)=="table")
- end
- function AT.OpenSmartInnervateMenu(owner,expected)
-     if not unlocked() then say("Leave combat to change your Innervate target.");return false end
--    local macro,name=record()
--    if not macro then say("Place Smart Innervate first.");return false end
-+    local macro,_,inventory,reason=record()
-+    if not macro then
-+        say(reason or inventory and inventory.full and "No character macro slots available."
-+            or inventory and not inventory.label and "Both Smart Innervate macro names are already in use."
-+            or "Place Smart Innervate first.")
-+        return false
-+    end
-     if expected and (macro.id~=expected.id or macro.body~=expected.body or macro.label~=expected.label) then return false end
-     local rows=roster()
-     if not MenuUtil or type(MenuUtil.CreateContextMenu)~="function" then say("The native target menu is unavailable.");return false end
-@@ -254,8 +298,8 @@
-     if not known then return end
-     if not cache or cache.label~=label then cache=record() end
-     if not cache or cache.label~=label then return end
--    local l,ok,_,b=read(GetMacroInfo,cache.id)
--    if not ok or l~=label or b~=cache.body or targetOf(b,name)==nil then cache=nil;return end
-+    local l,b=macroRow(GetMacroInfo,cache.id,true)
-+    if l~=label or b~=cache.body or targetOf(b,name)==nil then cache=nil;return end
-     return cache,name,stored
- end
- local function disarmStale()
+-    local routeData={firstPath=following,quest=quest, origin=origin, w=w, h=h, cosine=math.cos(heading), sine=math.sin(heading),
++    local routeData={firstPath=following,firstChildSource=following and microOrigin and selectionSource or nil,
++        quest=quest, origin=origin, w=w, h=h, cosine=math.cos(heading), sine=math.sin(heading),
+         path=path, selected=original or selected, reason=why, minimapProjection=minimapProjection,
+         exactObjectPoint=selectionSource=="nearby" and exactObjectPoint==true and not (scopeWaypoint
+             or scopeGuide or scopeTurnIn or staging or recovered or metrics) and playerMap==rawChart,
 --- a/NQT_Database/NQT_Database.toc
 +++ b/NQT_Database/NQT_Database.toc
 @@ -2,7 +2,7 @@
  ## Title: Nexus Quest Tools - Database
  ## Notes: Shared quest, item, creature and flight reference data for NQT.
  ## Author: Dennis
--## Version: 1.5.2616
-+## Version: 1.5.2617
+-## Version: 1.5.2617
++## Version: 1.5.2618
  ## DefaultState: enabled
  ## LoadOnDemand: 1
  EscortOfferData.lua
@@ -194,8 +67,8 @@
  ## Title: Nexus Quest Tools - Terrain
  ## Notes: Native load-on-demand walking terrain and routing evidence.
  ## Author: Dennis
--## Version: 1.5.2616
-+## Version: 1.5.2617
+-## Version: 1.5.2617
++## Version: 1.5.2618
  ## RequiredDep: NQT
  ## DefaultState: enabled
  ## LoadOnDemand: 1

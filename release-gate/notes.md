@@ -1,4 +1,5 @@
-# 1.5.2617 — Smart Innervate ownership diagnostics and setup
-- Verifies occupied names and reads macro text only for the reserved character macro; ignores irrelevant icon metadata and unrelated macro bodies. Accepts CRLF and a single final newline for exact template matching.
-- Adds specific safe refusal messages for counts, occupied rows, restricted data, collisions, modified text, full character slots, and pickup. No unrelated macro is edited or deleted.
-- Preserves explicit player placement and casting, native secure restrictions, targeting menu, Guide and routing. Offline tests reproduce multiple plausible failures; the specific live cause remains unconfirmed.
+# 1.5.2618 — Locked-route outdoor submap continuity
+- Preserves an existing positively validated first quest route when the outdoor child chart resolves back to the same parent zone, path, quest and source.
+- Prevents a transient raw chart mismatch from clearing both route surfaces and the destination pin before the existing parent proof is evaluated.
+- No general dynamic routing change, no change to quest selection, no inferred floor, no new path authorization. Automatic route recalculation stays off by default.
+- Offline reproduced cases only; live flashing still requires player verification. Dynamic routing and unrelated issues remain under investigation.
