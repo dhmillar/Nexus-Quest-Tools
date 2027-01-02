@@ -835,6 +835,47 @@ function stockChartInk.routeEndOwned(bank,pin,parent)
     return bank and pin and bank.routeEnd==pin and parent and measurable(pin)
         and stockChartInk.receipt(pin.IsProtected,pin,false) and stockChartInk.receipt(pin.GetParent,pin,parent)
 end
+-- A different marker for the same objective reuses its owned world pin.
+-- Move that anchor only after both new body sets pass readback and before
+-- releasing either previous set. Restore the old point on pair rollback.
+function stockChartInk.stageMarker(t,path,w,h)
+    local bank,layer,host=lines,overlay,canvas
+    local pin=bank and bank.routeEnd
+    local pt,bounds=points and points[#path.waypoints],viewBounds
+    -- A previously clipped destination has no visible pin to hand off.
+    -- Leave initial display to the normal route-end painter.
+    if not pin or stockChartInk.routeEndOwned(bank,pin,layer) and stockChartInk.receipt(pin.IsShown,pin,false) then return true end
+    if not pt or not bounds or not finite(pt[1]) or not finite(pt[2]) then return false end
+    if pt[1]<bounds[1] or pt[1]>bounds[2] or pt[2]<bounds[3] or pt[2]>bounds[4] then return true end
+    local function owns()
+        return lines==bank and overlay==layer and canvas==host and not bank.revoked
+            and AT.routeInkPair==t and t.path==path and not t.published and not t.revoked
+            and stockChartInk.routeEndOwned(bank,pin,layer)
+    end
+    local function read()
+        if not owns() then return end
+        local ok,a,b,c,x,y=pcall(pin.GetPoint,pin,1)
+        if ok and clean(a) and clean(b) and clean(c) and a=="CENTER" and b==layer and c=="TOPLEFT"
+            and finite(x) and finite(y) and owns() then return x,y end
+    end
+    local x,y=pt[1]*w,-pt[2]*h
+    local u,v=read()
+    if not u or not stockChartInk.receipt(pin.IsVisible,pin,true) or not t.visible(pin) then return false end
+    local function positioned()
+        local a,b=read()
+        return a and math.abs(a-x)<.001 and math.abs(b-y)<.001
+            and stockChartInk.receipt(pin.IsVisible,pin,true) and t.visible(pin)
+    end
+    t.markerVisible=positioned
+    if positioned() then return true end
+    if not owns() then return false end
+    t.restoreMarker=function()
+        if positioned() and owns() then call(pin.SetPoint,pin,"CENTER",layer,"TOPLEFT",u,v) end
+    end
+    local ok,result=pcall(pin.SetPoint,pin,"CENTER",layer,"TOPLEFT",x,y)
+    return ok and clean(result) and result~=false and positioned()
+end
+
 function stockChartInk.paintRouteEnd(bank,path,used,w,h,turnIn)
     if not bank or bank~=lines then return end
     local pin=bank.routeEnd
@@ -6835,10 +6876,10 @@ end
 
 -- A positively published ordinary bank is detached from the mutable
 -- world painter before a different held owner starts a new draft.
-function stockChartInk.physicalDescriptor(bank,layer,host,map,layout,retained,city)
+function stockChartInk.physicalDescriptor(bank,layer,host,map,layout,retained,city,layered)
     if not (bank and layer and host and map
         and (city and city.status=="approach_only" and city.arrivalAllowed==false and city.finalConnectorVerified==false
-            or bank.walkPath and bank.walkQuest and bank.walkPath.current71542Graph and not bank.walkPath.caveLayered)
+            or bank.walkPath and bank.walkQuest and (layered and bank.walkPath.caveLayered or bank.walkPath.current71542Graph and not bank.walkPath.caveLayered))
         and measurable(layer) and stockChartInk.receipt(layer.GetParent,layer,host)) then return end
     local desc={layer=layer,host=host,anchorHost=host,strokes={},extra={},
         layout=layout,retainedLayout=retained}
@@ -6935,24 +6976,35 @@ function AT.RecycleOrdinaryWorldFront(saved,coord)
     stockChartInk.ordinaryAlternate={saved=saved,host=host,coord=coord}
     return true
 end
-function AT.CaptureOrdinaryWorldFront(quest,path)
+function AT.CaptureOrdinaryWorldFront(quest,path,layered)
     local bank,layer,host,map=lines,overlay,canvas,WorldMapFrame
+    local bounds=bank and (layered and bank.layerBounds or bank.nativeClipBounds)
     if not (bank and bank.walkPath==path and bank.walkQuest==quest and not bank.revoked
         and not bank.parked and bank.mapHost==map and bank.canvasHost==host
-        and bank.nativeClipBounds and not (controller or mapWise)
+        and bounds and not (controller or mapWise)
         and measurable(layer) and stockChartInk.receipt(layer.GetParent,layer,host)
         and call(layer.IsVisible,layer)==true and call(host.IsVisible,host)==true) then return end
     local saved=surfaces[host]
     if not (saved and saved[1]==layer and saved[2]==bank) then return end
     local port=call(host.GetParent,host)
     local basis=bank.stitchedView
-    local bounds=bank.nativeClipBounds
     local function sample(f,o,expected)
         if not clean(f) or type(f)~="function" then return false end
         local ok,v=pcall(f,o)
         return ok and clean(v) and (v==nil or v==expected)
     end
-    local function retained()
+    local desc
+    local function retained(surface)
+        -- The old scissor is part of adoption. After a viewport change the
+        -- detached bank is only a physical retirement receipt. Require
+        -- another measured draft on this exact map and canvas, never use
+        -- its new bounds to validate old pathfinding or a different host.
+        local pending=AT.RoutePhysicalPending
+        local nextBank=surface and pending and pending.oldWorld==saved and pending.oldPath==path
+            and canvas==host and lines~=bank and lines and lines.mapHost==map and lines.canvasHost==host
+            and lines.chart==bank.chart and lines.chartW==bank.chartW and lines.chartH==bank.chartH
+            and lines.walkPath and not lines.revoked and lines
+        local changedView=false
         if not (map==WorldMapFrame and measurable(map) and measurable(host) and measurable(port)
             and call(map.IsVisible,map)==true and call(host.IsVisible,host)==true
             and call(port.IsVisible,port)==true and call(host.GetParent,host)==port
@@ -6981,29 +7033,71 @@ function AT.CaptureOrdinaryWorldFront(quest,path)
                 if not (ok and clean(own) and (own==nil or own==host)) then return false end
             elseif owns~=false or port~=sc or sc.Child~=host or not sample(map.GetCanvas,map,host) then return false end
             local u,v,z=call(api.GetView)
-            if u~=basis.u or v~=basis.v or z~=basis.zoom or call(api.ArtTopLevel)~=bank.nativeProviderArt then return false end
+            if not (finite(u) and finite(v) and finite(z) and z>0) then return false end
+            changedView=u~=basis.u or v~=basis.v or z~=basis.zoom
+            if changedView then
+                local target=nextBank and nextBank.stitchedView
+                if not (target and target.api==api and target.u==u and target.v==v and target.zoom==z
+                    and target.project==basis.project and target.worldFromMap==basis.worldFromMap
+                    and target.mapFromWorld==basis.mapFromWorld) then return false end
+            end
+            if call(api.ArtTopLevel)~=(layered and bank.transferArt or bank.nativeProviderArt) then return false end
         else
             if not (call(port.GetParent,port)==map and sample(map.GetCanvas,map,host) and map.ScrollContainer==port
-                and displayedArt(map)==bank.artID) then return false end
+                and (layered and bank.layerArt~=nil and displayedArt(map)==bank.layerArt or not layered and displayedArt(map)==bank.artID)) then return false end
         end
         local ok,l,b,pw,ph=pcall(port.GetRect,port)
         local got,cl,cb,cw,ch=pcall(host.GetRect,host)
         if not (ok and got and clean(l) and clean(b) and clean(pw) and clean(ph)
             and clean(cl) and clean(cb) and clean(cw) and clean(ch)) then return false end
         local ps,cs=call(port.GetEffectiveScale,port),call(host.GetEffectiveScale,host)
-        if not (finite(ps) and ps>0 and finite(cs) and cs>0 and math.max(.125,cs/ps)==bank.nativeClipScale) then return false end
-        if l==nil and b==nil and pw==nil and ph==nil or cl==nil and cb==nil and cw==nil and ch==nil then return true end
+        if not (finite(ps) and ps>0 and finite(cs) and cs>0) then return false end
+        local sameScale=math.max(layered and 1 or .125,cs/ps)==(layered and bank.layerScale or bank.nativeClipScale)
+        if l==nil and b==nil and pw==nil and ph==nil or cl==nil and cb==nil and cw==nil and ch==nil then return sameScale and not changedView end
         if not (finite(l) and finite(b) and finite(pw) and finite(ph) and finite(cl) and finite(cb)
             and cw==bank.chartW and ch==bank.chartH) then return false end
         local left,right=(l*ps-cl*cs)/(cw*cs),((l+pw)*ps-cl*cs)/(cw*cs)
         local top,bottom=((cb+ch)*cs-(b+ph)*ps)/(ch*cs),((cb+ch)*cs-b*ps)/(ch*cs)
         if not basis then left,right=math.max(0,left),math.min(1,right);top,bottom=math.max(0,top),math.min(1,bottom) end
-        return left==bounds[1] and right==bounds[2] and top==bounds[3] and bottom==bounds[4]
+        if sameScale and not changedView and left==bounds[1] and right==bounds[2]
+            and top==bounds[3] and bottom==bounds[4] then return true end
+        if not nextBank and not changedView and not layered and AT.db and AT.db.autoRouteRecalculate==true
+            and lines==bank and canvas==host and overlay==layer and right>left and bottom>top
+            and desc and finite(bank.endX) and finite(bank.endY)
+            and bank.endX>left*cw and bank.endX<right*cw and -bank.endY>top*ch and -bank.endY<bottom*ch then
+            -- A planning hold can span a native scroll. Recheck actual
+            -- pin registration and visible clipped ink on this same canvas.
+            local pin=bank.routeEnd
+            if not stockChartInk.routeEndOwned(bank,pin,layer) then return false end
+            local ok,a,parent,b,x,y=pcall(pin.GetPoint,pin,1)
+            local alpha=call(pin.GetEffectiveAlpha,pin)
+            if not (ok and clean(a) and a=="CENTER" and clean(parent) and parent==layer
+                and clean(b) and b=="TOPLEFT" and finite(x) and finite(y)
+                and x==bank.endX and y==bank.endY and finite(alpha) and alpha>0
+                and stockChartInk.receipt(pin.IsVisible,pin,true)) then return false end
+            local window={left,right,top,bottom}
+            for _,p in ipairs(desc.strokes) do
+                local x,y,u,v=clip(p.x/cw,-p.y/ch,p.u/cw,-p.v/ch,window)
+                if x and (x~=u or y~=v) then return true end
+            end
+        end
+        if not nextBank or right<=left or bottom<=top then return false end
+        local window=nextBank.nativeClipBounds or nextBank.layerBounds
+        local scale=nextBank.nativeClipScale or nextBank.layerScale
+        if not (window and left==window[1] and right==window[2] and top==window[3] and bottom==window[4]
+            and math.max(nextBank.nativeClipBounds and .125 or 1,cs/ps)==scale) then return false end
+        -- The coordinator still re-reads every endpoint, parent, opacity
+        -- and pin, and requires both successor surfaces before either Hide.
+        for _,p in ipairs(surface.strokes) do
+            local x,y,u,v=clip(p.x/cw,-p.y/ch,p.u/cw,-p.v/ch,window)
+            if x and (x~=u or y~=v) then return true end
+        end
+        return false
     end
     local function layout()
         return retained() and call(AT.GetNQTVisibleWorldMapSurface,map,bank.chart)==host
     end
-    local desc=stockChartInk.physicalDescriptor(bank,layer,host,map,layout,retained)
+    desc=stockChartInk.physicalDescriptor(bank,layer,host,map,layout,retained,nil,layered)
     if not desc or not retained() then return end
     local function detach()
         if lines~=bank or overlay~=layer or canvas~=host or surfaces[host]~=saved or not retained() then return false end
@@ -7126,7 +7220,23 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     end
     local layered=snapshot and snapshot.path and snapshot.path.caveLayered==true
     local bearing=snapshot and snapshot.bearing==true and call(snapshot.current)==true
-    if layered and call(AT.IsCavePathCurrent,snapshot.path)~=true then suspendWorldProjection("floor changed");return end
+    if layered then
+        local bank=lines
+        local stamp=bank and bank.paintTick
+        local current,reason=call(AT.IsCavePathCurrent,snapshot.path)
+        if current~=true then
+            if reason=="retired-context" and bank and bank==lines and bank.paintTick==stamp
+                and bank.walkQuest==quest and bank.walkPath==snapshot.path
+                and call(AT.HoldRetiredWaypointDisplay,snapshot,quest)==true then return end
+            if bank~=lines or bank and bank.paintTick~=stamp then return end
+            local paired=bank and bank.walkQuest==quest and bank.walkPath==snapshot.path
+            suspendWorldProjection("floor changed")
+            if paired and bank==lines and bank.paintTick==stamp and bank.revoked and not bank.walkPath then
+                call(AT.RejectLayeredRouteDisplay,snapshot,quest)
+            end
+            return
+        end
+    end
     if snapshot and snapshot.path and snapshot.path.sw71542 then
         local host=WorldMapFrame
         if not (host and quest==snapshot.path.swQuest and status=="routed" and call(host.IsVisible,host)==true
@@ -7542,7 +7652,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                 -- walk stroke in viewport units, with bounded compensation.
                 local floorScale=walk and snapshot.path.current71542Graph==true and .125 or 1
                 artScale=math.max(floorScale,cs/ps)
-                if walk and snapshot.path.current71542Graph==true and not (child or layered or flight) then
+                if walk and (snapshot.path.current71542Graph==true and not layered or layered and AT.RoutePhysicalPending and AT.RoutePhysicalPending.canStageLayered) and not (child or flight) then
                     local host=canvas
                     local pr,cr,pscale,cscale=port.GetRect,host.GetRect,port.GetEffectiveScale,host.GetEffectiveScale
                     local api=stitch
@@ -7909,6 +8019,18 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             if skip>=0 then suffix=points end
         end
         if child or path~=projectedPath or id~=projectedMap or changed or points and points.dryOverview~=dryOverview or pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective or pad.cave or pad.nativeStage) then
+            -- A layered path uses the endpoint witness above for reprojection.
+            -- Record the view only when constructing its projected points,
+            -- so a later display-only hold can verify the original camera.
+            if path.caveLayered and AT.db and AT.db.autoRouteRecalculate==true
+                and stitch and finite(stitch.version) and stitch.version>=6
+                and type(stitch.GetView)=="function" then
+                local u,v,z=call(stitch.GetView)
+                if finite(u) and finite(v) and finite(z) and z>0 and call(stitch.Showing)=="stitched"
+                    and call(stitch.IsStitched)==true and finite(call(stitch.ArtTopLevel)) then
+                    u0,v0,z0=u,v,z
+                end
+            end
             projectedPath,projectedMap,points=path,id,{coldForward=path.coldForwardWaypoint==true,
                 boundRect=dryOverview and maps.GetMapRectOnMap,boundInfo=dryOverview and maps.GetMapInfo,
                 boundPlayer=dryOverview and maps.GetPlayerMapPosition,
@@ -8746,8 +8868,12 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         local retiring=transaction.publish or transaction.previousSurface
         if not retiring then for i=used+1,#lines do if lines[i].nqtShown then retiring=true;break end end end
         if retiring then
-            local function visible() return transaction.frontWorldVisible(used)==true and transaction.frontVisible()==true end
-            local function complete() return transaction.confirm(used)==true end
+            if transaction.markerTransfer and (not stockChartInk.stageMarker(transaction,snapshot.path,w,h)
+                or not transaction.confirm(used)) then return end
+            local function visible() return transaction.frontWorldVisible(used)==true and transaction.frontVisible()==true
+                and (not transaction.markerVisible or transaction.markerVisible()==true) end
+            local function complete() return transaction.confirm(used)==true
+                and (not transaction.markerVisible or transaction.markerVisible()==true) end
             local finishMini,restoreMini
             if transaction.publish then
                 finishMini,restoreMini=transaction.publish(visible,complete,true)
@@ -8778,6 +8904,11 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     lines.stitchedView=walk and stitch and points and points.stitchedBasis or nil
     lines.chart,lines.mapHost,lines.canvasHost,lines.artID,lines.chartW,lines.chartH=id,map,canvas,stockArt,w,h
     lines.nativeClipBounds=walk and snapshot.path.current71542Graph==true and not (pad or m or child or layered or flight) and viewBounds or nil
+    -- Detached layered art keeps its actual viewport scale (minimum one).
+    -- Keep these receipts separate from the dry map's zoom compensation.
+    lines.layerBounds=walk and layered and AT.db and AT.db.autoRouteRecalculate==true and not (pad or m or child or flight) and viewBounds or nil
+    lines.layerScale=lines.layerBounds and artScale or nil
+    lines.transferArt=lines.layerBounds and stitch and (ownArt or call(stitch.ArtTopLevel)) or nil
     lines.nativeClipScale=lines.nativeClipBounds and artScale or nil
     lines.nativeProviderArt=lines.nativeClipBounds and stitch and (ownArt or call(stitch.ArtTopLevel)) or nil
     local mute=quest==5863 and kind=="selected" and walk and not (pad or m or stitch or ownCanvas)
@@ -8797,10 +8928,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     lines.emptyWorld=walk and used==0 and snapshot.path.current71542Graph==true and not snapshot.path.caveLayered
         and stockChartInk.receipt(overlay.IsShown,overlay,false) and snapshot.path or nil
     if walk and not mute then pcall(stockChartInk.localInk,overlay,canvas,lines,used,snapshot.path) end
-    if AT.RoutePhysicalPending and endOK and endReady==true and walk and used>0 and snapshot and snapshot.path.current71542Graph
+    if AT.RoutePhysicalPending and endOK and endReady==true and walk and used>0 and snapshot and (snapshot.path.current71542Graph or AT.RoutePhysicalPending.canStageLayered and snapshot.path.caveLayered)
         and type(layoutReceipt)=="function" then
         local function currentLayout() return call(layoutReceipt)==true end
-        local desc=stockChartInk.physicalDescriptor(lines,overlay,canvas,map,currentLayout,currentLayout)
+        local desc=stockChartInk.physicalDescriptor(lines,overlay,canvas,map,currentLayout,currentLayout,nil,AT.RoutePhysicalPending.canStageLayered)
         if desc then call(AT.PromoteOrdinaryRoutePhysicalFront,snapshot,desc) end
     end
     if used>0 and pad and pad.commitNativeItemPaint then call(pad.commitNativeItemPaint) end

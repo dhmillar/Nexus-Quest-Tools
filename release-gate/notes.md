@@ -1,5 +1,5 @@
-# 1.5.2618 — Locked-route outdoor submap continuity
-- Preserves an existing positively validated first quest route when the outdoor child chart resolves back to the same parent zone, path, quest and source.
-- Prevents a transient raw chart mismatch from clearing both route surfaces and the destination pin before the existing parent proof is evaluated.
-- No general dynamic routing change, no change to quest selection, no inferred floor, no new path authorization. Automatic route recalculation stays off by default.
-- Offline reproduced cases only; live flashing still requires player verification. Dynamic routing and unrelated issues remain under investigation.
+# 1.5.2619 — Quest route display continuity
+- Keeps the initial locked route across compatible outdoor chart transitions and delayed quest changes. Advances only the proven traveled edge; no new solver call for locked movement.
+- Retains the previously validated visible path while the replacement pair and destination are prepared. Incompatible authority or true invalidation must still withdraw a route.
+- Also corrects modeled dynamic-mode blank intervals during planning, outdoor micro transitions and viewport changes.
+- Offline tests only. Live player-reported flashing remains unconfirmed.

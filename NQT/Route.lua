@@ -616,6 +616,48 @@ local function hide(reason,authority)
     if frame then frame:Hide() end
 end
 
+-- The world renderer rejected the exact displayed layered snapshot.
+-- A different owner, another publication or a pending pair owns its own
+-- lifecycle. Never use this rejection as authority over a successor.
+-- A solver swap invalidates planner authority immediately. The last
+-- displayed waypoint must independently prove both physical banks,
+-- its exact owner, camera and current reciprocal terrain for display only.
+function AT.HoldRetiredWaypointDisplay(snapshot,quest)
+    local ink,p=watchedSwitch.ink,painted
+    local function owns()
+        return p and p==painted and ink.committed==p and p.snapshot==snapshot
+            and snapshot and snapshot.quest==quest and quest==-1 and scopeWaypoint
+            and currentPath==snapshot.path and mapRoute==snapshot and ink.livePath==currentPath
+            and selectionSource=="waypoint" and AT.db and AT.db.autoRouteRecalculate==true
+            and not (ink.plan or ink.retiring or AT.routeInkPair or AT.RoutePhysicalPending)
+    end
+    if not (owns() and ink.layeredOwnerGap(p,quest,true,nil,true)
+        and call(ink.visibleBodies,lines,lines.used,ink.pairVisible)==true
+        and call(AT.HasCommittedWorldPaint,snapshot,quest,nil,true)==true and owns()) then return false end
+    mapRoute,travelDetail,distanceSource=nil,nil,nil
+    watchedSwitch.frozenInk=true
+    routeStatus="loading"
+    return true
+end
+
+function AT.RejectLayeredRouteDisplay(snapshot,quest)
+    local ink=watchedSwitch.ink
+    local p,art=painted,frame
+    local function current()
+        return p and p.atomicInk and art and frame==art and p.atomicInk.frame==art
+            and p.atomicInk.host==Minimap and painted==p and ink.committed==p
+            and mapRoute==snapshot and p.snapshot==snapshot and snapshot and snapshot.quest==quest
+            and snapshot.path and snapshot.path.caveLayered and ink.livePath==snapshot.path
+            and currentPath==snapshot.path and scopeQuest==quest and statusQuest==quest
+            and not (ink.plan or ink.retiring or AT.routeInkPair or AT.RoutePhysicalPending)
+    end
+    if not current() or call(ink.nativeWriteOwned,art,Minimap)~=true or not current() then return end
+    mapRoute,painted,travelDetail,distanceSource=nil,nil,nil,nil
+    routeStatus="position_conflict"
+    hide("layered-floor-rejected","world floor unavailable")
+    if not painted and not mapRoute and meter then call(meter.Hide,meter) end
+end
+
 -- Only an explicit ordinary nil is a missing heading. Errors, opaque
 -- values and absent results are not evidence for a new hold.
 function watchedSwitch.ink.headingRead(ok,...)
@@ -2034,13 +2076,32 @@ local function data(quest,diagnostic)
     end
     local exactObjectPoint,staticItemPoint,following
     if first and painted and painted.snapshot==settled and settled.path==currentPath
-        and currentPath and playerMap==painted.map and rawChart==firstChart
-        and (rawChart==playerMap or watchedSwitch.ink.outdoorChild({rawPlayerChart=rawChart,origin=origin}))
+        and currentPath and playerMap==painted.map
         and not staging and not manualExit and not exit
         and not (scopeGuide or scopeTurnIn) and painted.minimapData
         and (scopeWaypoint and call(AT.DoesPublishedWaypointMatch,currentPath,nil,playerMap)==true
             or not scopeWaypoint and quest>0 and call(C_QuestLog and C_QuestLog.IsOnQuest,quest)==true)
         and call(AT.CheckPublishedDryWalk,currentPath,quest,origin)==true then
+        -- The native Zone/Micro selection may change between map reads.
+        -- A published dry path is still owned, but a mixed sample cannot
+        -- establish progress. Never ask the planner to settle a chart race.
+        if rawChart~=firstChart or rawChart~=playerMap
+            and not watchedSwitch.ink.outdoorChild({rawPlayerChart=rawChart,origin=origin}) then
+            local latest=call(maps.GetBestMapForUnit,"player")
+            local parent=finite(latest) and call(AT.GetOutdoorMicroRouteParent,latest)
+            local nav,source=call(AT.GetWalkingNavigationID)
+            local inside=call(IsIndoors)
+            local held=call(C_QuestLog and C_QuestLog.IsOnQuest,quest)
+            local ready=call(AT.IsQuestReadyForTurnIn,quest)
+            if not scopeWaypoint and finite(latest) and (latest==playerMap or finite(parent) and parent==playerMap)
+                and finite(nav) and nav==quest and ordinary(source) and source==selectionSource
+                and ordinary(held) and held==true and ordinary(ready) and ready==false
+                and C_Map==maps and ordinary(inside) and inside==false and painted and painted.snapshot==settled
+                and settled.path==currentPath and watchedSwitch.ink.livePath==currentPath then
+                return nil,"first_chart_transition"
+            end
+            return nil,"position_conflict"
+        end
         following=true
         path,selected,why=currentPath,settled.selected,"routed"
         exactObjectPoint,staticItemPoint=painted.minimapData.exactObjectPoint,painted.minimapData.stockStaticItemPoint
@@ -2700,6 +2761,7 @@ function watchedSwitch.ink.settlePair()
     local t=AT.routeInkPair
     if not t or t.settling then return end
     t.settling=true
+    if not t.published and t.restoreMarker then pcall(t.restoreMarker) end
     if t.rollback then pcall(t.rollback) end
     if not t.published and t.surfaceRollback then pcall(t.surfaceRollback) end
     if not t.published and t.slideRollback then pcall(t.slideRollback,t) end
@@ -4282,8 +4344,59 @@ local function worldRetreadPaint(d,t)
         and z==t.z and (x-t.x)^2+(y-t.y)^2<=.10^2
 end
 
--- Progress on the one current edge only. A contiguous next leg is
--- eligible after the current end, never by nearest-segment search.
+-- Prove a crossing of one missed vertex from the last painted sample.
+-- The chord must pass the current endpoint and land on the immediate
+-- forward leg. No nearest-leg search, route replacement or extrapolation.
+function watchedSwitch.crossHead(d,index,prior,ax,ay,bx,by)
+    local p=painted
+    local old=p and p.minimapData
+    local from=p and (p.minimapOrigin or old and old.origin)
+    if not (old and p.snapshot and p.snapshot.path==d.path and old.path==d.path and currentPath==d.path
+        and watchedSwitch.ink.livePath==d.path and not AT.RoutePhysicalPending
+        and p.status=="routed" and not (d.path.signedAlternative or d.path.roadAware or d.metricWitness or old.metricWitness)
+        and p.snapshot.quest==d.quest and p.map==d.origin.map and from and from.map==p.map
+        and old.w==d.w and old.h==d.h and old.rawPlayerChart==d.rawPlayerChart
+        and (p.minimapSegment or p.snapshot.segment)==index
+        and (p.minimapFraction or p.snapshot.fraction)==prior and finite(p.minimapAt)
+        and not (p.minimapRecovering or p.detourHold
+            or old.displayOnly or old.ownerGap or old.blankChart or old.dualGap or old.blankXY
+            or d.blankXY or d.atomicPending)) then return end
+    -- A nil/zero parent read is allowed only for two consecutive
+    -- signed child poses already accepted by the locked-path reader.
+    if old.microOrigin or d.microOrigin then
+        if not (old.microOrigin and d.microOrigin and old.firstPath and d.firstPath
+            and d.firstChildSource and d.firstChildSource==old.firstChildSource
+            and d.firstChildSource==selectionSource and d.rawPlayerChart~=p.map) then return end
+    elseif p~=watchedSwitch.ink.committed or p.coldGround or old.recoveredOrigin
+        or d.recoveredOrigin or d.coldGround or d.rawPlayerChart~=p.map then return end
+    -- Do not join through a chart boundary, a long sampling gap or a
+    -- discontinuous body jump. These limits only reject ambiguous spans.
+    local points=d.path.waypoints
+    if points[index].map~=p.map or points[index+1].map~=p.map or points[index+2].map~=p.map then return end
+    local now=call(GetTime)
+    if not finite(now) or now<=p.minimapAt or now-p.minimapAt>.5 then return end
+    local dx,dy=bx-ax,by-ay
+    local px,py=relative(d,from.x,from.y)
+    local len=px*px+py*py
+    if len<=0 or len>math.min(8,20*(now-p.minimapAt)+.25)^2
+        or (px-ax-prior*dx)^2+(py-ay-prior*dy)^2>1
+        or bx*dx+by*dy>=0 or (px-bx)*dx+(py-by)*dy>=0 then return end
+    local t=(bx*px+by*py)/len
+    if t<=0 or t>=1 or (bx-t*px)^2+(by-t*py)^2>1 then return end
+    local cx,cy=offset(d,index+2)
+    if not cx then return end
+    local ex,ey=cx-bx,cy-by
+    local n=ex*ex+ey*ey
+    -- Keep the two directed edges within 30 degrees. A reversal,
+    -- switchback or sharp bend requires an observed approach to the tip.
+    local dot=dx*ex+dy*ey
+    if dot<=0 or dot*dot<.75*n*(dx*dx+dy*dy) then return end
+    local f=-(bx*ex+by*ey)/n
+    if f<=0 or f>=1 then return end
+    local error2=(bx+f*ex)^2+(by+f*ey)^2
+    if error2<=1 then return index+1,f,error2 end
+end
+
 function watchedSwitch.followHead(d,index,prior)
     local ax,ay=offset(d,index)
     local bx,by=offset(d,index+1)
@@ -4292,6 +4405,10 @@ function watchedSwitch.followHead(d,index,prior)
     local len=dx*dx+dy*dy
     local u=len>0 and math.max(prior,math.min(1,-(ax*dx+ay*dy)/len)) or 1
     local fit=(ax+u*dx)^2+(ay+u*dy)^2
+    if fit>1.5^2 and index<#d.path.waypoints-1 and not (d.displayOnly or d.ownerGap or d.blankChart or d.dualGap) then
+        local nextIndex,fraction,dist=watchedSwitch.crossHead(d,index,prior,ax,ay,bx,by)
+        if nextIndex then return nextIndex,fraction,dist end
+    end
     if fit>1.5^2 or d.displayOnly or d.ownerGap or d.blankChart or d.dualGap then
         return index,prior,(ax+prior*dx)^2+(ay+prior*dy)^2
     end
@@ -5626,6 +5743,20 @@ function watchedSwitch.ink.capture(p,d)
             local super=t.stock and t.stock.GetSuperTrackedQuestID
             local tracking=t.stock and t.stock.IsSuperTrackingQuest
             local function owner(pending)
+                -- A new selection owns planning. The old signed front may
+                -- remain display-only while both quest identities stay valid.
+                if pending=="handoff" then
+                    local q,k=call(t.nav)
+                    return AT.char==t.character and AT.db==t.settings and t.settings.autoRouteRecalculate==true
+                        and AT.GetWalkingNavigationID==t.nav and t.stock==C_SuperTrack and t.stock and t.log==C_QuestLog
+                        and t.stock.IsSuperTrackingQuest==tracking and t.stock.GetSuperTrackedQuestID==super
+                        and t.maps==C_Map and t.has==C_Map.HasUserWaypoint and call(t.has)==false and call(AT.HasPriorityWaypoint)==false
+                        and finite(q) and q>0 and (k=="selected" or k=="nearby")
+                        and (k=="nearby" or call(tracking)==true and call(super)==q)
+                        and call(t.held,q)==true and call(t.log.IsComplete,q)==false
+                        and call(t.log.ReadyForTurnIn,q)==false and call(t.log.IsFailed,q)==false
+                        and call(t.log.IsQuestDisabledForSession,q)==false and call(AT.IsQuestTurnInNavigation,q)==false
+                end
                 if not (AT.char==t.character and AT.db==t.settings and AT.GetWalkingNavigationID==t.nav
                     and scopeQuest==t.quest and selectionSource==t.source and not (scopeGuide or scopeTurnIn)
                     and C_Map==t.maps and C_QuestLog==t.log and C_SuperTrack==t.stock
@@ -6615,7 +6746,7 @@ function watchedSwitch.ink.readCommittedCamera(t,requireGap)
         return w,h,yards,shape,rotating,facing,scale,xlim,ylim,mask
     end
 
-function watchedSwitch.ink.layeredOwnerGap(p,quest,checkOnly,pending)
+function watchedSwitch.ink.layeredOwnerGap(p,quest,checkOnly,pending,holdOnly,successor)
     local t=p and p.atomicInk
     local snap=p and p.snapshot
     local path=snap and snap.path
@@ -6650,7 +6781,7 @@ function watchedSwitch.ink.layeredOwnerGap(p,quest,checkOnly,pending)
         local a,b,c,d,e,f=camera()
         return a==W and b==H and c==R and d==shape and e==rotating and f==facing
     end
-    local origin,seg,fraction=call(t.layeredNearbyGap,false,nil,nil,pending)
+    local origin,seg,fraction=call(t.layeredNearbyGap,false,nil,nil,pending,checkOnly and holdOnly,successor)
     if not (finite(W) and origin and origin.map==p.map and frac(origin.x,origin.y) and finite(seg) and finite(fraction)
         and scope() and cameraCurrent()) then return false end
     if checkOnly then return true end
@@ -6715,10 +6846,15 @@ function watchedSwitch.ink.committedReplacement(d,scale,xlimit,ylimit,mask,defau
     -- path. Do not promote every motion pulse to a replacement transaction.
     if oldPath and oldPath.current71542Graph==true and not oldPath.caveLayered
         and d.path==oldPath and painted==p and currentPath==oldPath then return end
+    local transfer=goal and oldPath and oldPath.caveLayered and (d.path.caveLayered or d.path.current71542Graph)
+        and d.selected and (d.selected.x~=goal.x or d.selected.y~=goal.y)
+        and AT.db and AT.db.autoRouteRecalculate==true and (selectionSource=="selected" or selectionSource=="nearby")
+        and d.rawPlayerChart==p.map and q==p.snapshot.quest and not (scopeTurnIn or scopeGuide or scopeWaypoint)
     if not (p and goal and oldPath and (d.path.caveLayered or d.path.current71542Graph) and d.selected and d.selected.map==goal.map
-        and d.selected.x==goal.x and d.selected.y==goal.y and p.map==d.origin.map
+        and (transfer or d.selected.x==goal.x and d.selected.y==goal.y) and p.map==d.origin.map
         and p.atomicInk and p.atomicInk.source==selectionSource) then return end
     local function priorCurrent()
+        if transfer then return ink.layeredOwnerGap(p,q,true,nil,true,d) end
         if oldPath.caveLayered then return ink.layeredOwnerGap(p,q,true) end
         return ink.dryCommittedPaint(p,q,true,false)
     end
@@ -6738,7 +6874,20 @@ function watchedSwitch.ink.committedReplacement(d,scale,xlimit,ylimit,mask,defau
             and math.abs(math.cos(facing)-d.cosine)<.000001 and math.abs(math.sin(facing)-d.sine)<.000001
             and priorCurrent() and nextCurrent()
     end
-    if valid() then return valid end
+    if valid() then return valid,transfer end
+end
+
+function watchedSwitch.ink.holdMarkerTransfer(p,quest,valid)
+    local ink=watchedSwitch.ink
+    if ink.retiring or ink.plan or AT.routeInkPair or p~=ink.committed or not p
+        or call(valid)~=true or call(ink.visibleBodies,lines,lines.used,ink.pairVisible)~=true
+        or call(AT.HasCommittedWorldPaint,p.snapshot,quest,nil,true)~=true
+        or p~=ink.committed or call(valid)~=true then return false end
+    painted=p
+    mapRoute,travelDetail,distanceSource=nil,nil,nil
+    routeStatus="loading"
+    watchedSwitch.frozenInk=true
+    return true
 end
 
 function watchedSwitch.ink.recordCommitted(p)
@@ -8740,7 +8889,7 @@ end
 -- The committed drawing is a front buffer, not the planner's current
 -- result. Ordinary replans may invalidate a path table before a replacement
 -- exists. A front buffer cannot authorize an arrow, ETA, new route or action.
-function watchedSwitch.ink.frontReady(p,d,quest)
+function watchedSwitch.ink.frontReady(p,d,quest,displayOnly)
     local ink=watchedSwitch.ink
     local t=p and p.atomicInk
     local snap=p and p.snapshot
@@ -8748,13 +8897,13 @@ function watchedSwitch.ink.frontReady(p,d,quest)
     if not (t and path and path.current71542Graph==true and not path.caveLayered
         and p==ink.committed and ink.livePath==path and p.status=="routed"
         and snap.quest==quest and scopeQuest==quest and t.source==selectionSource
-        and d and d.origin and d.origin.map==p.map and d.rawPlayerChart==p.map
+        and d and d.origin and d.origin.map==p.map and (d.rawPlayerChart==p.map or displayOnly and not scopeWaypoint and AT.db and AT.db.autoRouteRecalculate==true and ink.outdoorChild(d))
         and not (scopeGuide or scopeTurnIn or exteriorWake or ink.retiring)
         and AT.char==t.character and AT.db==t.settings and AT.db.enabled~=false and AT.db.showQuestRoute~=false
         and C_Map==t.maps and C_QuestLog==t.log and Minimap==t.host and frame==t.frame
         and UnitPosition==t.body and UnitGUID==t.guidRead and call(UnitGUID,"player")==t.guid
         and routeFaction()==t.side and AT.NQTDB==t.atlas and AT.GetCaveWorldReaders==t.reader
-        and call(t.best,"player")==p.map and call(UnitOnTaxi,"player")==false
+        and call(t.best,"player")==d.rawPlayerChart and call(UnitOnTaxi,"player")==false
         and call(IsFlying,"player")==false and AT.HasMinimapRouteBank()
         and ink.pairVisible(frame) and call(frame.IsVisible,frame)==true
         and call(ink.visibleBodies,lines,lines.used,ink.pairVisible)==true) then return false end
@@ -8815,12 +8964,32 @@ function watchedSwitch.ink.frontReady(p,d,quest)
     local map=WorldMapFrame
     if not ordinary(map) or not map then return false end
     if call(map.IsVisible,map)~=false and call(AT.HasCommittedWorldPaint,snap,quest,nil,true)~=true then return false end
+    -- Presentation only. The signed dry front remains the sole owner.
+    if d.rawPlayerChart~=p.map then
+        local inside,instance=call(IsIndoors),call(IsInInstance)
+        if not (ordinary(inside) and inside==false and ordinary(instance) and instance==false
+            and t.detourGround==AT.IsRecoveredWaypointOriginGround
+            and call(t.detourGround,d.origin,w,x,y,z)==true and ink.outdoorChild(d)
+            and ink.markerCurrent(t,snap.selected,false)=="current") then return false end
+    end
     return p==ink.committed and ink.livePath==path and frame==t.frame and scopeQuest==quest
 end
 
-function watchedSwitch.ink.holdFront(p,d,quest)
+function watchedSwitch.ink.holdFront(p,d,quest,failedProjection)
     local ink=watchedSwitch.ink
-    if ink.plan or AT.routeInkPair or not ink.frontReady(p,d,quest) then return false end
+    if ink.plan or AT.routeInkPair then return false end
+    -- A replacement outside its entry corridor is not yet drawable. Keep only
+    -- the validated layered front for the exact same chart and objective.
+    if not ink.frontReady(p,d,quest,true) and not (d and (not d.path and d.reason=="planning"
+        or failedProjection and d.path and d.reason=="routed" and p and p.snapshot and d.quest==quest
+        and d.origin and d.origin.map==p.map and d.rawPlayerChart==p.map
+        and d.selected and p.snapshot.selected and d.selected.map==p.snapshot.selected.map
+        and d.selected.x==p.snapshot.selected.x and d.selected.y==p.snapshot.selected.y)
+        and AT.db and AT.db.autoRouteRecalculate==true and p and p.snapshot and p.atomicInk and p.atomicInk.layeredNearbyGap
+        and ink.livePath==p.snapshot.path and not ink.retiring and not AT.RoutePhysicalPending
+        and ink.layeredOwnerGap(p,quest,true,nil,true)
+        and call(ink.visibleBodies,lines,lines.used,ink.pairVisible)==true
+        and (call(WorldMapFrame.IsVisible,WorldMapFrame)==false or call(AT.HasCommittedWorldPaint,p.snapshot,quest,nil,true)==true)) then return false end
     painted=p
     mapRoute,travelDetail,distanceSource=nil,nil,nil
     watchedSwitch.frozenInk=true
@@ -9923,6 +10092,17 @@ function watchedSwitch.ink.detachOrdinaryFront(old,oldSource,new,source,p,cleare
     local path=snap and snap.path
     local goal=snap and snap.selected
     local data=p and p.minimapData
+    local layered=not cleared and t and path and path.caveLayered==true and type(t.layeredNearbyGap)=="function"
+        and t.settings.autoRouteRecalculate==true and (oldSource=="selected" or oldSource=="nearby")
+        and (source=="selected" or source=="nearby") and p==painted and t.frame==frame
+    -- Outdoor submaps can update the committed sample before presentation catches up.
+    -- Read the actual bank and revalidate both coordinate systems below.
+    local child=not cleared and not layered and t and data and path and path.current71542Graph
+        and p==painted and t.frame==frame and currentPath==path and finite(data.rawPlayerChart)
+        and data.rawPlayerChart~=p.map and ink.outdoorChild(data)
+    if layered or child then
+        r={paint=p,bank=lines,host=t.host,frame=frame,map=p.map,maps=t.maps,nav=t.nav,character=t.character,settings=t.settings}
+    end
     if cleared and old==-1 and oldSource=="waypoint" and scopeWaypoint and t and t.paintPin
         and source=="selected" and frame and p==painted and t.frame==frame and currentPath==path then
         r={paint=p,bank=lines,host=t.host,frame=frame,map=p.map,maps=t.maps,nav=t.nav,character=t.character,settings=t.settings}
@@ -9932,7 +10112,7 @@ function watchedSwitch.ink.detachOrdinaryFront(old,oldSource,new,source,p,cleare
         and old==snap.quest and old~=new and finite(new) and new>0
         and t.source==oldSource and ink.questSource(source)
         and source~="turn-in" and source~="nearby-turn-in" and not (scopeGuide or scopeTurnIn or scopeWaypoint and not cleared)
-        and path.current71542Graph==true and not path.caveLayered and path.roadAware==false
+        and (layered or path.current71542Graph==true and not path.caveLayered and path.roadAware==false)
         and not (path.signedAlternative or path.measuredFloorOrigin or path.surveyedNarrowOrigin
             or path.nearbyApproach or path.freewindApproach or path.gromgolApproach)
         and not AT.routeInkPair and not ink.plan and not ink.retiring
@@ -10003,13 +10183,26 @@ function watchedSwitch.ink.detachOrdinaryFront(old,oldSource,new,source,p,cleare
             and path.waypoints==oldPoints and path.cumulativeYards==oldCosts and path.yards==oldYards
     end
     local function compatible()
+        if layered then
+            return AT.db==t.settings and t.settings.enabled~=false and t.settings.showQuestRoute~=false
+                and Minimap==t.host and call(oldArt.GetParent,oldArt)==t.host and call(t.best,"player")==r.map
+                and t.reader==AT.GetCaveWorldReaders and t.atlas==AT.NQTDB and call(AT.GetWalkingTravelSuspension)==nil
+                and call(UnitOnTaxi,"player")==false and call(IsInInstance)==false and call(IsIndoors)==false
+                and call(IsFlying)==false and call(IsSwimming)==false and call(IsFalling)==false
+                and call(UnitInVehicle,"player")==false and call(UnitIsDeadOrGhost,"player")==false
+                and call(t.log.IsComplete,old)==false and call(t.log.ReadyForTurnIn,old)==false
+                and call(t.log.IsFailed,old)==false and call(t.log.IsQuestDisabledForSession,old)==false
+                and call(t.layeredNearbyGap,false,nil,nil,"handoff",true)~=nil
+        end
+        local raw=call(t.best,"player")
         if not (AT.char==t.character and AT.db==t.settings and AT.db and AT.db.enabled~=false and AT.db.showQuestRoute~=false
             and Minimap==r.host and C_Map==t.maps and C_QuestLog==t.log and UnitPosition==t.body
             and t.best==t.maps.GetBestMapForUnit and t.position==t.maps.GetPlayerMapPosition
             and t.forward==t.maps.GetWorldPosFromMapPos and t.inverse==t.maps.GetMapPosFromWorldPos
             and t.detourGround==AT.IsRecoveredWaypointOriginGround and t.detourLayer==AT.GetNQTCaveLayerConnectivityReader
             and t.atlas==AT.NQTDB and routeFaction()==t.side and call(UnitGUID,"player")==t.guid
-            and call(t.best,"player")==r.map and (cleared and successor() or not cleared and call(t.log.IsOnQuest,old)==true
+            and finite(raw) and (raw==r.map or not cleared and call(AT.GetOutdoorMicroRouteParent,raw)==r.map)
+            and (cleared and successor() or not cleared and call(t.log.IsOnQuest,old)==true
             and call(t.log.ReadyForTurnIn,old)==false and call(t.log.IsComplete,old)==false
             and call(t.log.IsFailed,old)==false and call(t.log.IsQuestDisabledForSession,old)==false
             and (call(AT.HasPriorityWaypoint)==false or call(ink.nativeSwitchPoint,r)~=nil)
@@ -10031,7 +10224,7 @@ function watchedSwitch.ink.detachOrdinaryFront(old,oldSource,new,source,p,cleare
             and backMap==r.map and frac(A,B) and math.abs(A-u)<=1e-6 and math.abs(B-v)<=1e-6
             and call(t.detourGround,from,w,x,y,z)==true
             and call(t.detourGround,t.movementBodyOrigin or data.origin,w,t.x,t.y,t.z)==true
-            and oldSigned(from)) then return false end
+            and (raw==r.map or ink.outdoorChild({rawPlayerChart=raw,origin=from})) and oldSigned(from)) then return false end
         local D=t.terrain
         local layer=call(t.detourLayer,w)
         if not (D and type(layer)=="function" and D.navigationBuild==71542 and D.cells==67
@@ -10055,10 +10248,11 @@ function watchedSwitch.ink.detachOrdinaryFront(old,oldSource,new,source,p,cleare
                 end
             end
         end
-        return finite(best) and best<=50^2+.000001 and call(t.best,"player")==r.map
+        return finite(best) and best<=50^2+.000001 and call(t.best,"player")==raw
             and AT.char==t.character and AT.db==t.settings and Minimap==r.host
     end
     local function incompatible()
+        if layered then return not compatible() end
         if AT.char~=t.character or AT.db~=t.settings then return true end
         if ordinary(Minimap) and Minimap and Minimap~=r.host then return true end
         local parent=call(oldArt.GetParent,oldArt)
@@ -10069,7 +10263,7 @@ function watchedSwitch.ink.detachOrdinaryFront(old,oldSource,new,source,p,cleare
         if call(IsInInstance)==true or call(IsIndoors)==true or call(IsSwimming)==true or call(IsFlying)==true or call(UnitInVehicle,"player")==true
             or call(UnitIsDeadOrGhost,"player")==true then return true end
         local chart=call(t.best,"player")
-        if finite(chart) and chart~=r.map then return true end
+        if finite(chart) and chart~=r.map and (cleared or call(AT.GetOutdoorMicroRouteParent,chart)~=r.map) then return true end
         if cleared then
             local _,epoch=call(AT.GetSignedOverviewPinEpoch)
             local q,kind=call(AT.GetWalkingNavigationID)
@@ -10080,7 +10274,8 @@ function watchedSwitch.ink.detachOrdinaryFront(old,oldSource,new,source,p,cleare
         local pos=call(t.position,r.map,"player")
         local u,v;if ordinary(pos) and pos then u,v=call(pos.GetXY,pos) end
         local ok,x,y,z,w=pcall(t.body,"player")
-        if not (chart==r.map and frac(u,v) and ok and finite(x) and finite(y) and finite(z) and z~=0 and w==t.world
+        if not (finite(chart) and (chart==r.map or not cleared and frac(u,v)
+            and ink.outdoorChild({rawPlayerChart=chart,origin={map=r.map,x=u,y=v}})) and frac(u,v) and ok and finite(x) and finite(y) and finite(z) and z~=0 and w==t.world
             and t.forward==t.maps.GetWorldPosFromMapPos and t.inverse==t.maps.GetMapPosFromWorldPos) then return false end
         local world,point=call(t.forward,r.map,call(CreateVector2D,u,v))
         local X,Y;if ordinary(point) and point then X,Y=call(point.GetXY,point) end
@@ -10109,7 +10304,7 @@ function watchedSwitch.ink.detachOrdinaryFront(old,oldSource,new,source,p,cleare
     end
     if not compatible() then return false end
     local mini=ink.physicalMiniDescriptor(oldArt,oldPool)
-    local world,detach,worldSaved=call(AT.CaptureOrdinaryWorldFront,old,path)
+    local world,detach,worldSaved=call(AT.CaptureOrdinaryWorldFront,old,path,layered and true)
     if not (mini and world and type(detach)=="function") then return false end
     local coord=AT.NewRoutePhysicalFront()
     local receipt={mini=mini,world=world,current=compatible,compatible=compatible,priorSigned=compatible}
@@ -10162,6 +10357,10 @@ function watchedSwitch.ink.detachOrdinaryFront(old,oldSource,new,source,p,cleare
     if not detach() then return blocked() end
     ink.ordinaryAllocation=nil
     AT.RoutePhysicalPending={coord=coord,oldMini=oldArt,oldPool=oldPool,oldWorld=worldSaved,
+        -- A layered destination can follow a dry front as well as the reverse.
+        -- Neither is a publication receipt for the other's solver.
+        canStageLayered=not cleared and t.settings.autoRouteRecalculate==true
+            and (source=="selected" or source=="nearby") and (oldSource=="selected" or oldSource=="nearby"),
         oldQuest=cleared and new or old,oldPath=path,compatible=compatible,incompatible=incompatible,newArt=newArt,quest=new,
         oldSpare=ink.spare,oldAllocated=ink.allocated,oldPeak=ink.peak,oldHost=host,
         nativePin=function() return call(ink.nativeSwitchPoint,r) end,
@@ -10225,6 +10424,14 @@ function AT.PromoteOrdinaryRoutePhysicalFront(snapshot,world)
             local u,v=call(C_QuestLog.GetNextWaypointForMap,q,goal.map)
             exact=finite(m) and finite(x) and finite(y) and finite(u) and finite(v)
                 and m==goal.map and x==goal.x and y==goal.y and u==x and v==y
+        end
+        if pending.canStageLayered and snapshot.path.caveLayered then
+            if not (AT.db and AT.db.autoRouteRecalculate==true and (source=="selected" or source=="nearby")
+                and finite(q) and q>0 and call(C_QuestLog.IsOnQuest,q)==true
+                and call(C_QuestLog.IsComplete,q)==false and call(C_QuestLog.ReadyForTurnIn,q)==false
+                and call(C_QuestLog.IsFailed,q)==false and call(C_QuestLog.IsQuestDisabledForSession,q)==false
+                and not scopeTurnIn and not scopeGuide and not scopeWaypoint) then return false end
+            return exact and currentOwner() and call(AT.IsCavePathCurrent,snapshot.path)==true and currentOwner()
         end
         return exact and currentOwner() and call(AT.CheckPublishedDryWalk,snapshot.path,q,data.origin)==true and currentOwner() or false
     end
@@ -10666,6 +10873,8 @@ local function draw(diagnostic)
     local ok,d,reason,gapMap,pausedChart,observedTaxi,observedSeat
     if retainedData then ok,d=true,retainedData
     else ok,d,reason,gapMap,pausedChart,observedTaxi,observedSeat=pcall(data,quest,diagnostic) end
+    if ok and not d and reason=="first_chart_transition" and painted==oldPaint
+        and old==quest and oldSource==origin then return nil,nil,nil,nil,nil,true end
     if ok and (not d or not d.path) and waypoint and old==quest and oldSource==origin
         and (reason=="loading" or reason=="objective_missing" or d and (d.reason=="loading" or d.reason=="objective_missing"))
         and watchedSwitch.ink.pendingPaint(oldPaint,quest,"pin") then return nil,nil,nil,nil,nil,true end
@@ -11025,9 +11234,9 @@ local function draw(diagnostic)
     -- A new, positively current signed same-goal result may be drawn into
     -- the spare pool even when its previous planner publication was
     -- withdrawn. The committed old receipt is independently revalidated.
-    local committedReplacement
+    local committedReplacement,markerTransfer
     if not retain and minimapScale then
-        committedReplacement=atomic.committedReplacement(d,minimapScale,xLimit,yLimit,minimapMask,defaultRound)
+        committedReplacement,markerTransfer=atomic.committedReplacement(d,minimapScale,xLimit,yLimit,minimapMask,defaultRound)
         if committedReplacement then retain=true end
     end
     local frontReplacement=not retain and minimapScale and correction and oldPaint
@@ -11117,7 +11326,7 @@ local function draw(diagnostic)
         -- the existing route. The last physically valid pair is a
         -- front buffer only; the next signed solve must replace it.
         if atomic.plan then atomic.abort() end
-        if atomic.holdFront(atomic.committed or oldPaint,d,quest) then return nil,nil,nil,nil,nil,true end
+        if atomic.holdFront(atomic.committed or oldPaint,d,quest,routeWait=="corridor-replan") then return nil,nil,nil,nil,nil,true end
         if oldPaint and atomic.holdDetour(oldPaint,d,quest) then return end
         painted=nil
         routeStatus=steadyStatus(routeWait,d.origin.map)
@@ -11271,6 +11480,9 @@ local function draw(diagnostic)
                 if detour and atomic.holdDetour(oldPaint,d,quest) then return end
                 local canRetain=not atomic.retiring and atomic.current(oldPaint,d,true)
                 canRetain=atomic.abort() and canRetain
+                if markerTransfer and atomic.holdMarkerTransfer(oldPaint,quest,committedReplacement) then
+                    return nil,nil,nil,nil,nil,true
+                end
                 if canRetain then
                     painted,mapRoute,travelDetail,routeStatus=oldPaint,oldPaint.snapshot,oldPaint.detail,oldPaint.status
                     return
@@ -11297,6 +11509,7 @@ local function draw(diagnostic)
         clearLines(count+1)
         if not AT.RoutePhysicalPending and (not atomic.chartRoundoff or call(frame.IsShown,frame)~=true) then frame:Show() end
     end
+    if markerTransfer and AT.routeInkPair and AT.routeInkPair.path==d.path then AT.routeInkPair.markerTransfer=true end
     if d.continues and mapRoute and mapRoute.path==d.path then mapRoute.previousInkPath=d.continues end
     if not AT.RoutePhysicalPending then atomic.capture(painted,d) end
     if AT.routeInkPair and switchReplacement and atomic.switchFront then
@@ -11385,7 +11598,7 @@ function AT.GetQuestRouteStatus(key,diagnostic)
     local input,rawChart,verified=call(AT.GetWaypointInputStatus,diagnostic)
     if ordinary(input) and type(input)=="string" then
         details=details.."; pin: "..input..(finite(rawChart) and (" #"..rawChart) or "")
-        if scopeWaypoint and m and finite(m.map) and m.map~=rawChart then details=details.." → #"..m.map end
+        if scopeWaypoint and m and finite(m.map) and m.map~=rawChart then details=details.." Ã¢â€ â€™ #"..m.map end
     end
     if routeStatus=="routed" and scopeWaypoint and mapRoute and mapRoute.path and mapRoute.path.swApproach then
         return "sw_approach",nil,details,selectionSource

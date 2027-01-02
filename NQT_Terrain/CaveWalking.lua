@@ -3623,7 +3623,7 @@ function AT.IsCavePathCurrent(path)
     end
     if ctx.generic and (done~=ctx or not bodyConcordant(w,x,y,map,raw)) then return false end
     if pose then
-        if done~=ctx then return false end
+        if done~=ctx then return false,"retired-context" end
         local horizontal=(x-pose.x)^2+(y-pose.y)^2
         if horizontal>.10^2 then return false end
         if not finite(z) then
@@ -3917,6 +3917,7 @@ function AT.CaptureCommittedLayeredRouteInk(path,quest,source,goal,owner,ownerCu
         end
         local kind=stockMarker()
         if kind=="current" or kind=="empty" then return kind end
+        if kind=="changed" then return nil,true end
     end
     local witnessed=marker()
     if not witnessed or not recorded and witnessed~="current" then return end
@@ -3980,7 +3981,11 @@ function AT.CaptureCommittedLayeredRouteInk(path,quest,source,goal,owner,ownerCu
     local titleReader=log.GetTitleForQuestID
     local capturedTitle=not pin and call(titleReader,quest)
     local function sameRows(pending)
-        if pending then
+        -- Unlike missing-row recovery, the prior quest must still have
+        -- the witnessed unfinished row and its exact native marker.
+        if pending=="handoff" then
+            if pin or witnessed~="current" or recorded or unfinished~=1 or #rowsReceipt~=1 then return false end
+        elseif pending then
             if pin or witnessed~="current" or recorded or not clean(capturedTitle)
                 or type(capturedTitle)~="string" or capturedTitle=="" or log.GetTitleForQuestID~=titleReader
                 or call(titleReader,quest)~=capturedTitle or log.GetQuestObjectives~=readRows
@@ -4002,7 +4007,46 @@ function AT.CaptureCommittedLayeredRouteInk(path,quest,source,goal,owner,ownerCu
         return pin or log.GetQuestObjectives==readRows and log.ReadyForTurnIn==ready and log.IsComplete==complete
             and markerGap.rows(log,quest,rowsReceipt,true)==rowsReceipt
     end
-    local function current(pending)
+    -- Only the physical front may wait on a different native point for
+    -- this same unfinished objective. No distance, progress or planner
+    -- authority transfers to the successor from this check.
+    local function switching(job,successor)
+        if pin or recorded or witnessed~="current" or #rowsReceipt~=1 or unfinished~=1
+            or ctx.settings.autoRouteRecalculate~=true or source~="selected" and source~="nearby" then return false end
+        local old,nextGoal=exactNative(ctx)
+        if not (old and old.evidence=="native-objective" and old.map==map and old.x==u and old.y==v) then return false end
+        if successor and not successor.path.caveLayered then
+            -- The new solver may have published dry data instead of a
+            -- layered path. Demand a current signed result at this origin.
+            if not (successor.quest==quest and successor.origin.map==map and successor.rawPlayerChart==map
+                and successor.path.current71542Graph==true and not successor.path.caveLayered
+                and successor.path.roadAware==false
+                and call(AT.CheckPublishedDryWalk,successor.path,quest,successor.origin)==true) then return false end
+            nextGoal=successor.selected
+        else
+            if not (job and (not successor and job==active or successor and job==done
+                and successor.path.caveContext==job and job.cached==successor.path
+                and call(AT.IsCavePathCurrent,successor.path)==true)
+                and job~=ctx and not job.cancelled
+                and not (job.transitKey or job.eventTerminal or job.markerGapActive)
+                and job.quest==quest and job.source==source and job.guid==ctx.guid
+                and job.character==ctx.character and job.settings==ctx.settings
+                and job.map==map and job.raw==ctx.raw and job.side==ctx.side and job.D==terrain and job.world==ctx.world
+                and job.goals and #job.goals==1 and job.snapshot and ctx.snapshot
+                and job.snapshot.phase==ctx.snapshot.phase and job.snapshot.chart==ctx.snapshot.chart
+                and job.snapshot.map==ctx.snapshot.map and terrainCurrent(job) and targetCurrent(job)) then return false end
+            nextGoal=exactNative(job)
+            if not (nextGoal and nextGoal.evidence==old.evidence and nextGoal.nativeChart==old.nativeChart
+                and job.selected and job.selected.map==map and job.selected.x==nextGoal.x and job.selected.y==nextGoal.y) then return false end
+        end
+        if not (pointOK(nextGoal) and nextGoal.map==map and (nextGoal.x~=u or nextGoal.y~=v)
+            and call(AT.IsCompletedNativeQuestObjectivePoint,quest,map,nextGoal.x,nextGoal.y)==false) then return false end
+        local ok,m,x,y=pcall(general,quest)
+        local read,b,c=pcall(scoped,quest,map)
+        return ok and read and finite(m) and m==map and finite(x) and finite(y) and finite(b) and finite(c)
+            and x==nextGoal.x and y==nextGoal.y and b==x and c==y and (successor~=nil or active==job and not job.cancelled)
+    end
+    local function current(pending,job,successor)
         local V,B=call(GetBuildInfo)
         if not (V==version and B==build and ctx.D==terrain
             and ctx.nodes==nodes and ctx.pathIndex==index
@@ -4017,21 +4061,26 @@ function AT.CaptureCommittedLayeredRouteInk(path,quest,source,goal,owner,ownerCu
                 and call(held,quest)==true and call(AT.IsQuestTurnInNavigation,quest)==false
                 and call(AT.IsCompletedNativeQuestObjectivePoint,quest,map,u,v)==false)
             and call(ownerCurrent,pending)==true and sameRows(pending)) then return false end
-        local m=marker()
+        local m,changed=marker()
+        if pending=="handoff" and m~="current" then return false end
         if recorded and (not associated or not sourcesCurrent()) then return false end
         if m~="current" and not (not pending and m=="empty"
-            and (recorded or unfinished==1 or associated and sourcesCurrent())) then return false end
+            and (recorded or unfinished==1 or associated and sourcesCurrent())) and not (changed and switching(job,successor)) then return false end
         if ctx.transitReader then
             local ok,a,b=pcall(ctx.transitReader,quest,source)
             if not ok or not clean(a) or not clean(b) or b~=nil and b~=false then return false end
         end
         local q=node(ctx.D,last.i,last.j,last.layer)
         return q and q.id==last.id and q.x==last.x and q.y==last.y and q.z==last.z
-            and not q.r.blocked and terrainCurrent(ctx) and call(ownerCurrent,pending)==true
+            and not q.r.blocked and terrainCurrent(ctx) and call(ownerCurrent,pending)==true,changed
     end
-    return function(commit,expectedIndex,expectedFraction,pending)
-        if pending and (commit or pending~="rows" and pending~="tracking" and pending~="chart") then return end
-        if not current(pending) then return end
+    return function(commit,expectedIndex,expectedFraction,pending,holdOnly,successor)
+        -- A display-only detour cannot inherit a replaced layer provider.
+        if holdOnly and (type(exactFactory)~="function" or AT.GetNQTCaveLayerConnectivityReader~=exactFactory) then return end
+        if pending and (commit or pending~="rows" and pending~="tracking" and pending~="chart" and (pending~="handoff" or not holdOnly or successor)) then return end
+        local job=holdOnly and not commit and not pending and (not successor and active or successor and successor.path.caveLayered and done) or nil
+        local permitted,movingMarker=current(pending,job,successor)
+        if not permitted or successor and not movingMarker then return end
         local D,x,y,z,w,side,raw,chart,origin,gap=sample()
         local chartMissing=false
         if not D and gap then
@@ -4089,10 +4138,72 @@ function AT.CaptureCommittedLayeredRouteInk(path,quest,source,goal,owner,ownerCu
             if possible>0 then return end
         end
         local p=progress(private,start,x,y,z)
+        -- A lateral step can leave the progress corridor without leaving
+        -- the same floor. Prove the prior edge and the current cell join
+        -- independently. Never advance progress or synthesize a lead.
+        if not p and holdOnly and not commit and (not pending or pending=="handoff") and not chartMissing and start
+            and not gap and stock and (now-previous.at<=2.5 or successor and job and job==done or pending=="handoff")
+            and not start.r.blocked and abs(start.z-z)<=3 then
+            local n=nodes[previous.index]
+            local a=n and node(D,n.i,n.j,n.layer)
+            if not a or a.id~=n.id or a.x~=n.x or a.y~=n.y or a.z~=n.z or a.r.blocked then return end
+            -- A completed layered successor or a still-held previous quest
+            -- can re-certify the same base
+            -- floor after delayed paint. Require fresh, single-valued cells
+            -- at identical height, never infer progress from elapsed time.
+            if now-previous.at>2.5 then
+                local oldCell,newCell=rows(D,a.i,a.j),rows(D,start.i,start.j)
+                if a.layer~=0 or start.layer~=0 or a.r.cave or start.r.cave or a.z~=start.z or z~=a.z
+                    or not oldCell or #oldCell~=1 or oldCell[1]~=a.r
+                    or not newCell or #newCell~=1 or newCell[1]~=start.r
+                    or abs(start.i-a.i)+abs(start.j-a.j)>1 then return end
+            end
+            local connected=a.id==start.id
+            for d=1,8 do
+                if start.i-a.i==dx[d] and start.j-a.j==dy[d] then
+                    local out,warn=edge(a.r,d,start.layer)
+                    local back,risk=edge(start.r,opp[d],a.layer)
+                    connected=out and back and D.edgePolicy(a.x,a.y,start.x,start.y)
+                        and (now-previous.at<=2.5 or not warn and not risk and D.edgePolicy(start.x,start.y,a.x,a.y))
+                    break
+                end
+            end
+            -- During a pending solve, two collinear base steps may still
+            -- have a unique signed join. Validate both directions on both
+            -- edges. Never draw this join or advance the held progress.
+            if not connected and a.layer==0 and start.layer==0 and (a.z==start.z
+                or movingMarker and job and not a.r.cave and not start.r.cave and abs(a.z-z)<=3 and abs(a.z-start.z)<=3) then
+                for d=1,4 do
+                    if start.i-a.i==2*dx[d] and start.j-a.j==2*dy[d] then
+                        local i,j=a.i+dx[d],a.j+dy[d]
+                        local mid=node(D,i,j,0)
+                        local one,via,lastCell=rows(D,a.i,a.j),rows(D,i,j),rows(D,start.i,start.j)
+                        if not mid or mid.r.blocked or mid.z~=a.z or a.z~=start.z and mid.r.cave
+                            or not one or #one~=1 or one[1]~=a.r
+                            or not via or #via~=1 or via[1]~=mid.r
+                            or not lastCell or #lastCell~=1 or lastCell[1]~=start.r
+                            or a.r.ox~=.5 or a.r.oy~=.5 or mid.r.ox~=.5 or mid.r.oy~=.5
+                            or start.r.ox~=.5 or start.r.oy~=.5 then return end
+                        local out,warn=edge(a.r,d,0)
+                        local back,risk=edge(mid.r,opp[d],0)
+                        local nextOut,nextWarn=edge(mid.r,d,0)
+                        local nextBack,nextRisk=edge(start.r,opp[d],0)
+                        connected=out and back and nextOut and nextBack
+                            and not (warn or risk or nextWarn or nextRisk)
+                            and D.edgePolicy(a.x,a.y,mid.x,mid.y) and D.edgePolicy(mid.x,mid.y,start.x,start.y)
+                            and (a.z==start.z or D.edgePolicy(start.x,start.y,mid.x,mid.y) and D.edgePolicy(mid.x,mid.y,a.x,a.y))
+                        break
+                    end
+                end
+            end
+            if not connected then return end
+            p=previous
+        end
         if not p or p.index<cachedIndex or p.index>=#nodes then return end
         local r=p.index-cachedIndex+1
         if r<1 or r>=#points or not finite(p.fraction) or p.fraction<0 or p.fraction>1 then return end
-        if not current(pending) then return end
+        local still,changed=current(pending,job,successor)
+        if not still or changed~=movingMarker then return end
         local X,Y,Z,W=call(ctx.bodyReader,"player")
         local chartOK,rawNow=pcall(ctx.chartReader,"player")
         if X~=x or Y~=y or Z~=z or W~=w or not chartOK or not clean(rawNow) or rawNow~=raw
@@ -4109,6 +4220,8 @@ function AT.CaptureCommittedLayeredRouteInk(path,quest,source,goal,owner,ownerCu
             if not read or not clean(raw2) or raw2~=raw or A~=x or B~=y or C~=z or W2~=w
                 or ctx.D~=terrain or ctx.nodes~=nodes or not terrainCurrent(ctx) then return end
         end
+        if job and (not successor and job~=active or successor and job~=done) then return end
+        if holdOnly and AT.GetNQTCaveLayerConnectivityReader~=exactFactory then return end
         if commit then
             if r~=expectedIndex or p.fraction~=expectedFraction then return end
             private.progress=p
