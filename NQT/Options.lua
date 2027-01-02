@@ -1111,12 +1111,21 @@ local function buildPanel()
     makeText(druid,"GameFontHighlightSmall",-386,"Travel Priority: outdoors out of combat. Press again to return.")
 
     card(druid,-574,140,"Smart Innervate Macro")
-    setupButton(druid,"Place Smart Innervate macro",243,19,-453,function()
+    local function placeInnervate(self,mouse)
+        if mouse=="RightButton" then
+            if AT.OpenSmartInnervateMenu then AT.OpenSmartInnervateMenu(self) end
+            return
+        end
         if not AT.PickupSmartInnervateMacro then return end
         local ok,why=AT.PickupSmartInnervateMacro()
         if ok then panel:Hide();AT.Say("Click an empty action-bar slot for Smart Innervate.")
         elseif why and AT.Say then AT.Say(why) end
-    end,false,"Create or pick up your character's Innervate macro. Drag it to an empty slot.")
+    end
+    local innervate=setupButton(druid,"Place Smart Innervate macro",243,19,-453,placeInnervate,
+        false,"Click or drag to an empty action slot. Right-click after placement to choose a teammate.")
+    innervate:RegisterForClicks("LeftButtonUp","RightButtonUp")
+    innervate:RegisterForDrag("LeftButton")
+    innervate:SetScript("OnDragStart",placeInnervate)
     setupButton(druid,"Choose Innervate target",242,291,-453,function(self)
         if AT.OpenSmartInnervateMenu then AT.OpenSmartInnervateMenu(self) end
     end,false,"Choose a verified party or raid teammate outside combat.")

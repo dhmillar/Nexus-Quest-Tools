@@ -285,7 +285,12 @@ function AT.InitSmartInnervate()
     local mixin=ActionBarActionButtonMixin
     if not mixin or not hooksecurefunc or type(mixin.OnClick)~="function" or type(mixin.SetTooltip)~="function" then return end
     hooksecurefunc(mixin,"OnClick",function(button,mouse,down)
-        if mouse~="RightButton" or down~=false or value(KeybindFrames_InQuickKeybindMode)~=false or not cursorEmpty() then return end
+        if mouse~="RightButton" or down~=false then return end
+        -- BindingUtil returns nil when the stock quick-binding frame is absent.
+        -- An unreadable helper or an existing frame with unknown state still vetoes.
+        local binding,known=read(KeybindFrames_InQuickKeybindMode)
+        if not known or binding~=false and not (binding==nil and ordinary(QuickKeybindFrame) and QuickKeybindFrame==nil) then return end
+        if not cursorEmpty() then return end
         local r=actionMacro(button)
         if r then AT.OpenSmartInnervateMenu(button,r) end
     end)

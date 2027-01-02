@@ -1,0 +1,90 @@
+
+### test
+base drag (None, 0, 0)
+base frame absent (0, 1, 1)
+base frame hidden (1, 1, 1)
+candidate drag (121, 1, 1)
+candidate frame absent (1, 1, 1)
+candidate frame hidden (1, 1, 1)
+base party target tooltip combat stale passed
+base raid target tooltip combat stale passed
+base 20 negative cases, 300 idle ticks, three scales passed
+candidate party target tooltip combat stale passed
+candidate raid target tooltip combat stale passed
+candidate 20 negative cases, 300 idle ticks, three scales passed
+unlabelled settings fallback and clear passed
+
+### extra
+base drag (None, 0, 0)
+base frame absent (0, 1, 1)
+base frame hidden (1, 1, 1)
+candidate drag (121, 1, 1)
+candidate frame absent (1, 1, 1)
+candidate frame hidden (1, 1, 1)
+base party target tooltip combat stale passed
+base raid target tooltip combat stale passed
+base 20 negative cases, 300 idle ticks, three scales passed
+candidate party target tooltip combat stale passed
+candidate raid target tooltip combat stale passed
+candidate 20 negative cases, 300 idle ticks, three scales passed
+unlabelled settings fallback and clear passed
+cancel pass
+full_existing pass
+full_new pass
+unlearned_then_learned pass
+party_to_raid pass
+no_label pass
+custom_no_slot pass
+missing_binding_helper pass
+unknown_binding pass
+combat_drag pass
+
+### options
+base 0.72 240 True
+base 0.72 409 True
+base 0.72 680 True
+base 1 240 True
+base 1 409 True
+base 1 680 True
+base 1.25 240 True
+base 1.25 409 True
+base 1.25 680 True
+base 1.5 240 True
+base 1.5 409 True
+base 1.5 680 True
+candidate 0.72 240 True
+candidate 0.72 409 True
+candidate 0.72 680 True
+candidate 1 240 True
+candidate 1 409 True
+candidate 1 680 True
+candidate 1.25 240 True
+candidate 1.25 409 True
+candidate 1.25 680 True
+candidate 1.5 240 True
+candidate 1.5 409 True
+candidate 1.5 680 True
+
+### verify
+9004ee94693382df8bfa7444d8487d115fb263feed6765fab281b389d6de1cc5 NexusQuestTools-1.5.2614-forever.zip members 445
+56d3bb1548b01252e71676a0afecc037b5e5f192504fb16843a9b0e0c48e1c2a base/Options.lua
+22ebae587d41c7547afb41dd32e2ad0b62d15221fcef78d4511aeffa1bc407c9 base/SmartInnervate.lua
+a75889cbc0af5c08b823b9ae0176931be19e9b7d304827f1d438d6db9f21e366 candidate/Options.lua
+4f32576b11ed93a5b614ac6d856f1f637d50a2b7036f4ea5ab32635aa7ceffc7 candidate/SmartInnervate.lua
+7236e960978dc67b7d968969bc0eb5641d251d542b91e73537321c38af91f8a9 forward.patch base -> candidate exact
+2d153b2a47acaaaf0a2a665b8bbba05b656eb2ce2a18ccaea30262a8b91153e7 reverse.patch candidate -> base exact
+base compiled Lua 5.1 390
+candidate compiled Lua 5.1 390
+6049186f47fb9ae48734efd58a5a671865645b18f24c4f490b38eda436cc7510 NQT/Route.lua
+826d6504a621dbebfe433a284dc8eaa7ffe83bd0bdb9793178912e6d11078cb8 NQT/WorldRoute.lua
+3c1437481a711e6ac7e660c707131999d84be2bd2fffad3381151ff693bf1523 NQT/Quests.lua
+7785477c91414b8c20c213cc02e79bc025295b3212ef25c74122e23463426235 NQT/TerrainLoader.lua
+04d24daa258aa4544be4952f9cbdcee92994bba4532a43ba27a23683028c9264 Blizzard_MacroUI/Blizzard_MacroUI.lua
+cc0053c747b6af20db8e31e0b59838dc2a4da6638ec7b49c8f91ca81d4c1114e Blizzard_ActionBar/Shared/ActionButton.lua
+f5c3c64aa21e5cb91969feae5b93e5e986f6ac77cc7574a19f78364e01210521 Blizzard_SharedXML/BindingUtil.lua
+8f07e253a7691556e731cb06192caea5a1e7a7aca69dfa8f6b6ecfed796039a9 Blizzard_ActionBar/Mainline/ActionButtonTemplate.xml
+0d57d398766892cc5f66c046edea8f1c9a9c646d47b253db3ac30ca7c61e765c Blizzard_Menu/MenuUtil.lua
+1f2db5bb01c53390be8a1fc113bd7e62ae0fb05dcefc9cc4506a225003b82d3f Blizzard_APIDocumentationGenerated/MacroConstantsDocumentation.lua
+
+### package
+79cdebdc7b270cdf8d825f176720a0b126c5bc6e9c8c9e43ac8510a7c7835efd 390 445 5 CF=true dry only

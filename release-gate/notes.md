@@ -1,4 +1,4 @@
-# 1.5.2614 — Level Guide available during taxi travel
-- The first explicit cold Guide open on a positively confirmed outdoor taxi starts one catalog census, retaining its opening snapshot across area or zone changes. Warm Guide, Top 10 and cached Search can be browsed while traveling without repeated pulls.
-- Still blocks terrain loading, outdoor routing and automatic quest tracking during taxi; dungeon, loading and uncertain native contexts retain their prior pause protections. Landing requests one warranted refresh.
-- Preserves the .2613 route-lock and dynamic checkbox source byte-for-byte, and previous quest-announcement behavior. Offline validation only; live client behavior remains for player confirmation.
+# 1.5.2615 — Smart Innervate placement and target menu
+- Druid settings support left-click or left-drag pickup of the character macro; drop it onto a native action-bar slot yourself.
+- Corrects the right-click target menu when the stock Quick Keybind frame is absent, with a settings-side menu fallback if the action bar cannot supply a readable macro label. Choose a current party or raid member out of combat; hover shows the selected target.
+- Preserves the existing explicit cast, secure combat limits, route-lock checkbox, and taxi Guide snapshot. No automatic slot writes or cast. Offline regression checks only; actual gameplay remains unverified.

@@ -1,0 +1,5 @@
+# Smart Innervate .2615 offline qualification
+Baseline: official 1.5.2614 archive 9004ee94693382df8bfa7444d8487d115fb263feed6765fab281b389d6de1cc5.
+Exact native candidate capsule: 3d451f97da201c6306c71c02a8986bf8ff187d673979354e2c5e62c6de9024d8 (128,289 bytes).
+Independent replay: test, extra, options, verify, package all exit 0. Verified reference inputs against six pinned SHA-256 values at Gethe/wow-ui-source 2b3f09328bec9bc7ccc08aa3a15090d0307d86ac.
+Tests use actual addon source and stock handler excerpts in offline Lua doubles. Released drag yielded 0 pickups; candidate 1. Released absent quick-bind frame yielded 0 right-click menus; candidate 1. Both retained ordinary hidden-frame behavior; 20 negative scenarios, 300 idle ticks, 3 scales; 10 additional adverse cases; 12 settings geometries each. Exact forward and inverse source patch, 445 entries, 390 Lua 5.1 chunks; five runtime file differences (two Lua sources and three TOCs). No slot writes/casts by addon on test harness, no actual game client. Live behavior and action delivery remain to be confirmed by player.
