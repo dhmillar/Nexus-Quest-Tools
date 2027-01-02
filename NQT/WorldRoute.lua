@@ -849,7 +849,10 @@ function stockChartInk.paintRouteEnd(bank,path,used,w,h,turnIn)
         or not bounds or pt[1]<bounds[1] or pt[1]>bounds[2] or pt[2]<bounds[3] or pt[2]>bounds[4]
         or not layer or type(layer.CreateTexture)~="function" then
         if stockChartInk.routeEndOwned(bank,pin,layer) then call(pin.Hide,pin) end
-        return
+        -- No marker is required for a positively clipped destination.
+        return pt and bounds and finite(pt[1]) and finite(pt[2])
+            and (pt[1]<bounds[1] or pt[1]>bounds[2] or pt[2]<bounds[3] or pt[2]>bounds[4])
+            and (not pin or stockChartInk.receipt(pin.IsShown,pin,false))
     end
     if not pin then
         local created=call(layer.CreateTexture,layer,nil,"OVERLAY")
@@ -948,6 +951,11 @@ function stockChartInk.paintRouteEnd(bank,path,used,w,h,turnIn)
         bank.endX,bank.endY=x,y
     end
     if not pin.IsShown or stockChartInk.receipt(pin.IsShown,pin,false) then write(pin.Show) end
+    if AT.RoutePhysicalPending then
+        local opacity=call(pin.GetAlpha,pin)
+        return current() and stockChartInk.receipt(pin.IsShown,pin,true)
+            and type(pin.GetPoint)=="function" and finite(opacity) and opacity>0
+    end
 end
 function stockChartInk.retire(used)
     for i=used+1,#lines do
@@ -6873,6 +6881,10 @@ function stockChartInk.physicalDescriptor(bank,layer,host,map,layout,retained,ci
         if not e or not measurable(r) or not stockChartInk.receipt(r.GetParent,r,layer)
             or not stockChartInk.receipt(r.IsShown,r,e.shown) then return false end
         if visible and e.shown and call(r.IsVisible,r)~=true then return false end
+        if r==bank.routeEnd and e.shown then
+            local alpha=call(r.GetAlpha,r)
+            if not finite(alpha) or alpha<=0 then return false end
+        end
         if e.line and e.shown then
             return pcall(stockChartInk.endpoint,r,"GetStartPoint",e.a,e.p,e.x,e.y)
                 and pcall(stockChartInk.endpoint,r,"GetEndPoint",e.b,e.q,e.u,e.v)
@@ -6908,7 +6920,11 @@ function AT.IsOrdinaryRouteWorldClosed(saved)
     local art=saved[1]
     local host=call(art.GetParent,art)
     local port=host and call(host.GetParent,host)
-    return host and port and call(port.GetParent,port)==WorldMapFrame
+    local bank=saved[2]
+    local sc=WorldMapFrame.ScrollContainer
+    return host and port and measurable(port) and (call(port.GetParent,port)==WorldMapFrame
+        or bank and bank.stitchedView and bank.canvasHost==host and measurable(sc)
+            and call(port.GetParent,port)==sc and call(sc.GetParent,sc)==WorldMapFrame)
         and call(art.IsVisible,art)==false
 end
 function AT.RecycleOrdinaryWorldFront(saved,coord)
@@ -6940,7 +6956,7 @@ function AT.CaptureOrdinaryWorldFront(quest,path)
         if not (map==WorldMapFrame and measurable(map) and measurable(host) and measurable(port)
             and call(map.IsVisible,map)==true and call(host.IsVisible,host)==true
             and call(port.IsVisible,port)==true and call(host.GetParent,host)==port
-            and call(port.GetParent,port)==map and sample(map.GetMapID,map,bank.chart)
+            and sample(map.GetMapID,map,bank.chart)
             and sample(host.GetWidth,host,bank.chartW) and sample(host.GetHeight,host,bank.chartH)
             and stockChartInk.receipt(layer.GetParent,layer,host)) then return false end
         if basis then
@@ -6953,13 +6969,21 @@ function AT.CaptureOrdinaryWorldFront(quest,path)
             local addon=OpenMap
             if not clean(addon) or type(addon)~="table" then return false end
             local mod=call(addon.GetModule,addon,"worldmap",true)
-            if not (clean(mod) and type(mod)=="table" and call(mod.OwnViewOn)==true) then return false end
-            local ok,own=pcall(mod.OwnCanvas)
-            if not (ok and clean(own) and (own==nil or own==host)) then return false end
+            if not (clean(mod) and type(mod)=="table") then return false end
+            local owns=call(mod.OwnViewOn)
+            local sc=map.ScrollContainer
+            if not (measurable(sc) and call(sc.GetParent,sc)==map and call(sc.IsVisible,sc)==true) then return false end
+            if owns==true then
+                -- OpenMap's canvas is under a view anchored to the scroll
+                -- container. Its stock sibling can have effective alpha zero.
+                if port~=sc and call(port.GetParent,port)~=sc then return false end
+                local ok,own=pcall(mod.OwnCanvas)
+                if not (ok and clean(own) and (own==nil or own==host)) then return false end
+            elseif owns~=false or port~=sc or sc.Child~=host or not sample(map.GetCanvas,map,host) then return false end
             local u,v,z=call(api.GetView)
             if u~=basis.u or v~=basis.v or z~=basis.zoom or call(api.ArtTopLevel)~=bank.nativeProviderArt then return false end
         else
-            if not (sample(map.GetCanvas,map,host) and map.ScrollContainer==port
+            if not (call(port.GetParent,port)==map and sample(map.GetCanvas,map,host) and map.ScrollContainer==port
                 and displayedArt(map)==bank.artID) then return false end
         end
         local ok,l,b,pw,ph=pcall(port.GetRect,port)
@@ -8769,11 +8793,11 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         if not AT.RoutePhysicalPending and call(overlay.IsShown,overlay)~=true then overlay:Show() end
     else overlay:Hide() end
     stockChartInk.retire(used)
-    pcall(stockChartInk.paintRouteEnd,lines,walk and not mute and snapshot.path or nil,used,w,h,turnIn)
+    local endOK,endReady=pcall(stockChartInk.paintRouteEnd,lines,walk and not mute and snapshot.path or nil,used,w,h,turnIn)
     lines.emptyWorld=walk and used==0 and snapshot.path.current71542Graph==true and not snapshot.path.caveLayered
         and stockChartInk.receipt(overlay.IsShown,overlay,false) and snapshot.path or nil
     if walk and not mute then pcall(stockChartInk.localInk,overlay,canvas,lines,used,snapshot.path) end
-    if AT.RoutePhysicalPending and walk and used>0 and snapshot and snapshot.path.current71542Graph
+    if AT.RoutePhysicalPending and endOK and endReady==true and walk and used>0 and snapshot and snapshot.path.current71542Graph
         and type(layoutReceipt)=="function" then
         local function currentLayout() return call(layoutReceipt)==true end
         local desc=stockChartInk.physicalDescriptor(lines,overlay,canvas,map,currentLayout,currentLayout)

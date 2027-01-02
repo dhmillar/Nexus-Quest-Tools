@@ -767,6 +767,11 @@ local function buildPanel()
                 if AT.RefreshNexusSharedQuestAcceptance then AT.RefreshNexusSharedQuestAcceptance() end
                 refreshPanel();return
             end
+            if key=="autoRouteRecalculate" then
+                if AT.RefreshQuestRoute then AT.RefreshQuestRoute() end
+                refreshPanel()
+                return
+            end
             if key=="rankQuestLocked" then refreshPanel();return end
             if key == "characterGearILVL" or key == "characterShowEnchants" then
                 if AT.RefreshCharacterGear then AT.RefreshCharacterGear() end
@@ -1428,6 +1433,8 @@ local function buildPanel()
         "Show available drop-rate estimates next to item objectives. Unknown rates are hidden.")
     rankOption(rankRight, 6, "rankQuestLegacyDropRates", "Use Classic drop rates",
         "Fill gaps with estimates for matching Classic quests and items. Forever data takes priority. Requires Show item drop rates.")
+    rankOption(rankRight, 7, "autoRouteRecalculate", "Turn on Auto Route Recalculate",
+        "Recalculate as you move off a route. Leave unchecked to keep the first route and trim only the part you walk until your tracked quest or priority changes.")
     status = makeText(rank, "GameFontHighlightSmall", -233, "")
     status:SetTextColor(.86,.72,.46)
     makeText(rank, "GameFontHighlightSmall", -259, "Right-click a quest to exclude it from automatic tracking.")

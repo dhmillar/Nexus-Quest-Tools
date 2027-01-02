@@ -45,6 +45,7 @@ local defaults = {
     pingWithMarker = false,
     reacquireEachPress = false,
     showQuestRoute = true,
+    autoRouteRecalculate = false,
     showQuestFlightAdvice = true,
     vendorIcons = true,
     vendorIconsExpandNPCs = false,

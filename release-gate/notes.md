@@ -1,5 +1,5 @@
-# 1.5.2612 — Dungeon performance and Guide pause
-- Stops outdoor terrain routing calculations, automatic quest tracking, and outdoor gathering-route overlay work while in dungeons, raids, loading, taxi, or uncertain native context. Resumes only when valid outdoor context returns.
-- Pauses new Level Guide, Suggested, Search and reward calculations in those contexts while retaining safe same-character cached pages and read-only Top 10 details. Native manual quest controls remain independent.
-- Retains terrain data already loaded in memory; this is a work pause, not memory unload.
-- Announcement V61 and the existing route-presentation producer remain unchanged. Offline tests green, including actual merged native-shaped route and Guide controls. Actual in-game behavior/FPS still require player verification.
+# 1.5.2613 — Stable route by default
+- Adds **Turn on Auto Route Recalculate** under Nexus Quest settings, unchecked by default including existing profiles without a selection.
+- With dynamic recalculate off, holds the first positively verified outdoor route and trims only the traversed prefix; ordinary movement, off-route excursions and same-quest refreshes do not rerun its solver. Genuine automatic distance-driven new quest selection or explicit manual quest/priority changes can choose a new route. Keeps old compatible map/minimap art until the replacement has proven continuity.
+- Checked mode retains dynamic calculation and adds protections for waypoint-to-quest handoff. Dynamic flashing remains under investigation; unsupported terrain and invalid ownership/context still retain safety rules.
+- Dungeon/taxi suspension, Guide pause and announcement behavior from .2612 preserved. This is an offline-qualified source change, not a guarantee of live flashing elimination. Actual flight Guide cold-open correction is separate.
