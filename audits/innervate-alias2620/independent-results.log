@@ -1,0 +1,146 @@
+
+### Independent replay on exact .2619
+Lua 5.1 compile 390 of 445 files
+old ab6cc6a92481f3bfbece73d3fd314109c6aeeab958bf490a8a8ff5a200675497 new 02751f60c464d0f7c0d354daef02518011310ee8d83b9fd36632ef605da639de
+forward 4afd64089c6e58c6ed96dd03ce6cae6c26afeeccdb4a6b2cb96d48c85214c878
+reverse 32c915800997081162c29ce3a8f75f427364ae75f7700b51c6250aa0ed1477e8
+redalias PASS 2
+('Player-1-AA', None, False, 1, 0)
+('Player-1-AA', None, False, 1, 0)
+aliases PASS 5
+base qualified same-realm rows 0 /18
+candidate qualified same-realm rows 18 /18
+22 gray reason and inert selection controls
+10 stale callback controls
+10 cross-realm, persistence, disarm, reselect and collision sequences PASS
+extra PASS 23
+base drag (121, 1, 1)
+base frame absent (1, 1, 1)
+base frame hidden (1, 1, 1)
+candidate drag (121, 1, 1)
+candidate frame absent (1, 1, 1)
+candidate frame hidden (1, 1, 1)
+base party target tooltip combat stale passed
+base raid target tooltip combat stale passed
+base 20 negative cases, 300 idle ticks, three scales passed
+candidate party target tooltip combat stale passed
+candidate raid target tooltip combat stale passed
+candidate 20 negative cases, 300 idle ticks, three scales passed
+unlabelled settings fallback and clear passed
+cancel pass
+full_existing pass
+full_new pass
+unlearned_then_learned pass
+party_to_raid pass
+no_label pass
+custom_no_slot pass
+missing_binding_helper pass
+unknown_binding pass
+combat_drag pass
+ownership PASS 43
+Blizzard_MacroUI/Blizzard_MacroUI.lua 04d24daa258aa4544be4952f9cbdcee92994bba4532a43ba27a23683028c9264
+Blizzard_MacroUI/Blizzard_MacroIconSelector.lua effd523d7e0d5714e23a477013556cac0803166bf277f59f830f40d9aa7f1be2
+Blizzard_APIDocumentationGenerated/MacroConstantsDocumentation.lua 1f2db5bb01c53390be8a1fc113bd7e62ae0fb05dcefc9cc4506a225003b82d3f
+base  
+('Click an empty action-bar slot for Smart Innervate.', 0, 1, 1, 1)
+base macros[1]=other 1
+('Click an empty action-bar slot for Smart Innervate.', 0, 1, 1, 1)
+base macros[121]=owned 121
+('Click an empty action-bar slot for Smart Innervate.', 0, 1, 0, 1)
+base macros[1]=other;macros[121]=owned 1,121
+('Click an empty action-bar slot for Smart Innervate.', 0, 1, 0, 1)
+candidate  
+('Click an empty action-bar slot for Smart Innervate.', 0, 1, 1, 1)
+candidate macros[1]=other 1
+('Click an empty action-bar slot for Smart Innervate.', 0, 1, 1, 1)
+candidate macros[121]=owned 121
+('Click an empty action-bar slot for Smart Innervate.', 0, 1, 0, 1)
+candidate macros[1]=other;macros[121]=owned 1,121
+('Click an empty action-bar slot for Smart Innervate.', 0, 1, 0, 1)
+duplicate refused
+across refused
+casefold refused
+reserved refused
+modified refused
+opaque refused
+occupiedRefused refused
+missingCount refused
+unknownCount refused
+badCount refused
+unstable refused
+opaqueCount refused
+hole refused
+busy refused
+unknownSpell refused
+full refused
+create return nil actual 122
+create return 121 actual 122
+create return 122 actual 122
+reordered cursor/target/left/right/tooltip/combat OK
+unverified creation refused return 121
+unverified creation refused macros[121]={"User",1,"/say hello"};return 121
+unverified creation refused macros[121]={n,i,b.."\n/say no"};return 121
+unverified creation refused macros[121]={n,i,b};fight=true;return 121
+diagnostics PASS 37
+ownedIcon base (1, 0, 1, 'Click an empty action-bar slot for Smart Innervate.')
+ownedIcon candidate (1, 0, 1, 'Click an empty action-bar slot for Smart Innervate.')
+generalIcon base (1, 1, 1, 'Click an empty action-bar slot for Smart Innervate.')
+generalIcon candidate (1, 1, 1, 'Click an empty action-bar slot for Smart Innervate.')
+generalBody base (1, 1, 1, 'Click an empty action-bar slot for Smart Innervate.')
+generalBody candidate (1, 1, 1, 'Click an empty action-bar slot for Smart Innervate.')
+emptyGeneral base (1, 1, 1, 'Click an empty action-bar slot for Smart Innervate.')
+emptyGeneral candidate (1, 1, 1, 'Click an empty action-bar slot for Smart Innervate.')
+renamed base (1, 1, 1, 'Click an empty action-bar slot for Smart Innervate.')
+renamed candidate (1, 1, 1, 'Click an empty action-bar slot for Smart Innervate.')
+characterBody base (1, 1, 1, 'Click an empty action-bar slot for Smart Innervate.')
+characterBody candidate (1, 1, 1, 'Click an empty action-bar slot for Smart Innervate.')
+crlf base (1, 0, 1, 'Click an empty action-bar slot for Smart Innervate.')
+crlf candidate (1, 0, 1, 'Click an empty action-bar slot for Smart Innervate.')
+finalLF base (1, 0, 1, 'Click an empty action-bar slot for Smart Innervate.')
+finalLF candidate (1, 0, 1, 'Click an empty action-bar slot for Smart Innervate.')
+nilIcon base (1, 0, 1, 'Click an empty action-bar slot for Smart Innervate.')
+nilIcon candidate (1, 0, 1, 'Click an empty action-bar slot for Smart Innervate.')
+limits ('Macro slot limits unavailable. Open /macro and retry.', 'Macro slot limits unavailable. Open /macro and retry.')
+counts unavailable ('Macro counts unavailable. Open /macro and retry.', 'Macro counts unavailable. Open /macro and retry.')
+refused the macro count ('WoW refused the macro count. Close /macro and retry.', 'WoW refused the macro count. Close /macro and retry.')
+counts are restricted ('Macro counts are restricted. Retry when available.', 'Macro counts are restricted. Retry when available.')
+account macro count ('Invalid account macro count. Check /macro.', 'Invalid account macro count. Check /macro.')
+character macro count ('Invalid character macro count. Check /macro.', 'Invalid character macro count. Check /macro.')
+information unavailable ('Macro information unavailable. Open /macro and retry.', 'Macro information unavailable. Open /macro and retry.')
+refused an occupied ('WoW refused an occupied macro slot. Close /macro and retry.', 'WoW refused an occupied macro slot. Close /macro and retry.')
+name is restricted ('An occupied macro name is restricted. Retry later.', 'An occupied macro name is restricted. Retry later.')
+name is missing ('An occupied macro name is missing. Check both /macro tabs.', 'An occupied macro name is missing. Check both /macro tabs.')
+character macro is restricted ('A reserved character macro is restricted. Retry later.', 'A reserved character macro is restricted. Retry later.')
+no readable text ('A reserved character macro has no readable text. Check /macro.', 'A reserved character macro has no readable text. Check /macro.')
+Multiple ('Multiple Smart Innervate character macros. Check /macro for duplicates.', 'Multiple Smart Innervate character macros. Check /macro for duplicates.')
+differs ('Smart Innervate text differs from its template. Check the character tab in /macro.', 'Smart Innervate text differs from its template. Check the character tab in /macro.')
+list changed ('Macro list changed during setup. Close /macro and retry.', 'Macro list changed during setup. Close /macro and retry.')
+collision ('Smart Innervate name collision. Check both /macro tabs.', 'Smart Innervate name collision. Check both /macro tabs.')
+already in use ('Both Smart Innervate macro names are already in use.', 'Both Smart Innervate macro names are already in use.')
+slots available ('No character macro slots available.', 'No character macro slots available.')
+CRLF and opaque icon end-to-end passed
+options PASS 24
+base 0.72 240 True
+base 0.72 409 True
+base 0.72 680 True
+base 1 240 True
+base 1 409 True
+base 1 680 True
+base 1.25 240 True
+base 1.25 409 True
+base 1.25 680 True
+base 1.5 240 True
+base 1.5 409 True
+base 1.5 680 True
+candidate 0.72 240 True
+candidate 0.72 409 True
+candidate 0.72 680 True
+candidate 1 240 True
+candidate 1 409 True
+candidate 1 680 True
+candidate 1.25 240 True
+candidate 1.25 409 True
+candidate 1.25 680 True
+candidate 1.5 240 True
+candidate 1.5 409 True
+candidate 1.5 680 True

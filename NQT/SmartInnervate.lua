@@ -69,19 +69,60 @@ local function roster()
         if not guid(g) or not name or seen[g] or names[name:lower()] then return end
         seen[g]=true;names[name:lower()]=true
         if g~=own then
-            rows[#rows+1]={unit=u,guid=g,name=name,connected=value(UnitIsConnected,u)==true}
+            rows[#rows+1]={unit=u,guid=g,name=name,connected=value(UnitIsConnected,u)}
         end
     end
     if raid and not seen[own] then return end
     table.sort(rows,function(a,b)return a.name:lower()<b.name:lower()end)
     return rows
 end
-local function identify(g,name)
-    for _,r in ipairs(roster() or {}) do
-        if r.guid==g and r.name==name and r.connected
-            and value(UnitGUID,r.unit)==g and value(UnitGUID,r.name)==g
-            and full(r.unit)==name then return r end
+-- Keep the full roster name and GUID as identity. A short address is
+-- only a spelling for the macro, never a roster index or a new target.
+local function shortName(s)
+    if type(s)~="string" or #s<2 or #s>48 or s:find("[%c%s%p%d]") then return end
+    local key=s:lower()
+    if key=="player" or key=="pet" or key=="focus" or key=="mouseover" or key=="vehicle"
+        or key=="npc" or key=="none" or key=="cursor" or key=="softenemy" or key=="softfriend"
+        or key=="softinteract" or key:match("target$") or key:match("pet$") then return end
+    return s
+end
+local function savedAddress(saved)
+    if type(saved)~="table" or not guid(saved.guid) or type(saved.name)~="string" then return end
+    if saved.alias==nil or saved.alias==saved.name then return saved.name end
+    if shortName(saved.alias) and saved.alias==saved.name:match("^([^-]+)%-") then return saved.alias end
+end
+local function identify(g,name,rows)
+    rows=rows or roster()
+    for _,r in ipairs(rows or {}) do
+        if r.guid==g and r.name==name then
+            if r.connected~=true then
+                return nil,r.connected==false and "Offline" or "Connection unknown"
+            end
+            local resolved,ok=read(UnitGUID,name)
+            local alias=name
+            if ok and resolved==nil then
+                local short,realm=name:match("^([^-]+)%-(.+)$")
+                local home=value(GetNormalizedRealmName)
+                if not shortName(short) or not home or realm~=home then return nil,"Full name unavailable" end
+                local policy=member(C_Secrets,"ShouldUnitIdentityBeSecret")
+                if value(policy,r.unit)~=false or value(policy,"player")~=false
+                    or value(policy,name)~=false or value(policy,short)~=false then return nil,"Identity unavailable" end
+                local own=full("player")
+                if not own or own:match("^([^-]+)"):lower()==short:lower() then return nil,"Check player name" end
+                for _,other in ipairs(rows) do
+                    if other.guid~=g and other.name:match("^([^-]+)"):lower()==short:lower() then
+                        return nil,"Duplicate name"
+                    end
+                end
+                alias=short
+                resolved,ok=read(UnitGUID,alias)
+            end
+            if not ok or resolved~=g then return nil,"Name unverified" end
+            if value(UnitGUID,r.unit)~=g or full(r.unit)~=name or value(UnitIsConnected,r.unit)~=true then break end
+            return alias
+        end
     end
+    return nil,"Roster changed"
 end
 local function body(name,target)
     local b=HEADER.."\n#showtooltip "..name
@@ -94,7 +135,8 @@ local function targetOf(b,name)
     local suffix=",help,nodead] "..name
     if type(b)~="string" or b:sub(1,#prefix)~=prefix or b:sub(-#suffix)~=suffix then return end
     local target=b:sub(#prefix+1,#b-#suffix)
-    if #target<3 or #target>128 or not target:find("-",1,true)
+    if not target:find("-",1,true) then return shortName(target) end
+    if #target<3 or #target>128
         or target:find("[%s%c%[%],;@|]") then return end
     return target
 end
@@ -188,7 +230,7 @@ local function save(target,pickup,expected,retainPreference)
     local saved=AT.char.smartInnervateTarget
     if old then
         local bound=targetOf(old.body,name)
-        if bound and (type(saved)~="table" or bound~=saved.name or not guid(saved.guid)) then
+        if bound and bound~=savedAddress(saved) then
             return false,"Smart Innervate was manually changed. Restore or remove the owned macro before setup."
         end
     end
@@ -205,16 +247,17 @@ local function save(target,pickup,expected,retainPreference)
     local function same()
         return unlocked() and sameOwner()
     end
-    if target and not identify(target.guid,target.name) then return false,"That teammate is no longer available or cannot be verified." end
-    local wanted=body(name,target and target.name)
+    local alias=target and identify(target.guid,target.name)
+    if target and not alias then return false,"That teammate is no longer available or cannot be verified." end
+    local wanted=body(name,alias)
     if #wanted>255 or not same() then return false,"Cannot safely write the macro." end
     if old and old.body~=wanted then
         local check,why=inspect(name)
         if not check then return false,why end
         if not check.owned or check.owned.id~=old.id or check.owned.body~=old.body or check.owned.label~=old.label
-            or not same() or target and not identify(target.guid,target.name) then return false,"The macro or group changed. Reopen the list." end
+            or not same() or target and identify(target.guid,target.name)~=alias then return false,"The macro or group changed. Reopen the list." end
     end
-    if target and not identify(target.guid,target.name) or not same() then
+    if target and identify(target.guid,target.name)~=alias or not same() then
         return false,"The group or combat state changed. Reopen the list."
     end
     if not old and (not ordinary(creator) or type(creator)~="function") then return false,"WoW macro creation unavailable. Open /macro and retry." end
@@ -235,7 +278,7 @@ local function save(target,pickup,expected,retainPreference)
     if not actual or actual.body~=wanted or actual.label~=label or not ok or not sameOwner() then
         busy=false;return false,"WoW did not save the macro. Check character macro space."
     end
-    if not retainPreference then owner.smartInnervateTarget=target and {guid=target.guid,name=target.name} or nil end
+    if not retainPreference then owner.smartInnervateTarget=target and {guid=target.guid,name=target.name,alias=alias} or nil end
     owner.smartInnervateMacroLabel=actual.label
     cache=actual
     busy=false
@@ -272,11 +315,13 @@ function AT.OpenSmartInnervateMenu(owner,expected)
         if rows and #rows>12 and type(root.SetScrollMode)=="function" then root:SetScrollMode(400) end
         if not rows or #rows==0 then root:CreateTitle("No verified party or raid members") end
         for _,r in ipairs(rows or {}) do
-            local entry=root:CreateButton(r.name,function()
+            local alias,why=identify(r.guid,r.name,rows)
+            local entry=root:CreateButton(alias and r.name or r.name.." ("..why.."; reopen to retry)",function()
+                if not alias then return end
                 if character~=AT.char or profile~=AT.db then return end
                 local ok,why=save(r,false,macro);if not ok then say(why) end
             end)
-            if entry and entry.SetEnabled then entry:SetEnabled(r.connected and identify(r.guid,r.name)~=nil) end
+            if entry and entry.SetEnabled then entry:SetEnabled(alias~=nil) end
         end
         root:CreateButton("Clear target",function()
             if character~=AT.char or profile~=AT.db then return end
@@ -306,10 +351,15 @@ local function disarmStale()
     if busy or not unlocked() then return end
     local saved=AT.char.smartInnervateTarget
     if type(saved)~="table" or not guid(saved.guid) or type(saved.name)~="string" then return end
-    if identify(saved.guid,saved.name) then return end
+    local previous=savedAddress(saved)
+    if not previous then return end
+    local alias=identify(saved.guid,saved.name)
+    if alias==previous then return end
     local macro,name=record()
-    if macro and targetOf(macro.body,name)==saved.name then
-        save(nil,false,macro,true)
+    if macro and targetOf(macro.body,name)==previous then
+        -- Migrate an active owned binding only for the same proven GUID.
+        -- An already disarmed choice stays inactive until explicit selection.
+        if alias then save(saved,false,macro) else save(nil,false,macro,true) end
     end
 end
 function AT.InitSmartInnervate()
@@ -355,7 +405,10 @@ function AT.InitSmartInnervate()
         if not target and type(saved)=="table" and type(saved.name)=="string" then
             text="Innervate target: "..saved.name.." (inactive; reselect)"
         end
-        if target and (not saved or saved.name~=target or not identify(saved.guid,target)) then text=text.." (unavailable / unverified)" end
+        if target and savedAddress(saved)==target then
+            text="Innervate target: "..saved.name
+            if identify(saved.guid,saved.name)~=target then text=text.." (unavailable / unverified)" end
+        elseif target then text=text.." (unavailable / unverified)" end
         method(GameTooltip,"AddLine",text,1,.82,.2,true)
         method(GameTooltip,"AddLine","Right-click out of combat to choose a teammate.",.85,.85,.85,true)
         method(GameTooltip,"Show")
