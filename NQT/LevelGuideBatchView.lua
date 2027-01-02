@@ -6564,7 +6564,7 @@ do
             and read(Q and Q.IsOnQuest,r.id)==true and AT.IsLevelingTop10SnapshotEligible(snapshot) then return map end
     end
     function AT.GetLevelingTop10ZoneTotals(snapshot,scope,checkpoint)
-        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed(true)) then return {} end
+        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed(true)) and not (AT.GuideFlightRanking and AT.GuideFlightRanking()) then return {} end
         local result={}
         if not AT.IsLevelingTop10SnapshotEligible(snapshot) then return result end
         local level=snapshot.level
@@ -8707,7 +8707,7 @@ do
         return false
     end
     function AT.GetLevelingZoneOpportunityStats(s,checkpoint)
-        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return {} end
+        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) and not (AT.GuideFlightRanking and AT.GuideFlightRanking()) then return {} end
         local t=s and s.levelingOfferIdentity
         local who=characterKey()
         if not AT.IsLevelingTop10SnapshotEligible(s) then return {} end
@@ -18803,7 +18803,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         return true
     end
     function frame:ShowLeveling(searchResume,guideMode)
-        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
+        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) and not w.flightPaint then return end
         local previous=self.areaMode=="topZones" and self:GetLevelingPassiveUnlockTabScope()
         self:ForgetOrdinaryTop10Return()
         self.levelingUnlockScope={}
@@ -18830,7 +18830,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         self.areaMode=nil;self.areaPicker:Hide();self:Show();self:Update()
     end
     function frame:ShowTopZones(prepared)
-        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return false end
+        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) and not w.flightPaint then return false end
         local previous=self.areaMode=="leveling" and self:GetLevelingPassiveUnlockTabScope()
         -- Do not open a ranking from a previous level or character after a
         -- failed fresh read. Keep the current surface intact until retry.
@@ -19878,7 +19878,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         return dungeonPreference(characterKey())~=false
     end
     function frame:RefreshLevelingActivity(reuseContacts)
-        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
+        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) and not w.flightPaint then return end
         if self.areaMode~="leveling" or not self:IsShown() or not areaPicker:IsShown() or not w:IsShown()
             or type(AT.BuildLevelingActivityDecision)~="function" then
             self.activityDecision,self.activityCache=nil,nil
@@ -19981,7 +19981,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if read(AT.LevelingPayoutAffordabilityChanged,c)==true then self:UpdateAreaProgress(nil,true) end
     end
     function frame:UpdateAreaProgress(skipRank,affordability)
-        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
+        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) and not w.flightPaint then return end
         if not areaPicker:IsShown() then return end
         -- The unflagged call is the existing PLAYER_XP_UPDATE handler.
         if not skipRank and self.areaMode=="topZones" and not focusedArea and not affordability then return self:Update() end
@@ -21780,7 +21780,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end)
             desk.overviewToggle:Hide()
             function frame:PaintSuggestedDashboard(a,rank,passive,actionPane)
-                if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
+                if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) and not w.flightPaint then return end
                 local d=areaPicker.suggestedDashboard
                 local guide=self.levelingOverviewMode=="steps"
                 if not (d and self.areaMode=="leveling" and w.result and (not guide or actionPane)
@@ -26732,7 +26732,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         return choice,actor
     end
     function frame:Update()
-        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then
+        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) and not w.flightPaint then
             if AT.PauseLevelGuideOutdoorWork then AT.PauseLevelGuideOutdoorWork(w) end
             return
         end

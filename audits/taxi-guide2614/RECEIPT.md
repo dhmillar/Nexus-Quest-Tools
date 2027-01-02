@@ -1,0 +1,7 @@
+# Flight Guide 1.5.2614 release qualification
+
+Exact official prior 1.5.2613 ZIP b82e6775ddb07acfda6138b4c2981acc2ceea24f1545bf316859ceb2dbe44f2f. Native Astra 6.3 candidate archive eb8a9445f470ee03f704eebadcc7f81ec41a643a9fae3eb257761e0b193ff3b6 (without whitespace). Independent package matches all 445 native dry-gate member hashes, all390 Lua chunks compile, forward/reverse patch check pass. Only four Guide sources and three version TOCs changed. Prior Core, Options, Route, WorldRoute, PartyProgress, TerrainLoader and Quests files byte-identical.
+
+Actual offline source with simulated native APIs: cold explicit taxi Guide open starts one census and one quest-history read, completes across maps 1429→1433→1431 with no restart. 20 rapid crossings plus warm area/item/gear/bag events retain cached state and search; owner identity/profile/faction/opaque/throw, dungeon/raid/loading and unknown taxi controls reject stale results. Manual QuestFrame and Dungeon Browse controls preserved. Explicit new landing context: one warranted refresh, no ordinary motion-driven pull. Route/terrain load and walking solver/waypoint write counters stay zero on taxi. User must verify live behavior; no game-client interaction or SavedVariables access. Dynamic route flashing unrelated.
+
+Native original qualification and independent exact .2613 package replay nine scripts (integration, gate, cold, cases, dungeon, counts, browse, owner, tooltip) all exit 0. Native source capsule verified exact; all private original logs and independent outputs retained.

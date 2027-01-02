@@ -2381,7 +2381,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     function pane:ForgetSearchKeyboardResult() clearKeyboardResult() end
     function pane:CloseZones() zoneSearch:ClearFocus();zoneMenu:Hide() end
     function pane:ShowLeftTab(mode,skipRefresh)
-        if self.outdoorPaused or not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
+        if (self.outdoorPaused or not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed())) and not (AT.GuideFlightSearch and AT.GuideFlightSearch()) then return end
         if mode~="search" and mode~="map" then return end
         local changed=self.leftMode~=mode
         if changed then
@@ -2673,7 +2673,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             and (build==71542 or scene.race==c.race and scene.class==c.class)
     end
     function pane:RefreshResults(expectedID,checkpoint,currentTicket)
-        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
+        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) and not (AT.GuideFlightSearch and AT.GuideFlightSearch()) then return end
         if self.leftMode~="search" or not self.leftW or not (pane:IsShown() and absolute(pane)) then return end
         local q=trim(search:GetText() or "")
         if not checkpoint then
@@ -2699,7 +2699,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                         self.filterJob=nil;resultEmpty:SetText("Quest list unavailable.");resultEmpty:Show()
                     end
                     error(reason)
-                end) then
+                end,AT.GuideFlightSearch and AT.GuideFlightSearch() and AT.GuideFlightSearch or nil) then
                     -- No count or actionable result belongs to the next generation yet.
                     self.resultTotal=nil
                     clearKeyboardResult()
@@ -3021,7 +3021,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         end
     end
     function pane:Select(quest,branch,keyboardRead)
-        if self.outdoorPaused or not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
+        if (self.outdoorPaused or not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed())) and not (AT.GuideFlightSearch and AT.GuideFlightSearch()) then return end
         if not pane:IsShown() or not idOf(quest.id) then return end
         clearKeyboardResult()
         self.giverConfirm=nil
@@ -3039,7 +3039,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     -- Explicit context-menu navigation is exact-ID, not a text/title search.
     -- Open connected branches without changing their dependency classification.
     function pane:RevealExactQuest(id)
-        if self.outdoorPaused or not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
+        if (self.outdoorPaused or not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed())) and not (AT.GuideFlightSearch and AT.GuideFlightSearch()) then return end
         if not idOf(id) or not self:IsShown() or self.owner~=AT.char
             or not s(self.character,nil) or invoke(UnitGUID,"player")~=self.character then return end
         clearKeyboardResult()
@@ -3167,7 +3167,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         return true
     end
     function pane:RefreshTree(force,keepSelectedInView,keyboardRead,reopened)
-        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
+        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) and not (AT.GuideFlightSearch and AT.GuideFlightSearch()) then return end
         if not self.rightW or not pane:IsShown() then return end
         local provider,path=AT.GetLevelGuideQuestSearchChain,AT.GetLevelGuideQuestSearchPath
         if self.tree and self.treeQuest==self.selected and self.treeRevision==self.progressRevision
@@ -3950,8 +3950,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         pane.mapFilterReopen=pane.leftMode=="map" and pane.progressRevision or nil
     end)
     function pane:Refresh(owner,character,guideResult,searchMapPayout,exactQuest)
-        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
-        self.outdoorPaused=nil
+        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) and not (AT.GuideFlightSearch and AT.GuideFlightSearch()) then return end
+        self.outdoorPaused=AT.GuideFlightSearch and AT.GuideFlightSearch() or nil
         local reopen=self.mapFilterReopen
         self.mapFilterReopen=nil
         local levelChange=self:FindSettledRewardLevelChange(owner,character,self.guideXPSource,guideResult)

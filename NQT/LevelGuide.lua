@@ -6952,7 +6952,12 @@ function AT.IsLevelGuidePartialBulkPriorUnreadable(rule,knownDone,held,side)
 end
 -- Keep Quest Search on the same modern/legacy completion rules as Guide.
 function AT.ReadLevelGuideQuestSearchHistory()
-    local records,complete=completedQuestIDs()
+    local result=AT.GuideFlightSnapshot and AT.GuideFlightSnapshot()
+    local records,complete
+    if result and result.flightBulk then
+        records,complete=result.flightBulk,result.flightBulkComplete
+        result.flightBulk,result.flightBulkComplete=nil,nil
+    else records,complete=completedQuestIDs() end
     local witness,catalog=completionWitnesses,AT.ForeverLevelGuideQuests
     if not (complete and witness and witness.extent>0 and type(catalog)=="table"
         and completionOwner==AT.char and completionGUID==safe(UnitGUID,"player")
@@ -10784,11 +10789,19 @@ end
 end
 -- Yield only at explicit boundaries in pure Lua loops. Native callbacks
 -- and protected calls are complete before the next checkpoint.
-function AT.IsLevelGuideOutdoorWorkAllowed(fresh)
-    return type(AT.IsTerrainWorkAllowed)=="function" and safe(AT.IsTerrainWorkAllowed,fresh)==true
+-- The flight exception belongs only to an explicit Guide visit. It
+-- grants neither outdoor event work nor terrain or navigation authority.
+function AT.LevelGuideInFlight()
+    if not AT.db or AT.db.enabled==false or not AT.IsTerrainWorldAllowed
+        or safe(AT.IsTerrainWorldAllowed,true)~=true then return false end
+    local taxi=safe(UnitOnTaxi,"player")
+    return taxi==true or taxi==false and safe(IsFlying)==true
 end
-function AT.RunLevelGuideSlices(current,work,finish,failed)
-    if not AT.IsLevelGuideOutdoorWorkAllowed(true) then return false end
+function AT.IsLevelGuideOutdoorWorkAllowed(fresh)
+    return type(AT.IsTerrainWorkAllowed)=="function" and safe(AT.IsTerrainWorkAllowed,fresh)==true and safe(IsFlying)==false
+end
+function AT.RunLevelGuideSlices(current,work,finish,failed,flight)
+    if not (flight and flight() or not flight and AT.IsLevelGuideOutdoorWorkAllowed(true)) then return false end
     local epoch=safe(AT.GetTerrainWorkEpoch)
     if not (C_Timer and C_Timer.After and coroutine and coroutine.create and debugprofilestop) then return false end
     local deadline,steps
@@ -10798,7 +10811,7 @@ function AT.RunLevelGuideSlices(current,work,finish,failed)
     end
     local thread=coroutine.create(function() return work(checkpoint) end)
     local function advance()
-        if not AT.IsLevelGuideOutdoorWorkAllowed(true) or safe(AT.GetTerrainWorkEpoch)~=epoch then
+        if not (flight and flight() or not flight and AT.IsLevelGuideOutdoorWorkAllowed(true)) or safe(AT.GetTerrainWorkEpoch)~=epoch then
             if AT.RefreshLevelGuideTerrainLifecycle then AT.RefreshLevelGuideTerrainLifecycle() end
             return
         end
@@ -10818,7 +10831,7 @@ function AT.LevelGuideKnownLevel(v)
     if positive(v) and v==floor(v) then return v end
 end
 function AT.BuildLevelGuide(playerLevel,size,checkpoint)
-    if not AT.IsLevelGuideOutdoorWorkAllowed(true) then return end
+    if not AT.IsLevelGuideOutdoorWorkAllowed(true) and not (checkpoint and AT.IsGuideFlightCheckpoint(checkpoint) and AT.LevelGuideInFlight()) then return end
     if type(checkpoint)~="function" then checkpoint=nil end
     local reported=AT.GetLiveLevelGuideLevel()
     local level=positive(playerLevel) and playerLevel<=60 and playerLevel%1==0 and playerLevel or reported
@@ -10959,6 +10972,12 @@ function AT.BuildLevelGuide(playerLevel,size,checkpoint)
     completed,historyLoaded,fieldPoints.objectParentPaid,fieldPoints.historyDisplayNative=completedQuestIDs(
         field(fieldPoints.objectStep,2),nil,nil,fieldPoints.currentContactBuild71619)
     if not fieldPoints.objectParentPaid then fieldPoints.objectStep=nil end
+    if checkpoint and AT.IsGuideFlightCheckpoint(checkpoint) then
+        -- Preserve the raw census before per-quest flags are merged.
+        -- Search uses this same receipt once and owns its derived view.
+        fieldPoints.flightBulk={}
+        for id,v in pairs(completed) do fieldPoints.flightBulk[id]=v end
+    end
     fieldPoints.hasBulkReceipt=next(completed)~=nil or nil
     local observedStarts,gossipOffers,blockedStarts={},{},{}
     local priorComplete,historyWitness=observedGuideCompletions()
@@ -15041,6 +15060,7 @@ function AT.BuildLevelGuide(playerLevel,size,checkpoint)
         compareOwnedStarts=fieldPoints.compareOwnedStarts,
         levelingOpenDungeonMenus=fieldPoints.paidDungeonMenuReviews,
         levelingOpenExteriorDungeonHandIn=fieldPoints.levelingOpenExteriorDungeonHandIn,
+        flightBulk=fieldPoints.flightBulk,flightBulkComplete=fieldPoints.flightBulk and historyLoaded,
         completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending,readyTurnInsHere=readyTurnInsHere,readyTurnInsElsewhere=readyTurnInsElsewhere,
         levelingLocalHeldPhases=levelingLocalHeldPhases,levelingHeldStanding=levelingHeldStanding,retiredPending=retired,hiddenQuestIDs=hiddenQuestIDs,woolPair=woolPair,woolTier=woolTier,silkPair=silkPair,silkTier=silkTier,extraClothPayments=fieldPoints.extraClothPayments,capturedPOIs=capturedPOIs,capturedReadyPOIs=capturedReadyPOIs,
         onyxiaNotePrerequisiteUnpaid=fieldPoints.onyxiaParentUnpaid and fieldPoints.onyxiaNoteUnpaid or nil,
@@ -28929,10 +28949,27 @@ function AT.SameDungeonLocationPress(w,press,place)
         and AT.char==press.owner and stamp and stamp.owner==press.owner and stamp.guid==press.guid
         and stamp.faction==press.faction and stamp.rawMapID==press.chart
 end
+function AT.GuideFlightRanking()
+    return guide and guide.flightPaint and AT.GuideFlightBrowsing()
+end
+function AT.GuideFlightSearch()
+    return guide and guide.mode=="questSearch" and guide.questSearchPanel and guide.questSearchPanel:IsVisible()
+        and AT.GuideFlightBrowsing()
+end
+function AT.GuideFlightSnapshot()
+    if AT.GuideFlightSearch() then return guide.result end
+end
+function AT.IsGuideFlightCheckpoint(step)
+    return guide and guide.flightCensus and guide.flightCensus.step==step
+end
+function AT.GuideFlightBrowsing()
+    return guide and guide.guideOutdoorPaused and guide:IsShown()
+        and AT.HasStableGuidePresentation(guide) and AT.LevelGuideInFlight()
+end
 render=function(reopenArt,searchMapPayout,exactQuest)
     local w=guide
     if not w or not w:IsShown() or AT.db and AT.db.enabled==false then return end
-    if not AT.IsLevelGuideOutdoorWorkAllowed() then
+    if not AT.IsLevelGuideOutdoorWorkAllowed() and not w.flightPaint then
         AT.PauseLevelGuideOutdoorWork(w)
         if not (w.mode=="dungeons" and not (w.batchView and w.batchView:IsShown())
             and AT.HasStableGuidePresentation(w)) then return end
@@ -30274,6 +30311,7 @@ end
     function AT.PauseLevelGuideOutdoorWork(w)
         refreshQueued=nil
         if not w then return end
+        if w.flightCensus and not AT.LevelGuideInFlight() then w.flightCensus=nil end
         w.openCensus,w.flightRefresh=nil,nil
         if not w.guideOutdoorPaused then
             w.guideOutdoorPaused=true
@@ -30304,6 +30342,55 @@ end
         cover:SetAlpha(1)
         cover.note:SetText("Outdoor guide calculations paused in instances or while traveling.")
         cover:Show()
+    end
+    function AT.ShowGuideFlightPage(w,page)
+        if not AT.GuideFlightBrowsing() or w.flightPaint then return false end
+        w.flightPaint=true
+        local function show()
+            if page=="rank" then
+                if not w.batchView:ShowTopZones(w.result) then return end
+            elseif page=="search" then
+                return w:ShowQuestSearchView()
+            else
+                w.batchView:ShowLeveling(nil,page=="guide")
+            end
+            render()
+        end
+        local ok,err=pcall(show)
+        w.flightPaint=nil
+        if not ok then error(err) end
+        return true
+    end
+    function AT.OpenGuideFlightCache(w)
+        if not AT.LevelGuideInFlight() or AT.HasStableGuidePresentation(w) then return end
+        local owner,settings,guid,faction=AT.char,AT.db,safe(UnitGUID,"player"),safe(UnitFactionGroup,"player")
+        if not owner or not validName(guid) or (faction~="Alliance" and faction~="Horde") then return end
+        local old=w.flightCensus
+        if old and old.owner==owner and old.guid==guid and old.settings==settings and old.faction==faction then return end
+        local ticket={owner=owner,guid=guid,settings=settings,faction=faction}
+        w.flightCensus=ticket
+        local function current()
+            return w.flightCensus==ticket and w.guideOutdoorPaused and AT.char==owner and AT.db==settings
+                and safe(UnitGUID,"player")==guid and safe(UnitFactionGroup,"player")==faction and AT.LevelGuideInFlight()
+        end
+        local function work(step)
+            ticket.step=step or function() end
+            return AT.BuildLevelGuide(nil,w.size,ticket.step)
+        end
+        local function publish(result)
+            if not current() then return end
+            w.flightCensus=nil
+            if not result or result.contextMissing or result.awaitingPlayer then return end
+            w.result=result
+            w.guideOutdoorOpenDefault=nil
+            AT.PauseLevelGuideOutdoorWork(w)
+            if w:IsShown() then AT.ShowGuideFlightPage(w,"leveling") else w.flightNeedsPaint=true end
+        end
+        local function fail(reason)
+            if w.flightCensus==ticket then w.flightCensus=nil end
+            error(reason)
+        end
+        if not AT.RunLevelGuideSlices(current,work,publish,fail,current) and current() then publish(work()) end
     end
     function AT.BeginGuideCensus(w,reopenArt,onReady)
         if not AT.IsLevelGuideOutdoorWorkAllowed(true) then AT.PauseLevelGuideOutdoorWork(w);return true end
@@ -30447,6 +30534,8 @@ function AT.RefreshLevelGuideTerrainLifecycle(fresh)
     if not guide or not (AT.db and AT.db.enabled~=false) then return end
     if not AT.IsLevelGuideOutdoorWorkAllowed(fresh) then AT.PauseLevelGuideOutdoorWork(guide);return true end
     if guide.guideOutdoorPaused then
+        if guide.result then guide.result.flightProgress,guide.result.flightBulk,guide.result.flightBulkComplete=nil,nil,nil end
+        guide.flightCensus,guide.flightNeedsPaint=nil,nil
         guide.guideOutdoorPaused,guide.guideOutdoorEpoch,guide.guideOutdoorCoverState=nil,nil,nil
         if guide.censusCover then guide.censusCover:Hide() end
         if guide.questSearchPanel and guide.questSearchPanel.InvalidateProgress then
@@ -32512,6 +32601,7 @@ local function buildWindow()
         return false,receipt
     end
     function w:RefreshJourneyEvidence(expectedLevel,expectedOwner,acceptResult,prepared)
+        if self.flightPaint and prepared==self.result and AT.GuideFlightBrowsing() then return true end
         if not AT.IsLevelGuideOutdoorWorkAllowed() then AT.PauseLevelGuideOutdoorWork(self);return false end
         AT.LevelGuidePartyPreference(self)
         local result=prepared or safe(AT.BuildLevelGuide,nil,self.size)
@@ -32547,6 +32637,7 @@ local function buildWindow()
         w.batchView=AT.CreateLevelGuideBatchView(w,page,{fill=fill,label=label,button=button,wheel=guideWheel,journeyChart=createJourneyChart})
         if w.batchView then
             local function openLeveling(guideMode,prepared)
+                if AT.ShowGuideFlightPage(w,guideMode and "guide" or "leveling") then return end
                 if not AT.IsLevelGuideOutdoorWorkAllowed() then AT.PauseLevelGuideOutdoorWork(w);return end
                 if prepared and not w:RefreshJourneyEvidence(nil,nil,nil,prepared) then return end
                 if not prepared and w.openCensus then
@@ -32629,6 +32720,7 @@ local function buildWindow()
                         if w.batchView:ShowTopZones(result) then render()
                         else w.headerSub:SetText("Top 10 could not refresh. Click Top 10 Zones to retry.") end
                     end
+                    if AT.ShowGuideFlightPage(w,"rank") then return end
                     if not AT.BeginGuideCensus(w,nil,rank) then rank() end
                 end)
                 w.sectionNav:Attach(w.rankTab,"rank","Top 10 Zones","Compare areas",4)
@@ -32638,7 +32730,7 @@ local function buildWindow()
     if AT.CreateLevelGuideQuestSearch then
         w.questSearchPanel=AT.CreateLevelGuideQuestSearch(page,{fill=fill,label=label,button=button,wheel=guideWheel})
         function w:ShowQuestSearchView(exactQuest,refresh)
-            if not AT.IsLevelGuideOutdoorWorkAllowed() then AT.PauseLevelGuideOutdoorWork(w);return false end
+            if not AT.IsLevelGuideOutdoorWorkAllowed() and not w.flightPaint then AT.PauseLevelGuideOutdoorWork(w);return false end
             if not w.questSearchPanel:IsVisible() then
                 local view=w.batchView
                 w.deferredSearchPayout=nil
@@ -32662,7 +32754,7 @@ local function buildWindow()
             if w.openCensus and not exactQuest and AT.BeginGuideCensus(w) then return end
             return render(nil,nil,exactQuest)
         end
-        w.searchTab=button(w.sectionNav,"Quest Search",105,21,0,0,function() w:ShowQuestSearchView() end)
+        w.searchTab=button(w.sectionNav,"Quest Search",105,21,0,0,function() if not AT.ShowGuideFlightPage(w,"search") then w:ShowQuestSearchView() end end)
         w.sectionNav:Attach(w.searchTab,"questSearch","Quest Search","Find quests and chains",6)
     end
     function w:RecheckStockadeCollectReview(work)
@@ -34610,7 +34702,11 @@ function AT.ToggleLevelGuide()
     if w then
         if not AT.IsLevelGuideOutdoorWorkAllowed() then
             w.guideOutdoorOpenDefault=not w.result or nil
-            w:Show();AT.PauseLevelGuideOutdoorWork(w);return
+            w:Show();AT.PauseLevelGuideOutdoorWork(w)
+            if w.flightNeedsPaint and AT.GuideFlightBrowsing() then
+                w.flightNeedsPaint=nil;AT.ShowGuideFlightPage(w,"leveling")
+            else AT.OpenGuideFlightCache(w) end
+            return
         end
         if w.guideOutdoorPaused then AT.RefreshLevelGuideTerrainLifecycle() end
         safe(AT.InvalidateLevelGuideBagStarts)

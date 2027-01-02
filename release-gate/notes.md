@@ -1,5 +1,4 @@
-# 1.5.2613 — Stable route by default
-- Adds **Turn on Auto Route Recalculate** under Nexus Quest settings, unchecked by default including existing profiles without a selection.
-- With dynamic recalculate off, holds the first positively verified outdoor route and trims only the traversed prefix; ordinary movement, off-route excursions and same-quest refreshes do not rerun its solver. Genuine automatic distance-driven new quest selection or explicit manual quest/priority changes can choose a new route. Keeps old compatible map/minimap art until the replacement has proven continuity.
-- Checked mode retains dynamic calculation and adds protections for waypoint-to-quest handoff. Dynamic flashing remains under investigation; unsupported terrain and invalid ownership/context still retain safety rules.
-- Dungeon/taxi suspension, Guide pause and announcement behavior from .2612 preserved. This is an offline-qualified source change, not a guarantee of live flashing elimination. Actual flight Guide cold-open correction is separate.
+# 1.5.2614 — Level Guide available during taxi travel
+- The first explicit cold Guide open on a positively confirmed outdoor taxi starts one catalog census, retaining its opening snapshot across area or zone changes. Warm Guide, Top 10 and cached Search can be browsed while traveling without repeated pulls.
+- Still blocks terrain loading, outdoor routing and automatic quest tracking during taxi; dungeon, loading and uncertain native contexts retain their prior pause protections. Landing requests one warranted refresh.
+- Preserves the .2613 route-lock and dynamic checkbox source byte-for-byte, and previous quest-announcement behavior. Offline validation only; live client behavior remains for player confirmation.

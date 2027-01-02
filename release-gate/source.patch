@@ -1,14 +1,430 @@
-diff --git a/NQT/Core.lua b/NQT/Core.lua
---- a/NQT/Core.lua
-+++ b/NQT/Core.lua
-@@ -45,6 +45,7 @@
-     pingWithMarker = false,
-     reacquireEachPress = false,
-     showQuestRoute = true,
-+    autoRouteRecalculate = false,
-     showQuestFlightAdvice = true,
-     vendorIcons = true,
-     vendorIconsExpandNPCs = false,
+diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -6952,7 +6952,12 @@
+ end
+ -- Keep Quest Search on the same modern/legacy completion rules as Guide.
+ function AT.ReadLevelGuideQuestSearchHistory()
+-    local records,complete=completedQuestIDs()
++    local result=AT.GuideFlightSnapshot and AT.GuideFlightSnapshot()
++    local records,complete
++    if result and result.flightBulk then
++        records,complete=result.flightBulk,result.flightBulkComplete
++        result.flightBulk,result.flightBulkComplete=nil,nil
++    else records,complete=completedQuestIDs() end
+     local witness,catalog=completionWitnesses,AT.ForeverLevelGuideQuests
+     if not (complete and witness and witness.extent>0 and type(catalog)=="table"
+         and completionOwner==AT.char and completionGUID==safe(UnitGUID,"player")
+@@ -10784,11 +10789,19 @@
+ end
+ -- Yield only at explicit boundaries in pure Lua loops. Native callbacks
+ -- and protected calls are complete before the next checkpoint.
++-- The flight exception belongs only to an explicit Guide visit. It
++-- grants neither outdoor event work nor terrain or navigation authority.
++function AT.LevelGuideInFlight()
++    if not AT.db or AT.db.enabled==false or not AT.IsTerrainWorldAllowed
++        or safe(AT.IsTerrainWorldAllowed,true)~=true then return false end
++    local taxi=safe(UnitOnTaxi,"player")
++    return taxi==true or taxi==false and safe(IsFlying)==true
++end
+ function AT.IsLevelGuideOutdoorWorkAllowed(fresh)
+-    return type(AT.IsTerrainWorkAllowed)=="function" and safe(AT.IsTerrainWorkAllowed,fresh)==true
+-end
+-function AT.RunLevelGuideSlices(current,work,finish,failed)
+-    if not AT.IsLevelGuideOutdoorWorkAllowed(true) then return false end
++    return type(AT.IsTerrainWorkAllowed)=="function" and safe(AT.IsTerrainWorkAllowed,fresh)==true and safe(IsFlying)==false
++end
++function AT.RunLevelGuideSlices(current,work,finish,failed,flight)
++    if not (flight and flight() or not flight and AT.IsLevelGuideOutdoorWorkAllowed(true)) then return false end
+     local epoch=safe(AT.GetTerrainWorkEpoch)
+     if not (C_Timer and C_Timer.After and coroutine and coroutine.create and debugprofilestop) then return false end
+     local deadline,steps
+@@ -10798,7 +10811,7 @@
+     end
+     local thread=coroutine.create(function() return work(checkpoint) end)
+     local function advance()
+-        if not AT.IsLevelGuideOutdoorWorkAllowed(true) or safe(AT.GetTerrainWorkEpoch)~=epoch then
++        if not (flight and flight() or not flight and AT.IsLevelGuideOutdoorWorkAllowed(true)) or safe(AT.GetTerrainWorkEpoch)~=epoch then
+             if AT.RefreshLevelGuideTerrainLifecycle then AT.RefreshLevelGuideTerrainLifecycle() end
+             return
+         end
+@@ -10818,7 +10831,7 @@
+     if positive(v) and v==floor(v) then return v end
+ end
+ function AT.BuildLevelGuide(playerLevel,size,checkpoint)
+-    if not AT.IsLevelGuideOutdoorWorkAllowed(true) then return end
++    if not AT.IsLevelGuideOutdoorWorkAllowed(true) and not (checkpoint and AT.IsGuideFlightCheckpoint(checkpoint) and AT.LevelGuideInFlight()) then return end
+     if type(checkpoint)~="function" then checkpoint=nil end
+     local reported=AT.GetLiveLevelGuideLevel()
+     local level=positive(playerLevel) and playerLevel<=60 and playerLevel%1==0 and playerLevel or reported
+@@ -10959,6 +10972,12 @@
+     completed,historyLoaded,fieldPoints.objectParentPaid,fieldPoints.historyDisplayNative=completedQuestIDs(
+         field(fieldPoints.objectStep,2),nil,nil,fieldPoints.currentContactBuild71619)
+     if not fieldPoints.objectParentPaid then fieldPoints.objectStep=nil end
++    if checkpoint and AT.IsGuideFlightCheckpoint(checkpoint) then
++        -- Preserve the raw census before per-quest flags are merged.
++        -- Search uses this same receipt once and owns its derived view.
++        fieldPoints.flightBulk={}
++        for id,v in pairs(completed) do fieldPoints.flightBulk[id]=v end
++    end
+     fieldPoints.hasBulkReceipt=next(completed)~=nil or nil
+     local observedStarts,gossipOffers,blockedStarts={},{},{}
+     local priorComplete,historyWitness=observedGuideCompletions()
+@@ -15041,6 +15060,7 @@
+         compareOwnedStarts=fieldPoints.compareOwnedStarts,
+         levelingOpenDungeonMenus=fieldPoints.paidDungeonMenuReviews,
+         levelingOpenExteriorDungeonHandIn=fieldPoints.levelingOpenExteriorDungeonHandIn,
++        flightBulk=fieldPoints.flightBulk,flightBulkComplete=fieldPoints.flightBulk and historyLoaded,
+         completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending,readyTurnInsHere=readyTurnInsHere,readyTurnInsElsewhere=readyTurnInsElsewhere,
+         levelingLocalHeldPhases=levelingLocalHeldPhases,levelingHeldStanding=levelingHeldStanding,retiredPending=retired,hiddenQuestIDs=hiddenQuestIDs,woolPair=woolPair,woolTier=woolTier,silkPair=silkPair,silkTier=silkTier,extraClothPayments=fieldPoints.extraClothPayments,capturedPOIs=capturedPOIs,capturedReadyPOIs=capturedReadyPOIs,
+         onyxiaNotePrerequisiteUnpaid=fieldPoints.onyxiaParentUnpaid and fieldPoints.onyxiaNoteUnpaid or nil,
+@@ -28929,10 +28949,27 @@
+         and AT.char==press.owner and stamp and stamp.owner==press.owner and stamp.guid==press.guid
+         and stamp.faction==press.faction and stamp.rawMapID==press.chart
+ end
++function AT.GuideFlightRanking()
++    return guide and guide.flightPaint and AT.GuideFlightBrowsing()
++end
++function AT.GuideFlightSearch()
++    return guide and guide.mode=="questSearch" and guide.questSearchPanel and guide.questSearchPanel:IsVisible()
++        and AT.GuideFlightBrowsing()
++end
++function AT.GuideFlightSnapshot()
++    if AT.GuideFlightSearch() then return guide.result end
++end
++function AT.IsGuideFlightCheckpoint(step)
++    return guide and guide.flightCensus and guide.flightCensus.step==step
++end
++function AT.GuideFlightBrowsing()
++    return guide and guide.guideOutdoorPaused and guide:IsShown()
++        and AT.HasStableGuidePresentation(guide) and AT.LevelGuideInFlight()
++end
+ render=function(reopenArt,searchMapPayout,exactQuest)
+     local w=guide
+     if not w or not w:IsShown() or AT.db and AT.db.enabled==false then return end
+-    if not AT.IsLevelGuideOutdoorWorkAllowed() then
++    if not AT.IsLevelGuideOutdoorWorkAllowed() and not w.flightPaint then
+         AT.PauseLevelGuideOutdoorWork(w)
+         if not (w.mode=="dungeons" and not (w.batchView and w.batchView:IsShown())
+             and AT.HasStableGuidePresentation(w)) then return end
+@@ -30274,6 +30311,7 @@
+     function AT.PauseLevelGuideOutdoorWork(w)
+         refreshQueued=nil
+         if not w then return end
++        if w.flightCensus and not AT.LevelGuideInFlight() then w.flightCensus=nil end
+         w.openCensus,w.flightRefresh=nil,nil
+         if not w.guideOutdoorPaused then
+             w.guideOutdoorPaused=true
+@@ -30304,6 +30342,55 @@
+         cover:SetAlpha(1)
+         cover.note:SetText("Outdoor guide calculations paused in instances or while traveling.")
+         cover:Show()
++    end
++    function AT.ShowGuideFlightPage(w,page)
++        if not AT.GuideFlightBrowsing() or w.flightPaint then return false end
++        w.flightPaint=true
++        local function show()
++            if page=="rank" then
++                if not w.batchView:ShowTopZones(w.result) then return end
++            elseif page=="search" then
++                return w:ShowQuestSearchView()
++            else
++                w.batchView:ShowLeveling(nil,page=="guide")
++            end
++            render()
++        end
++        local ok,err=pcall(show)
++        w.flightPaint=nil
++        if not ok then error(err) end
++        return true
++    end
++    function AT.OpenGuideFlightCache(w)
++        if not AT.LevelGuideInFlight() or AT.HasStableGuidePresentation(w) then return end
++        local owner,settings,guid,faction=AT.char,AT.db,safe(UnitGUID,"player"),safe(UnitFactionGroup,"player")
++        if not owner or not validName(guid) or (faction~="Alliance" and faction~="Horde") then return end
++        local old=w.flightCensus
++        if old and old.owner==owner and old.guid==guid and old.settings==settings and old.faction==faction then return end
++        local ticket={owner=owner,guid=guid,settings=settings,faction=faction}
++        w.flightCensus=ticket
++        local function current()
++            return w.flightCensus==ticket and w.guideOutdoorPaused and AT.char==owner and AT.db==settings
++                and safe(UnitGUID,"player")==guid and safe(UnitFactionGroup,"player")==faction and AT.LevelGuideInFlight()
++        end
++        local function work(step)
++            ticket.step=step or function() end
++            return AT.BuildLevelGuide(nil,w.size,ticket.step)
++        end
++        local function publish(result)
++            if not current() then return end
++            w.flightCensus=nil
++            if not result or result.contextMissing or result.awaitingPlayer then return end
++            w.result=result
++            w.guideOutdoorOpenDefault=nil
++            AT.PauseLevelGuideOutdoorWork(w)
++            if w:IsShown() then AT.ShowGuideFlightPage(w,"leveling") else w.flightNeedsPaint=true end
++        end
++        local function fail(reason)
++            if w.flightCensus==ticket then w.flightCensus=nil end
++            error(reason)
++        end
++        if not AT.RunLevelGuideSlices(current,work,publish,fail,current) and current() then publish(work()) end
+     end
+     function AT.BeginGuideCensus(w,reopenArt,onReady)
+         if not AT.IsLevelGuideOutdoorWorkAllowed(true) then AT.PauseLevelGuideOutdoorWork(w);return true end
+@@ -30447,6 +30534,8 @@
+     if not guide or not (AT.db and AT.db.enabled~=false) then return end
+     if not AT.IsLevelGuideOutdoorWorkAllowed(fresh) then AT.PauseLevelGuideOutdoorWork(guide);return true end
+     if guide.guideOutdoorPaused then
++        if guide.result then guide.result.flightProgress,guide.result.flightBulk,guide.result.flightBulkComplete=nil,nil,nil end
++        guide.flightCensus,guide.flightNeedsPaint=nil,nil
+         guide.guideOutdoorPaused,guide.guideOutdoorEpoch,guide.guideOutdoorCoverState=nil,nil,nil
+         if guide.censusCover then guide.censusCover:Hide() end
+         if guide.questSearchPanel and guide.questSearchPanel.InvalidateProgress then
+@@ -32512,6 +32601,7 @@
+         return false,receipt
+     end
+     function w:RefreshJourneyEvidence(expectedLevel,expectedOwner,acceptResult,prepared)
++        if self.flightPaint and prepared==self.result and AT.GuideFlightBrowsing() then return true end
+         if not AT.IsLevelGuideOutdoorWorkAllowed() then AT.PauseLevelGuideOutdoorWork(self);return false end
+         AT.LevelGuidePartyPreference(self)
+         local result=prepared or safe(AT.BuildLevelGuide,nil,self.size)
+@@ -32547,6 +32637,7 @@
+         w.batchView=AT.CreateLevelGuideBatchView(w,page,{fill=fill,label=label,button=button,wheel=guideWheel,journeyChart=createJourneyChart})
+         if w.batchView then
+             local function openLeveling(guideMode,prepared)
++                if AT.ShowGuideFlightPage(w,guideMode and "guide" or "leveling") then return end
+                 if not AT.IsLevelGuideOutdoorWorkAllowed() then AT.PauseLevelGuideOutdoorWork(w);return end
+                 if prepared and not w:RefreshJourneyEvidence(nil,nil,nil,prepared) then return end
+                 if not prepared and w.openCensus then
+@@ -32629,6 +32720,7 @@
+                         if w.batchView:ShowTopZones(result) then render()
+                         else w.headerSub:SetText("Top 10 could not refresh. Click Top 10 Zones to retry.") end
+                     end
++                    if AT.ShowGuideFlightPage(w,"rank") then return end
+                     if not AT.BeginGuideCensus(w,nil,rank) then rank() end
+                 end)
+                 w.sectionNav:Attach(w.rankTab,"rank","Top 10 Zones","Compare areas",4)
+@@ -32638,7 +32730,7 @@
+     if AT.CreateLevelGuideQuestSearch then
+         w.questSearchPanel=AT.CreateLevelGuideQuestSearch(page,{fill=fill,label=label,button=button,wheel=guideWheel})
+         function w:ShowQuestSearchView(exactQuest,refresh)
+-            if not AT.IsLevelGuideOutdoorWorkAllowed() then AT.PauseLevelGuideOutdoorWork(w);return false end
++            if not AT.IsLevelGuideOutdoorWorkAllowed() and not w.flightPaint then AT.PauseLevelGuideOutdoorWork(w);return false end
+             if not w.questSearchPanel:IsVisible() then
+                 local view=w.batchView
+                 w.deferredSearchPayout=nil
+@@ -32662,7 +32754,7 @@
+             if w.openCensus and not exactQuest and AT.BeginGuideCensus(w) then return end
+             return render(nil,nil,exactQuest)
+         end
+-        w.searchTab=button(w.sectionNav,"Quest Search",105,21,0,0,function() w:ShowQuestSearchView() end)
++        w.searchTab=button(w.sectionNav,"Quest Search",105,21,0,0,function() if not AT.ShowGuideFlightPage(w,"search") then w:ShowQuestSearchView() end end)
+         w.sectionNav:Attach(w.searchTab,"questSearch","Quest Search","Find quests and chains",6)
+     end
+     function w:RecheckStockadeCollectReview(work)
+@@ -34610,7 +34702,11 @@
+     if w then
+         if not AT.IsLevelGuideOutdoorWorkAllowed() then
+             w.guideOutdoorOpenDefault=not w.result or nil
+-            w:Show();AT.PauseLevelGuideOutdoorWork(w);return
++            w:Show();AT.PauseLevelGuideOutdoorWork(w)
++            if w.flightNeedsPaint and AT.GuideFlightBrowsing() then
++                w.flightNeedsPaint=nil;AT.ShowGuideFlightPage(w,"leveling")
++            else AT.OpenGuideFlightCache(w) end
++            return
+         end
+         if w.guideOutdoorPaused then AT.RefreshLevelGuideTerrainLifecycle() end
+         safe(AT.InvalidateLevelGuideBagStarts)
+diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -6564,7 +6564,7 @@
+             and read(Q and Q.IsOnQuest,r.id)==true and AT.IsLevelingTop10SnapshotEligible(snapshot) then return map end
+     end
+     function AT.GetLevelingTop10ZoneTotals(snapshot,scope,checkpoint)
+-        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed(true)) then return {} end
++        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed(true)) and not (AT.GuideFlightRanking and AT.GuideFlightRanking()) then return {} end
+         local result={}
+         if not AT.IsLevelingTop10SnapshotEligible(snapshot) then return result end
+         local level=snapshot.level
+@@ -8707,7 +8707,7 @@
+         return false
+     end
+     function AT.GetLevelingZoneOpportunityStats(s,checkpoint)
+-        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return {} end
++        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) and not (AT.GuideFlightRanking and AT.GuideFlightRanking()) then return {} end
+         local t=s and s.levelingOfferIdentity
+         local who=characterKey()
+         if not AT.IsLevelingTop10SnapshotEligible(s) then return {} end
+@@ -18803,7 +18803,7 @@
+         return true
+     end
+     function frame:ShowLeveling(searchResume,guideMode)
+-        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
++        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) and not w.flightPaint then return end
+         local previous=self.areaMode=="topZones" and self:GetLevelingPassiveUnlockTabScope()
+         self:ForgetOrdinaryTop10Return()
+         self.levelingUnlockScope={}
+@@ -18830,7 +18830,7 @@
+         self.areaMode=nil;self.areaPicker:Hide();self:Show();self:Update()
+     end
+     function frame:ShowTopZones(prepared)
+-        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return false end
++        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) and not w.flightPaint then return false end
+         local previous=self.areaMode=="leveling" and self:GetLevelingPassiveUnlockTabScope()
+         -- Do not open a ranking from a previous level or character after a
+         -- failed fresh read. Keep the current surface intact until retry.
+@@ -19878,7 +19878,7 @@
+         return dungeonPreference(characterKey())~=false
+     end
+     function frame:RefreshLevelingActivity(reuseContacts)
+-        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
++        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) and not w.flightPaint then return end
+         if self.areaMode~="leveling" or not self:IsShown() or not areaPicker:IsShown() or not w:IsShown()
+             or type(AT.BuildLevelingActivityDecision)~="function" then
+             self.activityDecision,self.activityCache=nil,nil
+@@ -19981,7 +19981,7 @@
+         if read(AT.LevelingPayoutAffordabilityChanged,c)==true then self:UpdateAreaProgress(nil,true) end
+     end
+     function frame:UpdateAreaProgress(skipRank,affordability)
+-        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
++        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) and not w.flightPaint then return end
+         if not areaPicker:IsShown() then return end
+         -- The unflagged call is the existing PLAYER_XP_UPDATE handler.
+         if not skipRank and self.areaMode=="topZones" and not focusedArea and not affordability then return self:Update() end
+@@ -21780,7 +21780,7 @@
+             end)
+             desk.overviewToggle:Hide()
+             function frame:PaintSuggestedDashboard(a,rank,passive,actionPane)
+-                if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
++                if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) and not w.flightPaint then return end
+                 local d=areaPicker.suggestedDashboard
+                 local guide=self.levelingOverviewMode=="steps"
+                 if not (d and self.areaMode=="leveling" and w.result and (not guide or actionPane)
+@@ -26732,7 +26732,7 @@
+         return choice,actor
+     end
+     function frame:Update()
+-        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then
++        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) and not w.flightPaint then
+             if AT.PauseLevelGuideOutdoorWork then AT.PauseLevelGuideOutdoorWork(w) end
+             return
+         end
+diff --git a/NQT/LevelGuideQuestSearch.lua b/NQT/LevelGuideQuestSearch.lua
+--- a/NQT/LevelGuideQuestSearch.lua
++++ b/NQT/LevelGuideQuestSearch.lua
+@@ -2381,7 +2381,7 @@
+     function pane:ForgetSearchKeyboardResult() clearKeyboardResult() end
+     function pane:CloseZones() zoneSearch:ClearFocus();zoneMenu:Hide() end
+     function pane:ShowLeftTab(mode,skipRefresh)
+-        if self.outdoorPaused or not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
++        if (self.outdoorPaused or not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed())) and not (AT.GuideFlightSearch and AT.GuideFlightSearch()) then return end
+         if mode~="search" and mode~="map" then return end
+         local changed=self.leftMode~=mode
+         if changed then
+@@ -2673,7 +2673,7 @@
+             and (build==71542 or scene.race==c.race and scene.class==c.class)
+     end
+     function pane:RefreshResults(expectedID,checkpoint,currentTicket)
+-        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
++        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) and not (AT.GuideFlightSearch and AT.GuideFlightSearch()) then return end
+         if self.leftMode~="search" or not self.leftW or not (pane:IsShown() and absolute(pane)) then return end
+         local q=trim(search:GetText() or "")
+         if not checkpoint then
+@@ -2699,7 +2699,7 @@
+                         self.filterJob=nil;resultEmpty:SetText("Quest list unavailable.");resultEmpty:Show()
+                     end
+                     error(reason)
+-                end) then
++                end,AT.GuideFlightSearch and AT.GuideFlightSearch() and AT.GuideFlightSearch or nil) then
+                     -- No count or actionable result belongs to the next generation yet.
+                     self.resultTotal=nil
+                     clearKeyboardResult()
+@@ -3021,7 +3021,7 @@
+         end
+     end
+     function pane:Select(quest,branch,keyboardRead)
+-        if self.outdoorPaused or not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
++        if (self.outdoorPaused or not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed())) and not (AT.GuideFlightSearch and AT.GuideFlightSearch()) then return end
+         if not pane:IsShown() or not idOf(quest.id) then return end
+         clearKeyboardResult()
+         self.giverConfirm=nil
+@@ -3039,7 +3039,7 @@
+     -- Explicit context-menu navigation is exact-ID, not a text/title search.
+     -- Open connected branches without changing their dependency classification.
+     function pane:RevealExactQuest(id)
+-        if self.outdoorPaused or not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
++        if (self.outdoorPaused or not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed())) and not (AT.GuideFlightSearch and AT.GuideFlightSearch()) then return end
+         if not idOf(id) or not self:IsShown() or self.owner~=AT.char
+             or not s(self.character,nil) or invoke(UnitGUID,"player")~=self.character then return end
+         clearKeyboardResult()
+@@ -3167,7 +3167,7 @@
+         return true
+     end
+     function pane:RefreshTree(force,keepSelectedInView,keyboardRead,reopened)
+-        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
++        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) and not (AT.GuideFlightSearch and AT.GuideFlightSearch()) then return end
+         if not self.rightW or not pane:IsShown() then return end
+         local provider,path=AT.GetLevelGuideQuestSearchChain,AT.GetLevelGuideQuestSearchPath
+         if self.tree and self.treeQuest==self.selected and self.treeRevision==self.progressRevision
+@@ -3950,8 +3950,8 @@
+         pane.mapFilterReopen=pane.leftMode=="map" and pane.progressRevision or nil
+     end)
+     function pane:Refresh(owner,character,guideResult,searchMapPayout,exactQuest)
+-        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
+-        self.outdoorPaused=nil
++        if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) and not (AT.GuideFlightSearch and AT.GuideFlightSearch()) then return end
++        self.outdoorPaused=AT.GuideFlightSearch and AT.GuideFlightSearch() or nil
+         local reopen=self.mapFilterReopen
+         self.mapFilterReopen=nil
+         local levelChange=self:FindSettledRewardLevelChange(owner,character,self.guideXPSource,guideResult)
+diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
+--- a/NQT/LevelGuideQuestSearchData.lua
++++ b/NQT/LevelGuideQuestSearchData.lua
+@@ -1195,7 +1195,7 @@
+ end
+ local searchSnapshotValid,searchListProgress,searchEarnedLedger
+ function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantXP,checkVisible,checkpoint,compactXP)
+-    if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed(true)) then return end
++    if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed(true)) and not (AT.GuideFlightSearch and AT.GuideFlightSearch()) then return end
+     local c=build(checkpoint)
+     if not plain(query) or type(query)~="string" then query="" end
+     local input=query:sub(1,160):gsub("^%s+",""):gsub("%s+$","")
+@@ -3204,8 +3204,18 @@
+ end
+ end
+ 
+-function AT.GetLevelGuideQuestSearchSnapshot(keyboardFirst,keyboardSecond,keyboardTitle,reopened,visibleSearchRows)
+-    if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed(true)) then return end
++local readSearchSnapshot
++function AT.GetLevelGuideQuestSearchSnapshot(...)
++    if AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed(true) then
++        return readSearchSnapshot(...)
++    end
++    local result=AT.GuideFlightSnapshot and AT.GuideFlightSnapshot()
++    if result then
++        if not result.flightProgress then result.flightProgress=readSearchSnapshot(nil,nil,nil,nil,true) end
++        return result.flightProgress
++    end
++end
++readSearchSnapshot=function(keyboardFirst,keyboardSecond,keyboardTitle,reopened,visibleSearchRows)
+     local keyboard=id(keyboardFirst) and id(keyboardSecond) and keyboardFirst~=keyboardSecond
+         and caption(keyboardTitle)
+     local keyboardID,keyboardAmbiguous
+@@ -3815,11 +3825,11 @@
+ end
+ 
+ function AT.GetLevelGuideQuestSearchChain(q,snapshot,reopened)
+-    if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
++    if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) and not (AT.GuideFlightSearch and AT.GuideFlightSearch()) then return end
+     return searchChain(q,snapshot,false,reopened)
+ end
+ 
+ function AT.GetLevelGuideQuestSearchPath(q,snapshot,reopened)
+-    if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) then return end
++    if not (AT.IsLevelGuideOutdoorWorkAllowed and AT.IsLevelGuideOutdoorWorkAllowed()) and not (AT.GuideFlightSearch and AT.GuideFlightSearch()) then return end
+     return searchChain(q,snapshot,true,reopened)
+ end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -16,524 +432,11 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2612
-+## Version: 1.5.2613
+-## Version: 1.5.2613
++## Version: 1.5.2614
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Options.lua b/NQT/Options.lua
---- a/NQT/Options.lua
-+++ b/NQT/Options.lua
-@@ -767,6 +767,11 @@
-                 if AT.RefreshNexusSharedQuestAcceptance then AT.RefreshNexusSharedQuestAcceptance() end
-                 refreshPanel();return
-             end
-+            if key=="autoRouteRecalculate" then
-+                if AT.RefreshQuestRoute then AT.RefreshQuestRoute() end
-+                refreshPanel()
-+                return
-+            end
-             if key=="rankQuestLocked" then refreshPanel();return end
-             if key == "characterGearILVL" or key == "characterShowEnchants" then
-                 if AT.RefreshCharacterGear then AT.RefreshCharacterGear() end
-@@ -1428,6 +1433,8 @@
-         "Show available drop-rate estimates next to item objectives. Unknown rates are hidden.")
-     rankOption(rankRight, 6, "rankQuestLegacyDropRates", "Use Classic drop rates",
-         "Fill gaps with estimates for matching Classic quests and items. Forever data takes priority. Requires Show item drop rates.")
-+    rankOption(rankRight, 7, "autoRouteRecalculate", "Turn on Auto Route Recalculate",
-+        "Recalculate as you move off a route. Leave unchecked to keep the first route and trim only the part you walk until your tracked quest or priority changes.")
-     status = makeText(rank, "GameFontHighlightSmall", -233, "")
-     status:SetTextColor(.86,.72,.46)
-     makeText(rank, "GameFontHighlightSmall", -259, "Right-click a quest to exclude it from automatic tracking.")
-diff --git a/NQT/Route.lua b/NQT/Route.lua
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -1828,6 +1828,12 @@
-     if exteriorProof(t) then return t end
- end
- 
-+function watchedSwitch.keepPath(path)
-+    return AT.db and AT.db.autoRouteRecalculate~=true and path and path.current71542Graph
-+        and not (path.caveLayered or path.sw71542 or path.freewindApproach or path.gromgolApproach
-+            or path.measuredFloorOrigin or path.surveyedNarrowOrigin)
-+end
-+
- local function data(quest,diagnostic)
-     local suspended=call(AT.GetWalkingTravelSuspension)
-     if suspended then
-@@ -1868,7 +1874,14 @@
-     end
-     -- Layered routes are resolved against the physical 3-D body before the
-     -- stock outdoor-only chart guard. No direct fallback through a cave wall.
--    if AT.GetCaveQuestWalkingData then
-+    -- Do not recruit a different terrain solver simply because the
-+    -- character has moved into its coverage while following a dry path.
-+    local settled=painted and painted.snapshot
-+    local first=settled and settled.quest==quest and settled.path==currentPath
-+        and watchedSwitch.keepPath(currentPath) and not (scopeGuide or scopeTurnIn)
-+        and painted.atomicInk and painted.atomicInk.source==selectionSource
-+        and painted.map==call(maps.GetBestMapForUnit,"player")
-+    if not first and AT.GetCaveQuestWalkingData then
-         local ok,handled,origin,path,selected,reason,raw=pcall(AT.GetCaveQuestWalkingData,quest,selectionSource)
-         if not ok or not ordinary(handled) or not ordinary(origin) or not ordinary(path) or not ordinary(selected) or not ordinary(reason) or not ordinary(raw) then handled=nil end
-         if handled and origin then
-@@ -2012,8 +2025,17 @@
-     else
-         staging,original=nil,nil
-     end
--    local exactObjectPoint,staticItemPoint
--    if AT.GetFocusedQuestWalkingPath then
-+    local exactObjectPoint,staticItemPoint,following
-+    if first and painted and painted.snapshot==settled and settled.path==currentPath
-+        and currentPath and playerMap==painted.map and not staging and not manualExit and not exit
-+        and not (scopeGuide or scopeTurnIn) and painted.minimapData
-+        and (scopeWaypoint and call(AT.DoesPublishedWaypointMatch,currentPath,nil,playerMap)==true
-+            or not scopeWaypoint and quest>0 and call(C_QuestLog and C_QuestLog.IsOnQuest,quest)==true)
-+        and call(AT.CheckPublishedDryWalk,currentPath,quest,origin)==true then
-+        following=true
-+        path,selected,why=currentPath,settled.selected,"routed"
-+        exactObjectPoint,staticItemPoint=painted.minimapData.exactObjectPoint,painted.minimapData.stockStaticItemPoint
-+    elseif AT.GetFocusedQuestWalkingPath then
-         path,selected,why,exactObjectPoint,staticItemPoint=AT.GetFocusedQuestWalkingPath(quest,origin,w,h,diagnostic,
-             freshX,freshY,freshZ,rawChart==playerMap and freshWorld or nil)
-     end
-@@ -2058,7 +2080,7 @@
-             return {insideTaskArea=true}
-         end
-     end
--    local routeData={quest=quest, origin=origin, w=w, h=h, cosine=math.cos(heading), sine=math.sin(heading),
-+    local routeData={firstPath=following,quest=quest, origin=origin, w=w, h=h, cosine=math.cos(heading), sine=math.sin(heading),
-         path=path, selected=original or selected, reason=why, minimapProjection=minimapProjection,
-         exactObjectPoint=selectionSource=="nearby" and exactObjectPoint==true and not (scopeWaypoint
-             or scopeGuide or scopeTurnIn or staging or recovered or metrics) and playerMap==rawChart,
-@@ -4250,6 +4272,23 @@
-         and z==t.z and (x-t.x)^2+(y-t.y)^2<=.10^2
- end
- 
-+-- Progress on the one current edge only. A contiguous next leg is
-+-- eligible after the current end, never by nearest-segment search.
-+function watchedSwitch.followHead(d,index,prior)
-+    local ax,ay=offset(d,index)
-+    local bx,by=offset(d,index+1)
-+    if not ax or not bx then return end
-+    local dx,dy=bx-ax,by-ay
-+    local len=dx*dx+dy*dy
-+    local u=len>0 and math.max(prior,math.min(1,-(ax*dx+ay*dy)/len)) or 1
-+    local fit=(ax+u*dx)^2+(ay+u*dy)^2
-+    if fit>1.5^2 or d.displayOnly or d.ownerGap or d.blankChart or d.dualGap then
-+        return index,prior,(ax+prior*dx)^2+(ay+prior*dy)^2
-+    end
-+    if u>=1-.000001 and index<#d.path.waypoints-1 then return index+1,0,fit end
-+    return index,u,fit
-+end
-+
- local function walk(d, scale, xLimit, yLimit, mask)
-     local ink=watchedSwitch.ink
-     ink.chartRoundoff=d.path==currentPath and d.path.current71542Graph==true and not d.path.caveLayered
-@@ -4312,6 +4351,16 @@
-             end
-         end
-     end
-+    local backOnGraph=false
-+    local fixedPath=watchedSwitch.keepPath(d.path) and not d.caveStaging
-+    if fixedPath then
-+        -- The only eligible edge is the unconsumed head. A later leg can
-+        -- cross this one in screen space or on a different level.
-+        cursor=trimSegment or 1
-+        local prior=trimFraction or 0
-+        candidate,fraction,best=watchedSwitch.followHead(d,cursor,prior)
-+        if not candidate then return nil,"projection" end
-+    else
-     -- Start with the local route to avoid skipping corners at an
-     -- intersection. Only widen the search after losing that section.
-     local begin,finish=math.max(1,cursor-6),math.min(cursor+7,count-1)
-@@ -4369,7 +4418,6 @@
-         candidate,fraction,best=cursor,cursorFraction,cursorOffsetSquared
-     end
-     local detached=checkDetour and best>limitSquared
--    local backOnGraph=false
-     if d.path.current71542Graph and checkSource and not (d.metricWitness or nearbyIncomplete)
-         and (not d.recoveredOrigin or d.rawPlayerChart~=d.origin.map)
-         and (trimSegment and (candidate<trimSegment or candidate==trimSegment and fraction<trimFraction)
-@@ -4421,6 +4469,7 @@
-             return nil,"corridor-replan"
-         end
-         return
-+    end
-     end
-     projectionWaitAt=nil
-     if not (d.displayOnly or d.blankChart or d.ownerGap or d.dualGap) and AT.NoteQuestWalkingProgress then AT.NoteQuestWalkingProgress(d.path,d.origin,math.sqrt(best),candidate) end
-@@ -4534,7 +4583,7 @@
-     end
-     if d.zeroAuto then mapRoute.zeroAutoOrigin={map=d.origin.map,x=d.origin.x,y=d.origin.y} end
-     mapRoute.metricWitness=d.metricWitness
--    if not d.path.explicit71427 and not d.path.sw71542 then
-+    if not fixedPath and not d.path.explicit71427 and not d.path.sw71542 then
-         mapRoute.worldRetread=visualRetread(d,liveSegment,liveFraction,best,candidate,fraction)
-     end
-     if not scale then return end -- World-map snapshot does not need a drawable minimap.
-@@ -5510,7 +5559,7 @@
-     if not (bodyOK and finite(x) and finite(y) and finite(z) and z~=0 and (w==0 or w==1)) then return end
-     local version,build=call(GetBuildInfo)
-     if not ordinary(version) or version~="1.60.1" or not ordinary(build) or (build~=71619 and build~="71619") then return end
--    local _,epoch=call(AT.GetSignedOverviewPinEpoch)
-+    local nativeOwner,epoch=call(AT.GetSignedOverviewPinEpoch)
-     p.atomicInk={frame=frame,host=Minimap,character=AT.char,settings=AT.db,side=p.faction,guid=guid,
-         nav=AT.GetWalkingNavigationID,questReader=AT.GetQuestNavigationID,source=selectionSource,quest=d.quest,maps=m,log=C_QuestLog,stock=C_SuperTrack,
-         body=UnitPosition,best=m.GetBestMapForUnit,position=m.GetPlayerMapPosition,forward=m.GetWorldPosFromMapPos,
-@@ -5551,6 +5600,14 @@
-     if d.path.current71542Graph==true and not d.path.caveLayered then
-         t.detourGround=AT.IsRecoveredWaypointOriginGround
-         t.detourLayer=AT.GetNQTCaveLayerConnectivityReader
-+        -- Record the signed, already painted pin before a native clear
-+        -- revokes its planner lease. Never use this as an active waypoint.
-+        if d.quest==-1 and scopeWaypoint and t.source=="waypoint" and t.displayLease
-+            and ordinary(nativeOwner) and type(nativeOwner)=="table" and nativeOwner.epoch==epoch
-+            and d.rawPlayerChart==p.map and not (d.displayOnly or d.atomicPending or d.blankXY or d.blankChart) then
-+            t.paintPin=nativeOwner
-+            t.paintPoints,t.paintCosts,t.paintYards,t.paintNav=d.path.waypoints,d.path.cumulativeYards,d.path.yards,d.path.navVersion
-+        end
-     end
-     if d.path.caveLayered==true then
-         t.caveDisplayLease,t.fixedLiftPin,t.fixedLiftMute=call(AT.CapturePersistentCaveDisplayInk,d.path,d.quest,selectionSource,d.selected)
-@@ -9848,7 +9905,7 @@
-     desc.layout,desc.retainedLayout=layout,layout
-     return desc
- end
--function watchedSwitch.ink.detachOrdinaryFront(old,oldSource,new,source,p)
-+function watchedSwitch.ink.detachOrdinaryFront(old,oldSource,new,source,p,cleared)
-     local ink=watchedSwitch.ink
-     local r=ink.presentation
-     local t=p and p.atomicInk
-@@ -9856,11 +9913,15 @@
-     local path=snap and snap.path
-     local goal=snap and snap.selected
-     local data=p and p.minimapData
-+    if cleared and old==-1 and oldSource=="waypoint" and scopeWaypoint and t and t.paintPin
-+        and source=="selected" and frame and p==painted and t.frame==frame and currentPath==path then
-+        r={paint=p,bank=lines,host=t.host,frame=frame,map=p.map,maps=t.maps,nav=t.nav,character=t.character,settings=t.settings}
-+    elseif cleared then return false end
-     if AT.RoutePhysicalPending or not AT.NewRoutePhysicalFront or not (r and p and t and snap and path and goal and data
-         and p==ink.committed and r.paint==p and r.bank==lines and ink.livePath==path
-         and old==snap.quest and old~=new and finite(new) and new>0
-         and t.source==oldSource and ink.questSource(source)
--        and source~="turn-in" and source~="nearby-turn-in" and not (scopeGuide or scopeTurnIn or scopeWaypoint)
-+        and source~="turn-in" and source~="nearby-turn-in" and not (scopeGuide or scopeTurnIn or scopeWaypoint and not cleared)
-         and path.current71542Graph==true and not path.caveLayered and path.roadAware==false
-         and not (path.signedAlternative or path.measuredFloorOrigin or path.surveyedNarrowOrigin
-             or path.nearbyApproach or path.freewindApproach or path.gromgolApproach)
-@@ -9870,7 +9931,33 @@
-     local oldArt,oldPool=frame,lines
-     local oldReceipt,transitionPin
-     local oldPoints,oldCosts,oldYards=path.waypoints,path.cumulativeYards,path.yards
-+    local function successor()
-+        local owner,epoch=call(AT.GetSignedOverviewPinEpoch)
-+        local ok,raw=pcall(t.get)
-+        local q,kind=call(t.nav)
-+        local m,u,v=call(t.next,new)
-+        local x,y=call(t.scoped,new,r.map)
-+        return ordinary(owner) and owner==nil and epoch==cleared.epoch and t.has==C_Map.HasUserWaypoint
-+            and t.get==C_Map.GetUserWaypoint and ok and ordinary(raw) and raw==nil and call(t.has)==false
-+            and call(AT.HasPriorityWaypoint)==false and t.nav==AT.GetWalkingNavigationID and q==new and kind=="selected"
-+            and t.stock==C_SuperTrack and call(t.stock.IsSuperTrackingQuest)==true and call(t.stock.GetSuperTrackedQuestID)==new
-+            and t.held==t.log.IsOnQuest and call(t.held,new)==true and call(t.log.IsComplete,new)==false
-+            and call(t.log.ReadyForTurnIn,new)==false and call(t.log.IsFailed,new)==false
-+            and call(t.log.IsQuestDisabledForSession,new)==false and call(AT.IsQuestTurnInNavigation,new)==false
-+            and t.next==t.log.GetNextWaypoint and t.scoped==t.log.GetNextWaypointForMap and m==r.map
-+            and frac(u,v) and u==x and v==y and u==cleared.x and v==cleared.y
-+    end
-     local function oldSigned(from)
-+        if cleared then
-+            local pin=t.paintPin
-+            local placement=pin.placement
-+            local api=call(t.provider,from,false)
-+            return api and t.provider==AT.GetBundledWalkingAPI and call(api.NavVersion)==t.paintNav
-+                and t.paintNav==path.navVersion and t.paintPoints==path.waypoints and t.paintCosts==path.cumulativeYards
-+                and t.paintYards==path.yards and pin.owner==AT.char and pin.maps==t.maps and pin.epoch==t.epoch
-+                and pin.has==t.has and pin.get==t.get and placement and placement.map==goal.map and goal.map==r.map
-+                and placement.x==goal.x and placement.y==goal.y and t.epoch+1==cleared.epoch
-+        end
-         if call(AT.CheckPersistentDryDisplayInk,path,old,from,goal,t.displayLease)==true then
-             local saved=call(t.displayLease,path,old,from,goal)
-             if not saved then return false end
-@@ -9912,15 +9999,15 @@
-             and t.forward==t.maps.GetWorldPosFromMapPos and t.inverse==t.maps.GetMapPosFromWorldPos
-             and t.detourGround==AT.IsRecoveredWaypointOriginGround and t.detourLayer==AT.GetNQTCaveLayerConnectivityReader
-             and t.atlas==AT.NQTDB and routeFaction()==t.side and call(UnitGUID,"player")==t.guid
--            and call(t.best,"player")==r.map and call(t.log.IsOnQuest,old)==true
-+            and call(t.best,"player")==r.map and (cleared and successor() or not cleared and call(t.log.IsOnQuest,old)==true
-             and call(t.log.ReadyForTurnIn,old)==false and call(t.log.IsComplete,old)==false
-             and call(t.log.IsFailed,old)==false and call(t.log.IsQuestDisabledForSession,old)==false
-             and (call(AT.HasPriorityWaypoint)==false or call(ink.nativeSwitchPoint,r)~=nil)
--            and call(AT.IsQuestTurnInNavigation,old)==false
-+            and call(AT.IsQuestTurnInNavigation,old)==false and ink.markerCurrent(t,goal,false)=="current")
-             and call(AT.GetWalkingTravelSuspension)==nil and call(UnitOnTaxi,"player")==false
-             and call(IsInInstance)==false and call(IsIndoors)==false and call(IsFlying)==false
-             and call(IsSwimming)==false and call(IsFalling)==false and call(UnitInVehicle,"player")==false
--            and call(UnitIsDeadOrGhost,"player")==false and ink.markerCurrent(t,goal,false)=="current") then return false end
-+            and call(UnitIsDeadOrGhost,"player")==false) then return false end
-         local pos=call(t.position,r.map,"player")
-         local u,v;if ordinary(pos) and pos then u,v=call(pos.GetXY,pos) end
-         local ok,x,y,z,w=pcall(t.body,"player")
-@@ -9973,7 +10060,13 @@
-             or call(UnitIsDeadOrGhost,"player")==true then return true end
-         local chart=call(t.best,"player")
-         if finite(chart) and chart~=r.map then return true end
--        if ink.markerCurrent(t,goal,false)=="changed" then return true end
-+        if cleared then
-+            local _,epoch=call(AT.GetSignedOverviewPinEpoch)
-+            local q,kind=call(AT.GetWalkingNavigationID)
-+            local m,u,v=call(t.next,new)
-+            if finite(epoch) and epoch~=cleared.epoch or finite(q) and (q~=new or kind~="selected")
-+                or finite(m) and frac(u,v) and (m~=r.map or u~=cleared.x or v~=cleared.y) then return true end
-+        elseif ink.markerCurrent(t,goal,false)=="changed" then return true end
-         local pos=call(t.position,r.map,"player")
-         local u,v;if ordinary(pos) and pos then u,v=call(pos.GetXY,pos) end
-         local ok,x,y,z,w=pcall(t.body,"player")
-@@ -10059,7 +10152,7 @@
-     if not detach() then return blocked() end
-     ink.ordinaryAllocation=nil
-     AT.RoutePhysicalPending={coord=coord,oldMini=oldArt,oldPool=oldPool,oldWorld=worldSaved,
--        oldQuest=old,oldPath=path,compatible=compatible,incompatible=incompatible,newArt=newArt,quest=new,
-+        oldQuest=cleared and new or old,oldPath=path,compatible=compatible,incompatible=incompatible,newArt=newArt,quest=new,
-         oldSpare=ink.spare,oldAllocated=ink.allocated,oldPeak=ink.peak,oldHost=host,
-         nativePin=function() return call(ink.nativeSwitchPoint,r) end,
-         observePin=function()
-@@ -10748,7 +10841,7 @@
-     local atomic=watchedSwitch.ink
-     -- A provider can repeat the accepted path for several polls after its native
-     -- objective disappears. That is display authority only, never a fresh target.
--    if d.path and atomic.nativeGap(d,quest) then
-+    if d.path and not d.firstPath and atomic.nativeGap(d,quest) then
-         if watchedSwitch.frozenInk and routeStatus=="loading" then return nil,nil,nil,nil,nil,true end
-         return
-     end
-@@ -11640,6 +11733,11 @@
-         watchedSwitch.ink.revokeOrdinaryFront("disabled")
-         watchedSwitch.ink.revokeOrdinaryFront("taxi")
-         watchedSwitch.ink.revokeOrdinaryFront("owner-retired")
-+        -- A positive instance transition stops normal draws before their
-+        -- incompatibility gate runs. Retire detached art here as well.
-+        if reason=="terrain context unavailable" and call(IsInInstance)==true then
-+            watchedSwitch.ink.revokeOrdinaryFront("incompatible")
-+        end
-     end
-     padOpenWake.taxiIdle,padOpenWake.taxiMemoryRide,padOpenWake.autoChartHold=nil,nil,nil
-     swNotice.watchBoarding(false)
-@@ -12243,6 +12341,13 @@
-     d.freshBody,d.freshPosition,d.freshForward,d.freshMaps=freshBody,freshPosition,freshForward,freshMaps
-     local visualSegment,visualFraction=p.minimapSegment or trimSegment,p.minimapFraction or trimFraction
-     local segment,pct,best=visualSegment,visualFraction
-+    local earlier,oldFraction,oldDistance
-+    local locked=watchedSwitch.keepPath(d.path) and not cached.caveStaging
-+    if locked then
-+        if not trimSegment or not trimFraction then return false end
-+        segment,pct=watchedSwitch.followHead(d,trimSegment,trimFraction)
-+        if not segment then return false end
-+    else
-     local initialFraction,initialDistance
-     -- Only follow consecutive, readable edges. Fast motion can pass more
-     -- than four very short edges in a tick. Expand the local window only
-@@ -12286,7 +12391,6 @@
-         and math.sqrt(initialDistance)-math.sqrt(best)<=1 then
-         segment,pct,best=visualSegment,initialFraction,initialDistance
-     end
--    local earlier,oldFraction,oldDistance
-     -- Once back on a verified retread, use the unchanged world high-water
-     -- point, not the last painted sub-edge, to keep following fine corners.
-     -- The original same-chart, uniqueness and forward-fit checks still run.
-@@ -12297,13 +12401,14 @@
-     end
-     if earlier then segment,pct,best=earlier,oldFraction,oldDistance end
-     if not best or best>offPathYards^2+.000001 then return false end
-+    end
-     d.minimapRecovering=earlier~=nil or p.minimapRecovering
-     local proof=accepted or pending
-     local count
-     local bank=watchedSwitch.ink
-     local staged=bank.motionReady() and not bank.plan and (d.path.current71542Graph or d.path.caveLayered)
-     if staged then bank.begin(d.path) end
--    if proof and not d.minimapRecovering and segment==trimSegment and pct==trimFraction then
-+    if not locked and proof and not d.minimapRecovering and segment==trimSegment and pct==trimFraction then
-         local leg,f=shortCorner.current(d,proof,now,trimSegment,trimFraction,scale,xLimit,yLimit,mask)
-         if leg then
-             count=paintMinimap(d,scale,xLimit,yLimit,leg,f,mask)
-@@ -12311,10 +12416,10 @@
-         end
-     end
-     if not count then
--        if finite(d.freshX) and not d.minimapRecovering and segment==trimSegment and pct==trimFraction then
-+        if not locked and finite(d.freshX) and not d.minimapRecovering and segment==trimSegment and pct==trimFraction then
-             p.shortPending=shortCorner.note(d,p,now,trimSegment,trimFraction)
-         end
--        if automaticBody and segment==trimSegment and pct==trimFraction then
-+        if not locked and automaticBody and segment==trimSegment and pct==trimFraction then
-             count=shortCorner.automaticBody(d,p,segment,pct,bodyX,bodyY,bodyCurrent,scale,xLimit,yLimit,mask)
-         end
-         if not count then count=paintMinimapFromBody(d,scale,xLimit,yLimit,segment,pct,mask) end
-@@ -13798,12 +13903,26 @@
- end
- 
- function watchedSwitch.ink.retirePinForReplacement()
--    if refreshing or not scopeWaypoint or statusQuest~=-1
--        or call(watchedSwitch.ink.holdLastFront,-1)~=true then return false end
-+    if refreshing or not scopeWaypoint or statusQuest~=-1 then return false end
-+    local ink=watchedSwitch.ink
-+    local p=ink.committed
-+    local t=p and p.atomicInk
-+    local handed=false
-+    if t and t.paintPin and finite(t.epoch) and call(t.has)==false and t.stock==C_SuperTrack and t.stock then
-+        local q=call(t.stock.GetSuperTrackedQuestID)
-+        if finite(q) and q>0 and call(t.stock.IsSuperTrackingQuest)==true then
-+            local m,u,v=call(t.next,q)
-+            if m==p.map and frac(u,v) then
-+                handed=ink.detachOrdinaryFront(-1,selectionSource,q,"selected",p,{epoch=t.epoch+1,x=u,y=v})==true
-+            end
-+        end
-+    end
-+    if not handed and call(ink.holdLastFront,-1)~=true then return false end
-     call(AT.CancelQuestWalking)
-     currentPath,cursor,projected,currentProjectionMap=nil,nil,nil,nil
-     arrival,trimSegment,trimFraction,lastWalkAt,lastWalkMap=nil,nil,nil,nil,nil
--    metadata,worldRetread,travelDetail,measure,mapRoute=nil,nil,nil,nil,nil
-+    metadata,worldRetread,travelDetail,measure,mapRoute,distanceSource=nil,nil,nil,nil,nil,nil
-+    if handed then routeStatus="loading";statusQuest=nil end
-     autoPaintPending,taskArrivalAt,projectionWaitAt=nil,nil,nil
-     if meter then call(meter.Hide,meter) end
-     return true
-@@ -13990,6 +14109,15 @@
-         -- The previous objective cannot lend its replan grace period to a different destination.
-         lastWalkAt,lastWalkMap=nil,nil
-     end
-+    function selectedTaxiEvents.keepFirst()
-+        local s=painted and painted.snapshot
-+        if not (s and s.path==currentPath and s.quest==scopeQuest and watchedSwitch.keepPath(currentPath)
-+            and not (scopeTurnIn or scopeWaypoint or scopeGuide or currentPath.caveLayered)
-+            and call(C_QuestLog and C_QuestLog.IsOnQuest,scopeQuest)==true
-+            and call(AT.IsQuestTurnInNavigation,scopeQuest)==false) then return false end
-+        local quest,owner=call(AT.GetWalkingNavigationID)
-+        return finite(quest) and quest==scopeQuest and ordinary(owner) and owner==selectionSource
-+    end
-     function selectedTaxiEvents.completedGap(event,id,arg)
-         local ink=watchedSwitch.ink
-         local p=ink.committed
-@@ -14004,6 +14132,7 @@
-                 or event=="SUPER_TRACKING_PATH_UPDATED" and ordinary(id) and id==nil
-                 or event=="QUEST_LOG_UPDATE" and watchedSwitch.completionLog and ordinary(id) and id==nil)
-             and call(ink.completedObjectiveAdvance,t,t.markerReceipt)==true
-+            and not selectedTaxiEvents.keepFirst()
-             and ink.captureRetargetFront(scopeQuest,selectionSource,true)) then return false end
-         if not ink.holdSwitchFront("native-objective-changed","positive target change") then return false end
-         call(AT.CancelQuestWalking)
-@@ -14496,7 +14625,7 @@
-             selectedTaxiEvents.recheck=nil
-             if wantRoute() then
-                 if selectedTaxiEvents.sw.consume(swPending) then normal=true end
--                if recheck and call(recheck)==true then
-+                if recheck and not selectedTaxiEvents.keepFirst() and call(recheck)==true then
-                     selectedTaxiEvents.retireObjective()
-                     normal=true
-                 end
-diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -849,7 +849,10 @@
-         or not bounds or pt[1]<bounds[1] or pt[1]>bounds[2] or pt[2]<bounds[3] or pt[2]>bounds[4]
-         or not layer or type(layer.CreateTexture)~="function" then
-         if stockChartInk.routeEndOwned(bank,pin,layer) then call(pin.Hide,pin) end
--        return
-+        -- No marker is required for a positively clipped destination.
-+        return pt and bounds and finite(pt[1]) and finite(pt[2])
-+            and (pt[1]<bounds[1] or pt[1]>bounds[2] or pt[2]<bounds[3] or pt[2]>bounds[4])
-+            and (not pin or stockChartInk.receipt(pin.IsShown,pin,false))
-     end
-     if not pin then
-         local created=call(layer.CreateTexture,layer,nil,"OVERLAY")
-@@ -948,6 +951,11 @@
-         bank.endX,bank.endY=x,y
-     end
-     if not pin.IsShown or stockChartInk.receipt(pin.IsShown,pin,false) then write(pin.Show) end
-+    if AT.RoutePhysicalPending then
-+        local opacity=call(pin.GetAlpha,pin)
-+        return current() and stockChartInk.receipt(pin.IsShown,pin,true)
-+            and type(pin.GetPoint)=="function" and finite(opacity) and opacity>0
-+    end
- end
- function stockChartInk.retire(used)
-     for i=used+1,#lines do
-@@ -6873,6 +6881,10 @@
-         if not e or not measurable(r) or not stockChartInk.receipt(r.GetParent,r,layer)
-             or not stockChartInk.receipt(r.IsShown,r,e.shown) then return false end
-         if visible and e.shown and call(r.IsVisible,r)~=true then return false end
-+        if r==bank.routeEnd and e.shown then
-+            local alpha=call(r.GetAlpha,r)
-+            if not finite(alpha) or alpha<=0 then return false end
-+        end
-         if e.line and e.shown then
-             return pcall(stockChartInk.endpoint,r,"GetStartPoint",e.a,e.p,e.x,e.y)
-                 and pcall(stockChartInk.endpoint,r,"GetEndPoint",e.b,e.q,e.u,e.v)
-@@ -6908,7 +6920,11 @@
-     local art=saved[1]
-     local host=call(art.GetParent,art)
-     local port=host and call(host.GetParent,host)
--    return host and port and call(port.GetParent,port)==WorldMapFrame
-+    local bank=saved[2]
-+    local sc=WorldMapFrame.ScrollContainer
-+    return host and port and measurable(port) and (call(port.GetParent,port)==WorldMapFrame
-+        or bank and bank.stitchedView and bank.canvasHost==host and measurable(sc)
-+            and call(port.GetParent,port)==sc and call(sc.GetParent,sc)==WorldMapFrame)
-         and call(art.IsVisible,art)==false
- end
- function AT.RecycleOrdinaryWorldFront(saved,coord)
-@@ -6940,7 +6956,7 @@
-         if not (map==WorldMapFrame and measurable(map) and measurable(host) and measurable(port)
-             and call(map.IsVisible,map)==true and call(host.IsVisible,host)==true
-             and call(port.IsVisible,port)==true and call(host.GetParent,host)==port
--            and call(port.GetParent,port)==map and sample(map.GetMapID,map,bank.chart)
-+            and sample(map.GetMapID,map,bank.chart)
-             and sample(host.GetWidth,host,bank.chartW) and sample(host.GetHeight,host,bank.chartH)
-             and stockChartInk.receipt(layer.GetParent,layer,host)) then return false end
-         if basis then
-@@ -6953,13 +6969,21 @@
-             local addon=OpenMap
-             if not clean(addon) or type(addon)~="table" then return false end
-             local mod=call(addon.GetModule,addon,"worldmap",true)
--            if not (clean(mod) and type(mod)=="table" and call(mod.OwnViewOn)==true) then return false end
--            local ok,own=pcall(mod.OwnCanvas)
--            if not (ok and clean(own) and (own==nil or own==host)) then return false end
-+            if not (clean(mod) and type(mod)=="table") then return false end
-+            local owns=call(mod.OwnViewOn)
-+            local sc=map.ScrollContainer
-+            if not (measurable(sc) and call(sc.GetParent,sc)==map and call(sc.IsVisible,sc)==true) then return false end
-+            if owns==true then
-+                -- OpenMap's canvas is under a view anchored to the scroll
-+                -- container. Its stock sibling can have effective alpha zero.
-+                if port~=sc and call(port.GetParent,port)~=sc then return false end
-+                local ok,own=pcall(mod.OwnCanvas)
-+                if not (ok and clean(own) and (own==nil or own==host)) then return false end
-+            elseif owns~=false or port~=sc or sc.Child~=host or not sample(map.GetCanvas,map,host) then return false end
-             local u,v,z=call(api.GetView)
-             if u~=basis.u or v~=basis.v or z~=basis.zoom or call(api.ArtTopLevel)~=bank.nativeProviderArt then return false end
-         else
--            if not (sample(map.GetCanvas,map,host) and map.ScrollContainer==port
-+            if not (call(port.GetParent,port)==map and sample(map.GetCanvas,map,host) and map.ScrollContainer==port
-                 and displayedArt(map)==bank.artID) then return false end
-         end
-         local ok,l,b,pw,ph=pcall(port.GetRect,port)
-@@ -8769,11 +8793,11 @@
-         if not AT.RoutePhysicalPending and call(overlay.IsShown,overlay)~=true then overlay:Show() end
-     else overlay:Hide() end
-     stockChartInk.retire(used)
--    pcall(stockChartInk.paintRouteEnd,lines,walk and not mute and snapshot.path or nil,used,w,h,turnIn)
-+    local endOK,endReady=pcall(stockChartInk.paintRouteEnd,lines,walk and not mute and snapshot.path or nil,used,w,h,turnIn)
-     lines.emptyWorld=walk and used==0 and snapshot.path.current71542Graph==true and not snapshot.path.caveLayered
-         and stockChartInk.receipt(overlay.IsShown,overlay,false) and snapshot.path or nil
-     if walk and not mute then pcall(stockChartInk.localInk,overlay,canvas,lines,used,snapshot.path) end
--    if AT.RoutePhysicalPending and walk and used>0 and snapshot and snapshot.path.current71542Graph
-+    if AT.RoutePhysicalPending and endOK and endReady==true and walk and used>0 and snapshot and snapshot.path.current71542Graph
-         and type(layoutReceipt)=="function" then
-         local function currentLayout() return call(layoutReceipt)==true end
-         local desc=stockChartInk.physicalDescriptor(lines,overlay,canvas,map,currentLayout,currentLayout)
 diff --git a/NQT_Database/NQT_Database.toc b/NQT_Database/NQT_Database.toc
 --- a/NQT_Database/NQT_Database.toc
 +++ b/NQT_Database/NQT_Database.toc
@@ -541,8 +444,8 @@ diff --git a/NQT_Database/NQT_Database.toc b/NQT_Database/NQT_Database.toc
  ## Title: Nexus Quest Tools - Database
  ## Notes: Shared quest, item, creature and flight reference data for NQT.
  ## Author: Dennis
--## Version: 1.5.2612
-+## Version: 1.5.2613
+-## Version: 1.5.2613
++## Version: 1.5.2614
  ## DefaultState: enabled
  ## LoadOnDemand: 1
  EscortOfferData.lua
@@ -553,8 +456,8 @@ diff --git a/NQT_Terrain/NQT_Terrain.toc b/NQT_Terrain/NQT_Terrain.toc
  ## Title: Nexus Quest Tools - Terrain
  ## Notes: Native load-on-demand walking terrain and routing evidence.
  ## Author: Dennis
--## Version: 1.5.2612
-+## Version: 1.5.2613
+-## Version: 1.5.2613
++## Version: 1.5.2614
  ## RequiredDep: NQT
  ## DefaultState: enabled
  ## LoadOnDemand: 1
