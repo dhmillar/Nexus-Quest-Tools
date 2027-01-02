@@ -1,0 +1,53 @@
+
+### Independent source gate on .2620
+archive 445 Lua 390 base 02751f60c464d0f7c0d354daef02518011310ee8d83b9fd36632ef605da639de post 99795ca95d9697071e30e53a1c8443ce17e227361119b069cf68ef8bcafc79da
+forward 992d8b3e857042d94b9a920aac3628156e82797508ebd34be18eee5a54744c93
+inverse cd1d03202c71380d8b458982ae6f2656355ebacac8a9f747e8d5aeb69201ef7e
+sweep PASS
+aliases PASS
+extra PASS
+test PASS
+ownership PASS
+diagnostics PASS
+ef0772147e461a75c4c1b7f8763fe15399f551830f329d53f489ae03d77f3028
+
+official .2620 exact screenshot text twice
+ten party/raid separator, presentation, stock click, keyboard wrapper, combat and reorder cases
+inert or absent refusals 17
+stale menu 8
+combat disarm and reselect, same GUID migration and different GUID withdrawal
+former short and full same-realm migration, single component preserved
+
+archive 445 Lua 390 base f3bb97bddb6bac991ac28e5cbbe89bc352f457cbac5936ccfbebe2772ad4f95a post b9ecffad7678a4a6f3f6528edc4e35742d1b0021e0308ac9c896d71eb25f145b
+forward 79019721aa5f4255e65ad2aaff9b5300af4935798895a2717802b7a9b47a687a
+inverse 2e7fdc21768c833bbb3aa15710eef67e394e1d530ce7141f62dac8f1066e8589
+1072561cd40e0d8833f6f92d60a4f8bd364dbcf536289f0118cfd693de84425f
+
+base late refusal controls 16
+base 42>22>23 Flying to Orgrimmar, Durotar|Estimated time remaining|~7:56
+base 42>25>23 Flying to Orgrimmar, Durotar|Estimated time remaining|~6:13
+base 23>25>42 Flying to Camp Mojache, Feralas|Estimated time remaining|~6:02
+base TBD completed sample replay Flying to Node 559|Time remaining|0:46
+base reload False Flying to Thunder Bluff, Mulgore|Duration unavailable|Elapsed 0:17
+base reload True Flight Path|Destination unavailable · Duration unavailable|Since reload 0:00
+base DB unavailable Flying to Thunder Bluff, Mulgore|Duration unavailable|Elapsed 0:00
+base full full {'countdown': 250, 'TBD': 12}
+base empty empty {'countdown': 250, 'TBD': 12}
+base emptyzero empty {'miss': 250, 'TBD': 12}
+base emptypartial empty {'miss': 250, 'TBD': 12}
+base thinzero thin {'miss': 250, 'TBD': 12}
+base thinpartial thin {'miss': 250, 'TBD': 12}
+candidate late refusal controls 16
+candidate 42>22>23 Flying to Orgrimmar, Durotar|Estimated time remaining|~7:56
+candidate 42>25>23 Flying to Orgrimmar, Durotar|Estimated time remaining|~6:13
+candidate 23>25>42 Flying to Camp Mojache, Feralas|Estimated time remaining|~6:02
+candidate TBD completed sample replay Flying to Node 559|Time remaining|0:46
+candidate reload False Flying to Thunder Bluff, Mulgore|Estimated endpoint time remaining|~3:55
+candidate reload True Flight Path|Destination unavailable · Duration unavailable|Since reload 0:00
+candidate DB unavailable Flying to Thunder Bluff, Mulgore|Duration unavailable|Elapsed 0:00
+candidate full full {'countdown': 250, 'TBD': 12}
+candidate empty empty {'countdown': 250, 'TBD': 12}
+candidate emptyzero empty {'countdown': 250, 'TBD': 12}
+candidate emptypartial empty {'countdown': 250, 'TBD': 12}
+candidate thinzero thin {'countdown': 250, 'TBD': 12}
+candidate thinpartial thin {'countdown': 250, 'TBD': 12}

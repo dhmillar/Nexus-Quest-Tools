@@ -1,36 +1,66 @@
+--- a/NQT/FlightCountdown.lua
++++ b/NQT/FlightCountdown.lua
+@@ -1548,7 +1548,7 @@
+             end
+         end
+     end
+-    nativeSelection.board={booking=b,slots=names,routes=routes,multi=multi,partialSingle=partialSingle,
++    nativeSelection.board={booking=b,count=count,slots=names,routes=routes,multi=multi,partialSingle=partialSingle,
+         nominalEndpoint=nominalEndpoint,at=t,generation=nativeSelection.generation}
+     if nativeSelection.hookLegacyButtons then nativeSelection.hookLegacyButtons(names) end
+ end
+@@ -1570,22 +1570,27 @@
+     local order=nativeSelection.confirmRoute(b,slot)
+     local nominal=b.nominalEndpoint and b.nominalEndpoint[slot]==true
+     if nominal then
+-        local function unchanged(i,row)
++        local function unchanged(i,row,strict)
+             local name,read=ordinaryRead(TaxiNodeName,i)
+             local kind,readKind=ordinaryRead(TaxiNodeGetType,i)
++            if strict then return read and readKind and name==row.name and kind==row.type end
+             return read and readKind and (name==nil or name=="" or name=="INVALID" or name==row.name)
+                 and (kind==nil or kind=="NONE" or kind==row.type)
+         end
+         local n,read=ordinaryRead(GetNumRoutes,slot)
+-        -- An ordinary close may erase the route. A later positively
+-        -- contradictory active route or endpoint must not earn a fallback.
+-        nominal=unchanged(b.booking.masterSlot,a) and unchanged(slot,d) and read
+-            and (n==nil or n==0 or n==1 and boardOpen==true)
++        -- A single hop can finish loading between opening the board and
++        -- the close-before-posthook. Require the same chart, both live
++        -- labels/types and both exact leg slots for this late display-only
++        -- estimate. Never promote these names to a route key or sample.
++        local late=read and n==1 and boardOpen==false
++        nominal=unchanged(b.booking.masterSlot,a,late) and unchanged(slot,d,late) and read
++            and (n==nil or n==0 or n==1 and (boardOpen==true or late and id(map) and map==b.booking.map
++                and ordinaryRead(NumTaxiNodes)==b.count))
+         if nominal and n==1 then
+             local x,xr=ordinaryRead(TaxiGetNodeSlot,slot,1,true)
+             local y,yr=ordinaryRead(TaxiGetNodeSlot,slot,1,false)
+-            nominal=xr and yr and (x==nil or x==0 or x==b.booking.masterSlot)
+-                and (y==nil or y==0 or y==slot)
++            nominal=xr and yr and (x==b.booking.masterSlot or not late and (x==nil or x==0))
++                and (y==slot or not late and (y==nil or y==0))
+         end
+     end
+     return a,d,b.booking,b.slots,order,b.multi and b.multi[slot]==true,order and b.partialSingle and b.partialSingle[slot]==true,nominal
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2619
-+## Version: 1.5.2620
+-## Version: 1.5.2620
++## Version: 1.5.2621
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/SmartInnervate.lua
 +++ b/NQT/SmartInnervate.lua
-@@ -69,19 +69,60 @@
-         if not guid(g) or not name or seen[g] or names[name:lower()] then return end
-         seen[g]=true;names[name:lower()]=true
-         if g~=own then
--            rows[#rows+1]={unit=u,guid=g,name=name,connected=value(UnitIsConnected,u)==true}
-+            rows[#rows+1]={unit=u,guid=g,name=name,connected=value(UnitIsConnected,u)}
-         end
-     end
-     if raid and not seen[own] then return end
-     table.sort(rows,function(a,b)return a.name:lower()<b.name:lower()end)
-     return rows
+@@ -46,8 +46,39 @@
+ local function guid(v)
+     return type(v)=="string" and #v<=48 and v:match("^Player%-%d+%-%x+$")~=nil
  end
--local function identify(g,name)
--    for _,r in ipairs(roster() or {}) do
--        if r.guid==g and r.name==name and r.connected
--            and value(UnitGUID,r.unit)==g and value(UnitGUID,r.name)==g
--            and full(r.unit)==name then return r end
--    end
-+-- Keep the full roster name and GUID as identity. A short address is
-+-- only a spelling for the macro, never a roster index or a new target.
 +local function shortName(s)
 +    if type(s)~="string" or #s<2 or #s>48 or s:find("[%c%s%p%d]") then return end
 +    local key=s:lower()
@@ -39,152 +69,133 @@
 +        or key=="softinteract" or key:match("target$") or key:match("pet$") then return end
 +    return s
 +end
-+local function savedAddress(saved)
-+    if type(saved)~="table" or not guid(saved.guid) or type(saved.name)~="string" then return end
-+    if saved.alias==nil or saved.alias==saved.name then return saved.name end
-+    if shortName(saved.alias) and saved.alias==saved.name:match("^([^-]+)%-") then return saved.alias end
++-- Camelot NameUtil treats the second UnitNameUnmodified component as a
++-- surname. Do not use a surname as a realm or drop it for a short alias.
++local function surnameSeparator()
++    local sep=member(member(Constants,"CharacterNameSeparatorConsts"),"CHARACTERNAME_SURNAME_SEPARATOR")
++    if sep==" " or sep=="-" then return sep end
 +end
-+local function identify(g,name,rows)
-+    rows=rows or roster()
-+    for _,r in ipairs(rows or {}) do
-+        if r.guid==g and r.name==name then
-+            if r.connected~=true then
-+                return nil,r.connected==false and "Offline" or "Connection unknown"
-+            end
-+            local resolved,ok=read(UnitGUID,name)
-+            local alias=name
-+            if ok and resolved==nil then
-+                local short,realm=name:match("^([^-]+)%-(.+)$")
-+                local home=value(GetNormalizedRealmName)
-+                if not shortName(short) or not home or realm~=home then return nil,"Full name unavailable" end
-+                local policy=member(C_Secrets,"ShouldUnitIdentityBeSecret")
-+                if value(policy,r.unit)~=false or value(policy,"player")~=false
-+                    or value(policy,name)~=false or value(policy,short)~=false then return nil,"Identity unavailable" end
-+                local own=full("player")
-+                if not own or own:match("^([^-]+)"):lower()==short:lower() then return nil,"Check player name" end
-+                for _,other in ipairs(rows) do
-+                    if other.guid~=g and other.name:match("^([^-]+)"):lower()==short:lower() then
-+                        return nil,"Duplicate name"
-+                    end
-+                end
-+                alias=short
-+                resolved,ok=read(UnitGUID,alias)
-+            end
-+            if not ok or resolved~=g then return nil,"Name unverified" end
-+            if value(UnitGUID,r.unit)~=g or full(r.unit)~=name or value(UnitIsConnected,r.unit)~=true then break end
-+            return alias
+ local function full(unit)
+     local name,ok,realm=read(UnitFullName,unit)
++    local sep=surnameSeparator()
++    local reader=UnitNameUnmodified or UnitName
++    if sep and type(reader)=="function" then
++        local first,known,last=read(reader,unit)
++        if not known or type(first)~="string" or first=="" then return end
++        if last~=nil and last~="" then
++            if not shortName(first) or not shortName(last) then return end
++            local joined=value(member(NameUtil,"GetFullNameWithoutRealm"),first,last)
++            if joined~=first..sep..last then return end
++            local localRealm=realm==nil or realm=="" or realm==value(GetNormalizedRealmName)
++            if not ok or not (name==first and realm==last or (name==first or name==joined) and localRealm) then return end
++            if name==first and realm==last then return joined,true,first.."-"..last end
++            local home=value(GetNormalizedRealmName)
++            if name==first and type(home)=="string" and home~="" then return joined,true,first.."-"..home end
++            return joined,true
 +        end
 +    end
-+    return nil,"Roster changed"
+     if not ok or type(name)~="string" or name=="" or #name>48 or name:find("[%s%c%[%],;@|%-]") then return end
+     if realm==nil or realm=="" then realm=value(GetNormalizedRealmName) end
+     if type(realm)~="string" or realm=="" or #realm>80 or realm:find("[%c%[%],;@|]") then return end
+@@ -65,11 +96,11 @@
+     for i=1,n do
+         local u=(raid and "raid" or "party")..i
+         local g=value(UnitGUID,u)
+-        local name=full(u)
++        local name,surname,legacy=full(u)
+         if not guid(g) or not name or seen[g] or names[name:lower()] then return end
+         seen[g]=true;names[name:lower()]=true
+         if g~=own then
+-            rows[#rows+1]={unit=u,guid=g,name=name,connected=value(UnitIsConnected,u)}
++            rows[#rows+1]={unit=u,guid=g,name=name,surname=surname,legacy=legacy,connected=value(UnitIsConnected,u)}
+         end
+     end
+     if raid and not seen[own] then return end
+@@ -78,14 +109,6 @@
  end
- local function body(name,target)
-     local b=HEADER.."\n#showtooltip "..name
-@@ -94,7 +135,8 @@
+ -- Keep the full roster name and GUID as identity. A short address is
+ -- only a spelling for the macro, never a roster index or a new target.
+-local function shortName(s)
+-    if type(s)~="string" or #s<2 or #s>48 or s:find("[%c%s%p%d]") then return end
+-    local key=s:lower()
+-    if key=="player" or key=="pet" or key=="focus" or key=="mouseover" or key=="vehicle"
+-        or key=="npc" or key=="none" or key=="cursor" or key=="softenemy" or key=="softfriend"
+-        or key=="softinteract" or key:match("target$") or key:match("pet$") then return end
+-    return s
+-end
+ local function savedAddress(saved)
+     if type(saved)~="table" or not guid(saved.guid) or type(saved.name)~="string" then return end
+     if saved.alias==nil or saved.alias==saved.name then return saved.name end
+@@ -94,11 +117,20 @@
+ local function identify(g,name,rows)
+     rows=rows or roster()
+     for _,r in ipairs(rows or {}) do
+-        if r.guid==g and r.name==name then
++        if r.guid==g and (r.name==name or r.surname and r.legacy==name) then
++            name=r.name
+             if r.connected~=true then
+                 return nil,r.connected==false and "Offline" or "Connection unknown"
+             end
++            if r.surname then
++                local policy=member(C_Secrets,"ShouldUnitIdentityBeSecret")
++                if value(policy,r.unit)~=false or value(policy,"player")~=false
++                    or value(policy,name)~=false then return nil,"Identity unavailable" end
++                local own=full("player")
++                if not own or own:lower()==name:lower() then return nil,"Check player name" end
++            end
+             local resolved,ok=read(UnitGUID,name)
++            if r.surname and (not ok or resolved~=g) then return nil,"Surname unverified" end
+             local alias=name
+             if ok and resolved==nil then
+                 local short,realm=name:match("^([^-]+)%-(.+)$")
+@@ -119,7 +151,7 @@
+             end
+             if not ok or resolved~=g then return nil,"Name unverified" end
+             if value(UnitGUID,r.unit)~=g or full(r.unit)~=name or value(UnitIsConnected,r.unit)~=true then break end
+-            return alias
++            return alias,nil,name
+         end
+     end
+     return nil,"Roster changed"
+@@ -135,6 +167,11 @@
      local suffix=",help,nodead] "..name
      if type(b)~="string" or b:sub(1,#prefix)~=prefix or b:sub(-#suffix)~=suffix then return end
      local target=b:sub(#prefix+1,#b-#suffix)
--    if #target<3 or #target>128 or not target:find("-",1,true)
-+    if not target:find("-",1,true) then return shortName(target) end
-+    if #target<3 or #target>128
++    if target:find(" ",1,true) then
++        local first,last=target:match("^([^ ]+) ([^ ]+)$")
++        if shortName(first) and shortName(last) then return target end
++        return
++    end
+     if not target:find("-",1,true) then return shortName(target) end
+     if #target<3 or #target>128
          or target:find("[%s%c%[%],;@|]") then return end
-     return target
- end
-@@ -188,7 +230,7 @@
-     local saved=AT.char.smartInnervateTarget
-     if old then
-         local bound=targetOf(old.body,name)
--        if bound and (type(saved)~="table" or bound~=saved.name or not guid(saved.guid)) then
-+        if bound and bound~=savedAddress(saved) then
-             return false,"Smart Innervate was manually changed. Restore or remove the owned macro before setup."
-         end
-     end
-@@ -205,16 +247,17 @@
+@@ -247,7 +284,8 @@
      local function same()
          return unlocked() and sameOwner()
      end
--    if target and not identify(target.guid,target.name) then return false,"That teammate is no longer available or cannot be verified." end
--    local wanted=body(name,target and target.name)
-+    local alias=target and identify(target.guid,target.name)
-+    if target and not alias then return false,"That teammate is no longer available or cannot be verified." end
-+    local wanted=body(name,alias)
+-    local alias=target and identify(target.guid,target.name)
++    local alias,_,canonical
++    if target then alias,_,canonical=identify(target.guid,target.name) end
+     if target and not alias then return false,"That teammate is no longer available or cannot be verified." end
+     local wanted=body(name,alias)
      if #wanted>255 or not same() then return false,"Cannot safely write the macro." end
-     if old and old.body~=wanted then
-         local check,why=inspect(name)
-         if not check then return false,why end
-         if not check.owned or check.owned.id~=old.id or check.owned.body~=old.body or check.owned.label~=old.label
--            or not same() or target and not identify(target.guid,target.name) then return false,"The macro or group changed. Reopen the list." end
--    end
--    if target and not identify(target.guid,target.name) or not same() then
-+            or not same() or target and identify(target.guid,target.name)~=alias then return false,"The macro or group changed. Reopen the list." end
-+    end
-+    if target and identify(target.guid,target.name)~=alias or not same() then
-         return false,"The group or combat state changed. Reopen the list."
-     end
-     if not old and (not ordinary(creator) or type(creator)~="function") then return false,"WoW macro creation unavailable. Open /macro and retry." end
-@@ -235,7 +278,7 @@
+@@ -278,7 +316,7 @@
      if not actual or actual.body~=wanted or actual.label~=label or not ok or not sameOwner() then
          busy=false;return false,"WoW did not save the macro. Check character macro space."
      end
--    if not retainPreference then owner.smartInnervateTarget=target and {guid=target.guid,name=target.name} or nil end
-+    if not retainPreference then owner.smartInnervateTarget=target and {guid=target.guid,name=target.name,alias=alias} or nil end
+-    if not retainPreference then owner.smartInnervateTarget=target and {guid=target.guid,name=target.name,alias=alias} or nil end
++    if not retainPreference then owner.smartInnervateTarget=target and {guid=target.guid,name=canonical,alias=alias} or nil end
      owner.smartInnervateMacroLabel=actual.label
      cache=actual
      busy=false
-@@ -272,11 +315,13 @@
-         if rows and #rows>12 and type(root.SetScrollMode)=="function" then root:SetScrollMode(400) end
-         if not rows or #rows==0 then root:CreateTitle("No verified party or raid members") end
-         for _,r in ipairs(rows or {}) do
--            local entry=root:CreateButton(r.name,function()
-+            local alias,why=identify(r.guid,r.name,rows)
-+            local entry=root:CreateButton(alias and r.name or r.name.." ("..why.."; reopen to retry)",function()
-+                if not alias then return end
-                 if character~=AT.char or profile~=AT.db then return end
-                 local ok,why=save(r,false,macro);if not ok then say(why) end
-             end)
--            if entry and entry.SetEnabled then entry:SetEnabled(r.connected and identify(r.guid,r.name)~=nil) end
-+            if entry and entry.SetEnabled then entry:SetEnabled(alias~=nil) end
-         end
-         root:CreateButton("Clear target",function()
-             if character~=AT.char or profile~=AT.db then return end
-@@ -306,10 +351,15 @@
-     if busy or not unlocked() then return end
-     local saved=AT.char.smartInnervateTarget
-     if type(saved)~="table" or not guid(saved.guid) or type(saved.name)~="string" then return end
--    if identify(saved.guid,saved.name) then return end
-+    local previous=savedAddress(saved)
-+    if not previous then return end
-+    local alias=identify(saved.guid,saved.name)
-+    if alias==previous then return end
-     local macro,name=record()
--    if macro and targetOf(macro.body,name)==saved.name then
--        save(nil,false,macro,true)
-+    if macro and targetOf(macro.body,name)==previous then
-+        -- Migrate an active owned binding only for the same proven GUID.
-+        -- An already disarmed choice stays inactive until explicit selection.
-+        if alias then save(saved,false,macro) else save(nil,false,macro,true) end
-     end
- end
- function AT.InitSmartInnervate()
-@@ -355,7 +405,10 @@
-         if not target and type(saved)=="table" and type(saved.name)=="string" then
-             text="Innervate target: "..saved.name.." (inactive; reselect)"
-         end
--        if target and (not saved or saved.name~=target or not identify(saved.guid,target)) then text=text.." (unavailable / unverified)" end
-+        if target and savedAddress(saved)==target then
-+            text="Innervate target: "..saved.name
-+            if identify(saved.guid,saved.name)~=target then text=text.." (unavailable / unverified)" end
-+        elseif target then text=text.." (unavailable / unverified)" end
-         method(GameTooltip,"AddLine",text,1,.82,.2,true)
-         method(GameTooltip,"AddLine","Right-click out of combat to choose a teammate.",.85,.85,.85,true)
-         method(GameTooltip,"Show")
 --- a/NQT_Database/NQT_Database.toc
 +++ b/NQT_Database/NQT_Database.toc
 @@ -2,7 +2,7 @@
  ## Title: Nexus Quest Tools - Database
  ## Notes: Shared quest, item, creature and flight reference data for NQT.
  ## Author: Dennis
--## Version: 1.5.2619
-+## Version: 1.5.2620
+-## Version: 1.5.2620
++## Version: 1.5.2621
  ## DefaultState: enabled
  ## LoadOnDemand: 1
  EscortOfferData.lua
@@ -194,8 +205,8 @@
  ## Title: Nexus Quest Tools - Terrain
  ## Notes: Native load-on-demand walking terrain and routing evidence.
  ## Author: Dennis
--## Version: 1.5.2619
-+## Version: 1.5.2620
+-## Version: 1.5.2620
++## Version: 1.5.2621
  ## RequiredDep: NQT
  ## DefaultState: enabled
  ## LoadOnDemand: 1

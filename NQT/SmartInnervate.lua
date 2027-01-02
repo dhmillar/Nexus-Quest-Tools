@@ -46,8 +46,39 @@ end
 local function guid(v)
     return type(v)=="string" and #v<=48 and v:match("^Player%-%d+%-%x+$")~=nil
 end
+local function shortName(s)
+    if type(s)~="string" or #s<2 or #s>48 or s:find("[%c%s%p%d]") then return end
+    local key=s:lower()
+    if key=="player" or key=="pet" or key=="focus" or key=="mouseover" or key=="vehicle"
+        or key=="npc" or key=="none" or key=="cursor" or key=="softenemy" or key=="softfriend"
+        or key=="softinteract" or key:match("target$") or key:match("pet$") then return end
+    return s
+end
+-- Camelot NameUtil treats the second UnitNameUnmodified component as a
+-- surname. Do not use a surname as a realm or drop it for a short alias.
+local function surnameSeparator()
+    local sep=member(member(Constants,"CharacterNameSeparatorConsts"),"CHARACTERNAME_SURNAME_SEPARATOR")
+    if sep==" " or sep=="-" then return sep end
+end
 local function full(unit)
     local name,ok,realm=read(UnitFullName,unit)
+    local sep=surnameSeparator()
+    local reader=UnitNameUnmodified or UnitName
+    if sep and type(reader)=="function" then
+        local first,known,last=read(reader,unit)
+        if not known or type(first)~="string" or first=="" then return end
+        if last~=nil and last~="" then
+            if not shortName(first) or not shortName(last) then return end
+            local joined=value(member(NameUtil,"GetFullNameWithoutRealm"),first,last)
+            if joined~=first..sep..last then return end
+            local localRealm=realm==nil or realm=="" or realm==value(GetNormalizedRealmName)
+            if not ok or not (name==first and realm==last or (name==first or name==joined) and localRealm) then return end
+            if name==first and realm==last then return joined,true,first.."-"..last end
+            local home=value(GetNormalizedRealmName)
+            if name==first and type(home)=="string" and home~="" then return joined,true,first.."-"..home end
+            return joined,true
+        end
+    end
     if not ok or type(name)~="string" or name=="" or #name>48 or name:find("[%s%c%[%],;@|%-]") then return end
     if realm==nil or realm=="" then realm=value(GetNormalizedRealmName) end
     if type(realm)~="string" or realm=="" or #realm>80 or realm:find("[%c%[%],;@|]") then return end
@@ -65,11 +96,11 @@ local function roster()
     for i=1,n do
         local u=(raid and "raid" or "party")..i
         local g=value(UnitGUID,u)
-        local name=full(u)
+        local name,surname,legacy=full(u)
         if not guid(g) or not name or seen[g] or names[name:lower()] then return end
         seen[g]=true;names[name:lower()]=true
         if g~=own then
-            rows[#rows+1]={unit=u,guid=g,name=name,connected=value(UnitIsConnected,u)}
+            rows[#rows+1]={unit=u,guid=g,name=name,surname=surname,legacy=legacy,connected=value(UnitIsConnected,u)}
         end
     end
     if raid and not seen[own] then return end
@@ -78,14 +109,6 @@ local function roster()
 end
 -- Keep the full roster name and GUID as identity. A short address is
 -- only a spelling for the macro, never a roster index or a new target.
-local function shortName(s)
-    if type(s)~="string" or #s<2 or #s>48 or s:find("[%c%s%p%d]") then return end
-    local key=s:lower()
-    if key=="player" or key=="pet" or key=="focus" or key=="mouseover" or key=="vehicle"
-        or key=="npc" or key=="none" or key=="cursor" or key=="softenemy" or key=="softfriend"
-        or key=="softinteract" or key:match("target$") or key:match("pet$") then return end
-    return s
-end
 local function savedAddress(saved)
     if type(saved)~="table" or not guid(saved.guid) or type(saved.name)~="string" then return end
     if saved.alias==nil or saved.alias==saved.name then return saved.name end
@@ -94,11 +117,20 @@ end
 local function identify(g,name,rows)
     rows=rows or roster()
     for _,r in ipairs(rows or {}) do
-        if r.guid==g and r.name==name then
+        if r.guid==g and (r.name==name or r.surname and r.legacy==name) then
+            name=r.name
             if r.connected~=true then
                 return nil,r.connected==false and "Offline" or "Connection unknown"
             end
+            if r.surname then
+                local policy=member(C_Secrets,"ShouldUnitIdentityBeSecret")
+                if value(policy,r.unit)~=false or value(policy,"player")~=false
+                    or value(policy,name)~=false then return nil,"Identity unavailable" end
+                local own=full("player")
+                if not own or own:lower()==name:lower() then return nil,"Check player name" end
+            end
             local resolved,ok=read(UnitGUID,name)
+            if r.surname and (not ok or resolved~=g) then return nil,"Surname unverified" end
             local alias=name
             if ok and resolved==nil then
                 local short,realm=name:match("^([^-]+)%-(.+)$")
@@ -119,7 +151,7 @@ local function identify(g,name,rows)
             end
             if not ok or resolved~=g then return nil,"Name unverified" end
             if value(UnitGUID,r.unit)~=g or full(r.unit)~=name or value(UnitIsConnected,r.unit)~=true then break end
-            return alias
+            return alias,nil,name
         end
     end
     return nil,"Roster changed"
@@ -135,6 +167,11 @@ local function targetOf(b,name)
     local suffix=",help,nodead] "..name
     if type(b)~="string" or b:sub(1,#prefix)~=prefix or b:sub(-#suffix)~=suffix then return end
     local target=b:sub(#prefix+1,#b-#suffix)
+    if target:find(" ",1,true) then
+        local first,last=target:match("^([^ ]+) ([^ ]+)$")
+        if shortName(first) and shortName(last) then return target end
+        return
+    end
     if not target:find("-",1,true) then return shortName(target) end
     if #target<3 or #target>128
         or target:find("[%s%c%[%],;@|]") then return end
@@ -247,7 +284,8 @@ local function save(target,pickup,expected,retainPreference)
     local function same()
         return unlocked() and sameOwner()
     end
-    local alias=target and identify(target.guid,target.name)
+    local alias,_,canonical
+    if target then alias,_,canonical=identify(target.guid,target.name) end
     if target and not alias then return false,"That teammate is no longer available or cannot be verified." end
     local wanted=body(name,alias)
     if #wanted>255 or not same() then return false,"Cannot safely write the macro." end
@@ -278,7 +316,7 @@ local function save(target,pickup,expected,retainPreference)
     if not actual or actual.body~=wanted or actual.label~=label or not ok or not sameOwner() then
         busy=false;return false,"WoW did not save the macro. Check character macro space."
     end
-    if not retainPreference then owner.smartInnervateTarget=target and {guid=target.guid,name=target.name,alias=alias} or nil end
+    if not retainPreference then owner.smartInnervateTarget=target and {guid=target.guid,name=canonical,alias=alias} or nil end
     owner.smartInnervateMacroLabel=actual.label
     cache=actual
     busy=false

@@ -1548,7 +1548,7 @@ function nativeSelection.capture(opening, selectedSlot)
             end
         end
     end
-    nativeSelection.board={booking=b,slots=names,routes=routes,multi=multi,partialSingle=partialSingle,
+    nativeSelection.board={booking=b,count=count,slots=names,routes=routes,multi=multi,partialSingle=partialSingle,
         nominalEndpoint=nominalEndpoint,at=t,generation=nativeSelection.generation}
     if nativeSelection.hookLegacyButtons then nativeSelection.hookLegacyButtons(names) end
 end
@@ -1570,22 +1570,27 @@ function nativeSelection.selected(slot,t,source)
     local order=nativeSelection.confirmRoute(b,slot)
     local nominal=b.nominalEndpoint and b.nominalEndpoint[slot]==true
     if nominal then
-        local function unchanged(i,row)
+        local function unchanged(i,row,strict)
             local name,read=ordinaryRead(TaxiNodeName,i)
             local kind,readKind=ordinaryRead(TaxiNodeGetType,i)
+            if strict then return read and readKind and name==row.name and kind==row.type end
             return read and readKind and (name==nil or name=="" or name=="INVALID" or name==row.name)
                 and (kind==nil or kind=="NONE" or kind==row.type)
         end
         local n,read=ordinaryRead(GetNumRoutes,slot)
-        -- An ordinary close may erase the route. A later positively
-        -- contradictory active route or endpoint must not earn a fallback.
-        nominal=unchanged(b.booking.masterSlot,a) and unchanged(slot,d) and read
-            and (n==nil or n==0 or n==1 and boardOpen==true)
+        -- A single hop can finish loading between opening the board and
+        -- the close-before-posthook. Require the same chart, both live
+        -- labels/types and both exact leg slots for this late display-only
+        -- estimate. Never promote these names to a route key or sample.
+        local late=read and n==1 and boardOpen==false
+        nominal=unchanged(b.booking.masterSlot,a,late) and unchanged(slot,d,late) and read
+            and (n==nil or n==0 or n==1 and (boardOpen==true or late and id(map) and map==b.booking.map
+                and ordinaryRead(NumTaxiNodes)==b.count))
         if nominal and n==1 then
             local x,xr=ordinaryRead(TaxiGetNodeSlot,slot,1,true)
             local y,yr=ordinaryRead(TaxiGetNodeSlot,slot,1,false)
-            nominal=xr and yr and (x==nil or x==0 or x==b.booking.masterSlot)
-                and (y==nil or y==0 or y==slot)
+            nominal=xr and yr and (x==b.booking.masterSlot or not late and (x==nil or x==0))
+                and (y==slot or not late and (y==nil or y==0))
         end
     end
     return a,d,b.booking,b.slots,order,b.multi and b.multi[slot]==true,order and b.partialSingle and b.partialSingle[slot]==true,nominal
